@@ -9,8 +9,6 @@
 #include <nuvix/mutex.h>
 #include <nuvix/refcount.h>
 
-#define MAPPING_CACHE_PAGES 256
-
 struct blkdev;
 struct cache_page;
 struct mapping;

@@ -1,57 +1,66 @@
 #include <nuvix/assert.h>
+#include <nuvix/completion.h>
 #include <nuvix/errno.h>
 #include <nuvix/hashtable.h>
 #include <nuvix/mapping.h>
+#include <nuvix/math.h>
 #include <nuvix/module.h>
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
 #include <nuvix/sched.h>
 #include <nuvix/slab.h>
-#include <nuvix/sleep.h>
 #include <nuvix/task.h>
 #include <nuvix/tick.h>
 
-#define MAPPING_HASH_BITS 8
-
 struct mapping_cache {
-    struct hlist_head table[BIT(MAPPING_HASH_BITS)];
+    struct hlist_head *table;
     struct list_head dirty;
     struct list_head lru;
     struct mutex mutex;
     unsigned int nr;
+    size_t limit;
 };
 
 static struct mapping_cache cache;
 static DEFINE_MUTEX(wbmutex);
+static DEFINE_COMPLETION(completion);
 
-static void mapping_assert_locked(struct mapping *m)
+static inline void mapping_assert_locked(struct mapping *m)
 {
     if (m->mutex)
         assert_mutex_locked(m->mutex);
 }
 
-static void mapping_hold(struct mapping *m)
+static inline void mapping_hold(struct mapping *m)
 {
     if (m->m_ops->get)
         m->m_ops->get(m);
 }
 
-static void mapping_release(struct mapping *m)
+static inline void mapping_release(struct mapping *m)
 {
     if (m->m_ops->put)
         m->m_ops->put(m);
 }
 
-static uint64_t mapping_key(const struct mapping *m, uint64_t index)
+static inline size_t nr_bucketsr(void)
 {
-    return (uint64_t)(uintptr_t)m ^ index;
+    return MAX(DIV_ROUND_UP(cache.limit, 4), (size_t)1);
+}
+
+static inline struct hlist_head *mapping_bucket(const struct mapping *m,
+                                                uint64_t index)
+{
+    uint64_t key = (uint64_t)(uintptr_t)m ^ index;
+
+    return &cache.table[hash_64(key, 32) % nr_bucketsr()];
 }
 
 static struct cache_page *mapping_find(struct mapping *m, uint64_t index)
 {
     struct cache_page *cp;
 
-    hash_for_each_possible (cache.table, cp, hash, mapping_key(m, index)) {
+    hlist_for_each_entry (cp, mapping_bucket(m, index), hash) {
         if (cp->mapping == m && cp->index == index)
             return cp;
     }
@@ -79,7 +88,7 @@ static bool mapping_make_room(void)
 {
     struct cache_page *victim;
 
-    if (cache.nr < MAPPING_CACHE_PAGES)
+    if (cache.nr < cache.limit)
         return true;
     if (list_empty(&cache.lru))
         return false;
@@ -93,6 +102,18 @@ static bool mapping_make_room(void)
     if (refcount_dec_and_test(&victim->refs))
         cache_page_destroy(victim);
     return true;
+}
+
+static void mapping_kick_writeback(void)
+{
+    unsigned long flags;
+
+    spin_lock_irqsave(&completion.wait.lock, flags);
+    if (!completion.done) {
+        completion.done = 1;
+        wake_up_one_locked(&completion.wait);
+    }
+    spin_unlock_irqrestore(&completion.wait.lock, flags);
 }
 
 struct cache_page *mapping_get(struct mapping *m, uint64_t index)
@@ -142,13 +163,17 @@ struct cache_page *mapping_get(struct mapping *m, uint64_t index)
         goto ready;
     }
     if (!mapping_make_room()) {
+        bool dirty = !list_empty(&cache.dirty);
+
         mutex_unlock(&cache.mutex);
         mutex_unlock(&cp->mutex);
         cache_page_destroy(cp);
+        if (dirty)
+            mapping_kick_writeback();
         return ERR_PTR(-ENOMEM);
     }
     refcount_inc(&cp->refs);
-    hash_add(cache.table, &cp->hash, mapping_key(m, index));
+    hlist_add_head(&cp->hash, mapping_bucket(m, index));
     cache.nr++;
     mutex_unlock(&cache.mutex);
 
@@ -251,7 +276,7 @@ int mapping_writeback(struct cache_page *cp)
 }
 
 static unsigned int mapping_collect(struct mapping *m,
-                                    struct cache_page **pages)
+                                    struct cache_page **pages, size_t limit)
 {
     struct cache_page *cp;
     unsigned int nr = 0;
@@ -263,6 +288,8 @@ static unsigned int mapping_collect(struct mapping *m,
         mapping_hold(cp->mapping);
         refcount_inc(&cp->refs);
         pages[nr++] = cp;
+        if (nr == limit)
+            break;
     }
     mutex_unlock(&cache.mutex);
     return nr;
@@ -277,10 +304,10 @@ int mapping_flush(struct mapping *m)
 
     might_sleep();
     mapping_assert_locked(m);
-    pages = kmalloc(MAPPING_CACHE_PAGES * sizeof(*pages));
+    pages = kmalloc(cache.limit * sizeof(*pages));
     if (!pages)
         return -ENOMEM;
-    nr = mapping_collect(m, pages);
+    nr = mapping_collect(m, pages, cache.limit);
     mutex_lock(&cache.mutex);
     ret = m->m_error;
     mutex_unlock(&cache.mutex);
@@ -299,6 +326,9 @@ int mapping_flush(struct mapping *m)
 
 void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
 {
+    size_t bucket = 0;
+    size_t nr_buckets = nr_bucketsr();
+
     mapping_assert_locked(m);
     for (;;) {
         struct cache_page *victim = NULL;
@@ -308,14 +338,18 @@ void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
         if (end - start == 1) {
             victim = mapping_find(m, start);
         } else {
-            struct cache_page *cp;
-            unsigned int bucket;
+            for (; bucket < nr_buckets; bucket++) {
+                struct cache_page *cp;
 
-            hash_for_each (cache.table, bucket, cp, hash) {
-                if (cp->mapping == m && cp->index >= start && cp->index < end) {
-                    victim = cp;
-                    break;
+                hlist_for_each_entry (cp, &cache.table[bucket], hash) {
+                    if (cp->mapping == m && cp->index >= start &&
+                        cp->index < end) {
+                        victim = cp;
+                        break;
+                    }
                 }
+                if (victim)
+                    break;
             }
         }
         if (victim)
@@ -354,25 +388,32 @@ void mapping_reset(struct mapping *m)
 
 static void mapping_writeback_all(void)
 {
-    static struct cache_page *pages[MAPPING_CACHE_PAGES];
-    unsigned int nr;
+    struct cache_page *pages[32];
+    size_t remaining = cache.limit;
 
     assert_mutex_locked(&wbmutex);
-    nr = mapping_collect(NULL, pages);
-    for (unsigned int i = 0; i < nr; i++) {
-        struct cache_page *cp = pages[i];
-        struct mapping *m = cp->mapping;
-        int ret;
+    while (remaining) {
+        unsigned int nr =
+            mapping_collect(NULL, pages, MIN(remaining, (size_t)ARRLEN(pages)));
 
-        if (m->mutex)
-            mutex_lock(m->mutex);
-        ret = mapping_writeback(cp);
-        if (m->mutex)
-            mutex_unlock(m->mutex);
-        if (ret)
-            pr_warn("mapping writeback failed (%d)\n", ret);
-        mapping_put(cp);
-        mapping_release(m);
+        if (!nr)
+            break;
+        remaining -= nr;
+        for (unsigned int i = 0; i < nr; i++) {
+            struct cache_page *cp = pages[i];
+            struct mapping *m = cp->mapping;
+            int ret;
+
+            if (m->mutex)
+                mutex_lock(m->mutex);
+            ret = mapping_writeback(cp);
+            if (m->mutex)
+                mutex_unlock(m->mutex);
+            if (ret)
+                pr_warn("mapping writeback failed (%d)\n", ret);
+            mapping_put(cp);
+            mapping_release(m);
+        }
     }
 }
 
@@ -395,9 +436,11 @@ void mapping_sync_all(void)
 
 static int mapping_flusher(void *arg)
 {
+    uint64_t period = time_ticks_from_ms(MSEC_PER_SEC);
+
     (void)arg;
     for (;;) {
-        (void)sleep_ns(NSEC_PER_SEC);
+        (void)wait_for_completion_until(&completion, time_read() + period);
         mutex_lock(&wbmutex);
         mapping_writeback_all();
         mutex_unlock(&wbmutex);
@@ -408,8 +451,13 @@ static int mapping_flusher(void *arg)
 static int mapping_init(void)
 {
     struct task *flusher __free(task_put) = NULL;
+    struct hlist_head *table __free(kfree) = NULL;
 
-    hash_init(cache.table);
+    cache.limit = managed_pages() / 4;
+    table = kzalloc(nr_bucketsr() * sizeof(*table));
+    if (!table)
+        return -ENOMEM;
+
     INIT_LIST_HEAD(&cache.dirty);
     INIT_LIST_HEAD(&cache.lru);
     mutex_init(&cache.mutex);
@@ -417,6 +465,7 @@ static int mapping_init(void)
     flusher = ktask_alloc(mapping_flusher, NULL);
     if (!flusher)
         return -ENOMEM;
+    cache.table = move(table);
     sched_publish(flusher);
     return 0;
 }

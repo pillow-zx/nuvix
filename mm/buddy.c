@@ -14,7 +14,7 @@ static struct free_area {
 } free_area[CONFIG_MAX_ORDER];
 
 static DEFINE_SPINLOCK(buddy_lock);
-static unsigned long managed_pages;
+static unsigned long nr_managed;
 
 static void add_block(struct page *page, unsigned int order)
 {
@@ -51,7 +51,7 @@ static void release_range(unsigned long start, unsigned long end)
 {
     for (unsigned long pfn = start; pfn < end; ++pfn)
         pfn_to_page(pfn)->flags &= ~PG_RESERVED;
-    managed_pages += end - start;
+    nr_managed += end - start;
 
     while (start < end) {
         unsigned int order = CONFIG_MAX_ORDER - 1;
@@ -80,10 +80,15 @@ static unsigned long snapshot(unsigned long *counts)
     return total;
 }
 
+unsigned long managed_pages(void)
+{
+    return nr_managed;
+}
+
 #ifdef CONFIG_PROC_FS
 void buddy_meminfo(unsigned long *total, unsigned long *free)
 {
-    *total = managed_pages;
+    *total = nr_managed;
     *free = snapshot(NULL);
 }
 
@@ -99,8 +104,8 @@ static void buddy_dump(void)
     unsigned long total = snapshot(counts);
 
     pr_info(
-        "managed=%u reserved=%u free=%u pages\n", (unsigned int)managed_pages,
-        (unsigned int)(max_pfn - min_pfn - managed_pages), (unsigned int)total);
+        "managed=%u reserved=%u free=%u pages\n", (unsigned int)nr_managed,
+        (unsigned int)(max_pfn - min_pfn - nr_managed), (unsigned int)total);
     for (unsigned int order = 0; order < CONFIG_MAX_ORDER; ++order)
         pr_info("order=%u blocks=%u pages=%u\n", order,
                 (unsigned int)counts[order],
