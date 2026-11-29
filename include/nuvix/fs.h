@@ -10,6 +10,7 @@
 #include <nuvix/path.h>
 #include <nuvix/cleanup.h>
 #include <nuvix/hlist.h>
+#include <nuvix/mapping.h>
 #include <nuvix/poll.h>
 
 #define VFS_NAME_MAX     255
@@ -171,6 +172,7 @@ struct inode {
     dev_t i_rdev;
     const struct inode_operations *i_ops;
     const struct file_operations *i_fops;
+    struct mapping i_mapping;
     struct hlist_node i_hash;
     void *i_private;
 };

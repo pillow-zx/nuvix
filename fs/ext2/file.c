@@ -92,7 +92,7 @@ static ssize_t ext2_read_chunk(struct inode *inode, loff_t pos, void *buf,
     if (pos >= inode->i_size)
         goto out;
     len = MIN(len, (size_t)(inode->i_size - pos));
-    cp = mapping_get(&ext2_i(inode)->mapping, (uint64_t)pos / PAGE_SIZE);
+    cp = mapping_get(&inode->i_mapping, (uint64_t)pos / PAGE_SIZE);
     if (IS_ERR(cp)) {
         ret = PTR_ERR(cp);
         goto out;
@@ -168,7 +168,7 @@ static struct cache_page *ext2_get_write_tail(struct inode *inode, loff_t pos,
         idx == (uint64_t)pos / PAGE_SIZE)
         return NULL;
 
-    cp = mapping_get(&ext2_i(inode)->mapping, idx);
+    cp = mapping_get(&inode->i_mapping, idx);
     if (IS_ERR(cp))
         return move(cp);
     ret = ext2_bmap(inode, idx, blk);
@@ -198,7 +198,7 @@ static int ext2_write_chunk(struct inode *inode, loff_t pos, const void *buf,
         ret = PTR_ERR(move(ip));
         goto out;
     }
-    cp = mapping_get(&ext2_i(inode)->mapping, idx);
+    cp = mapping_get(&inode->i_mapping, idx);
     if (IS_ERR(cp)) {
         ret = PTR_ERR(move(cp));
         goto out;
@@ -331,7 +331,7 @@ static int ext2_file_fsync(struct file *file)
     int ret;
 
     mutex_lock(&inode->mutex);
-    ret = mapping_flush(&ext2_i(inode)->mapping);
+    ret = mapping_flush(&inode->i_mapping);
     if (ret)
         goto out;
     ret = mapping_flush(&sbi->mapping);

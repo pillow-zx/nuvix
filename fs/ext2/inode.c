@@ -130,7 +130,7 @@ static int ext2_zero_tail(struct inode *inode, loff_t pos)
     if (!blk)
         return 0;
 
-    cp = mapping_get(&ext2_i(inode)->mapping, index);
+    cp = mapping_get(&inode->i_mapping, index);
     if (IS_ERR(cp))
         return PTR_ERR(move(cp));
 
@@ -168,7 +168,7 @@ static int ext2_setsize(struct inode *inode, loff_t nsize)
     if (nsize < oldsize) {
         uint64_t first = DIV_ROUND_UP((uint64_t)nsize, PAGE_SIZE);
 
-        mapping_purge(&ext2_i(inode)->mapping, first, UINT64_MAX);
+        mapping_purge(&inode->i_mapping, first, UINT64_MAX);
         ret = ext2_truncate_blocks(
             inode, DIV_ROUND_UP((uint64_t)nsize, sbi->block_size));
         if (ret) {
@@ -223,20 +223,20 @@ static struct inode *ext2_alloc_inode_info(struct super_block *sb)
     mutex_init(&info->wlock);
     inode = &info->vfs_inode;
     inode->i_ops = &ext2_inode_ops;
-    info->mapping = MAPPING_INIT(sb->s_bdev, ext2_file_mapping_operations, inode);
-    info->mapping.mutex = &inode->mutex;
+    inode->i_mapping =
+        MAPPING_INIT(sb->s_bdev, ext2_file_mapping_operations, inode);
+    inode->i_mapping.mutex = &inode->mutex;
     return inode;
 }
 
 static void ext2_evict_inode(struct inode *inode)
 {
-    struct ext2_inode_info *info = ext2_i(inode);
     struct cache_page *cp __free(cache_page) = NULL;
     uint32_t off;
     int ret;
 
     mutex_lock(&inode->mutex);
-    mapping_purge(&info->mapping, 0, UINT64_MAX);
+    mapping_purge(&inode->i_mapping, 0, UINT64_MAX);
     if (inode->i_nlink)
         goto out;
 
