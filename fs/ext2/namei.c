@@ -220,7 +220,7 @@ int ext2_symlink(struct inode *dir, struct dentry *dentry, const char *target)
         ret = ext2_bmap_create(inode, 0, &blk);
         if (ret)
             goto out;
-        cp = mapping_get(&sbi->mapping, blk);
+        cp = ext2_get_block(dir->i_sb, blk);
         if (IS_ERR(cp)) {
             ret = PTR_ERR(move(cp));
             goto out;
@@ -269,7 +269,7 @@ ssize_t ext2_readlink(struct inode *inode, char *buf, size_t len)
             ret = -EUCLEAN;
             goto out;
         }
-        cp = mapping_get(&sbi->mapping, blk);
+        cp = ext2_get_block(inode->i_sb, blk);
         if (IS_ERR(cp)) {
             ret = PTR_ERR(move(cp));
             goto out;

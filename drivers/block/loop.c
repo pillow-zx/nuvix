@@ -66,6 +66,7 @@ static struct file *loop_unbind(struct loop_device *loop)
 {
     struct file *backing = loop->backing;
 
+    mapping_reset(&loop->bdev.mapping);
     loop->backing = NULL;
     loop->bdev.sectors = 0;
     return backing;

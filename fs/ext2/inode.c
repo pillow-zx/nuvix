@@ -15,9 +15,10 @@
 
 #include "ext2.h"
 
-static int ext2_inode_location(struct ext2_sb_info *sbi, uint32_t ino,
-                               uint32_t *blk, uint32_t *off)
+static int ext2_inode_location(struct super_block *sb, uint32_t ino,
+                               uint64_t *blk, uint32_t *off)
 {
+    struct ext2_sb_info *sbi = ext2_sb_info(sb);
     struct cache_page *cp __free(cache_page) = NULL;
     struct ext2_group_desc *desc;
     uint32_t grp = (ino - 1) / sbi->s_es->s_inodes_per_group;
@@ -25,7 +26,7 @@ static int ext2_inode_location(struct ext2_sb_info *sbi, uint32_t ino,
     uint64_t pos = (uint64_t)idx * sbi->inode_size;
     uint32_t doff;
 
-    cp = ext2_get_grp_desc(sbi, grp, &doff);
+    cp = ext2_get_grp_desc(sb, grp, &doff);
     if (IS_ERR(cp))
         return PTR_ERR(move(cp));
     mutex_lock(&cp->mutex);
@@ -41,16 +42,16 @@ static int ext2_read_inode(struct super_block *sb, uint32_t ino,
 {
     struct ext2_sb_info *sbi = ext2_sb_info(sb);
     struct cache_page *cp __free(cache_page) = NULL;
-    uint32_t blk;
+    uint64_t blk;
     uint32_t off;
     int ret;
 
-    ret = ext2_inode_location(sbi, ino, &blk, &off);
+    ret = ext2_inode_location(sb, ino, &blk, &off);
     if (ret)
         return ret;
     if (off + sizeof(*raw) > sbi->block_size)
         return -EINVAL;
-    cp = mapping_get(&sbi->mapping, blk);
+    cp = ext2_get_block(sb, blk);
     if (IS_ERR(cp))
         return PTR_ERR(move(cp));
 
@@ -64,15 +65,15 @@ static int ext2_read_inode(struct super_block *sb, uint32_t ino,
 
 struct cache_page *ext2_get_inode_page(struct inode *inode, uint32_t *off)
 {
-    struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
-    uint32_t blk;
+    struct super_block *sb = inode->i_sb;
+    uint64_t blk;
     int ret;
 
     assert_mutex_locked(&inode->mutex);
-    ret = ext2_inode_location(sbi, inode->i_ino, &blk, off);
+    ret = ext2_inode_location(sb, inode->i_ino, &blk, off);
     if (ret)
         return ERR_PTR(ret);
-    return mapping_get(&sbi->mapping, blk);
+    return ext2_get_block(sb, blk);
 }
 
 void ext2_write_inode(struct inode *inode, struct cache_page *cp, uint32_t off)

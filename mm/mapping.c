@@ -344,6 +344,14 @@ void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
     }
 }
 
+void mapping_reset(struct mapping *m)
+{
+    mapping_purge(m, 0, UINT64_MAX);
+    mutex_lock(&cache.mutex);
+    m->m_error = 0;
+    mutex_unlock(&cache.mutex);
+}
+
 static void mapping_writeback_all(void)
 {
     static struct cache_page *pages[MAPPING_CACHE_PAGES];

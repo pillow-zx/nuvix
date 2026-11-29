@@ -327,17 +327,17 @@ loff_t ext2_llseek(struct file *file, loff_t off, int whence)
 static int ext2_file_fsync(struct file *file)
 {
     struct inode *inode = file->f_path.dentry->d_inode;
-    struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
+    struct blkdev *bdev = inode->i_sb->s_bdev;
     int ret;
 
     mutex_lock(&inode->mutex);
     ret = mapping_flush(&inode->i_mapping);
     if (ret)
         goto out;
-    ret = mapping_flush(&sbi->mapping);
+    ret = mapping_flush(&bdev->mapping);
     if (ret)
         goto out;
-    ret = blk_flush(inode->i_sb->s_bdev);
+    ret = blk_flush(bdev);
 out:
     mutex_unlock(&inode->mutex);
     return ret;

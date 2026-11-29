@@ -71,6 +71,8 @@ void mapping_sync_all(void);
 
 void mapping_purge(struct mapping *m, uint64_t start, uint64_t end);
 
+void mapping_reset(struct mapping *m);
+
 DECLARE_FREE(cache_page, struct cache_page *, if (_T) mapping_put(_T))
 
 #endif /* ifndef _NUVIX_MAPPING_H */

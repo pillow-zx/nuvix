@@ -79,7 +79,7 @@ static struct cache_page *ext2_get_dir_page(struct inode *dir, uint32_t lbn)
         return ERR_PTR(ret);
     if (!blk)
         return NULL;
-    return mapping_get(&ext2_sb_info(dir->i_sb)->mapping, blk);
+    return ext2_get_block(dir->i_sb, blk);
 }
 
 static struct cache_page *ext2_append_dir_block(struct inode *dir)
@@ -101,7 +101,7 @@ static struct cache_page *ext2_append_dir_block(struct inode *dir)
     ret = ext2_bmap_create(dir, dir->i_size / sbi->block_size, &blk);
     if (ret)
         return ERR_PTR(ret);
-    cp = mapping_get(&sbi->mapping, blk);
+    cp = ext2_get_block(dir->i_sb, blk);
     if (IS_ERR(cp)) {
         ext2_write_inode(dir, ip, off);
         return move(cp);

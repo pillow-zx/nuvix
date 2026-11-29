@@ -1,4 +1,5 @@
 #include <nuvix/bitmap.h>
+#include <nuvix/blkdev.h>
 #include <nuvix/errno.h>
 #include <nuvix/math.h>
 #include <nuvix/page.h>
@@ -35,16 +36,17 @@ static void ext2_update_free(struct ext2_sb_info *sbi, struct cache_page *dp,
     mutex_unlock(&sbi->s_sbh->mutex);
 }
 
-static int ext2_alloc_group_block(struct ext2_sb_info *sbi,
-                                  struct cache_page *dp, uint32_t off,
-                                  uint64_t first, uint32_t bblk, uint32_t *blk)
+static int ext2_alloc_group_block(struct super_block *sb, struct cache_page *dp,
+                                  uint32_t off, uint64_t first, uint32_t bblk,
+                                  uint32_t *blk)
 {
+    struct ext2_sb_info *sbi = ext2_sb_info(sb);
     struct cache_page *bp __free(cache_page) = NULL;
     uint32_t nr = MIN((uint64_t)sbi->s_es->s_blocks_per_group,
                       (uint64_t)sbi->s_es->s_blocks_count - first);
     unsigned long bit;
 
-    bp = mapping_get(&sbi->mapping, bblk);
+    bp = ext2_get_block(sb, bblk);
     if (IS_ERR(bp))
         return PTR_ERR(move(bp));
 
@@ -83,7 +85,7 @@ int ext2_alloc_block(struct super_block *sb, uint32_t *blk)
         uint32_t bblk;
         bool avail;
 
-        dp = ext2_get_grp_desc(sbi, grp, &off);
+        dp = ext2_get_grp_desc(sb, grp, &off);
         if (IS_ERR(dp)) {
             ret = PTR_ERR(move(dp));
             goto out;
@@ -96,7 +98,7 @@ int ext2_alloc_block(struct super_block *sb, uint32_t *blk)
         if (!avail)
             continue;
 
-        ret = ext2_alloc_group_block(sbi, dp, off, first, bblk, blk);
+        ret = ext2_alloc_group_block(sb, dp, off, first, bblk, blk);
         break;
     }
 out:
@@ -123,7 +125,7 @@ int ext2_free_block(struct super_block *sb, uint32_t blk)
     mutex_lock(&sbi->mutex);
     grp = (blk - es->s_first_data_block) / es->s_blocks_per_group;
     bit = (blk - es->s_first_data_block) % es->s_blocks_per_group;
-    dp = ext2_get_grp_desc(sbi, grp, &off);
+    dp = ext2_get_grp_desc(sb, grp, &off);
     if (IS_ERR(dp)) {
         ret = PTR_ERR(move(dp));
         goto out;
@@ -133,7 +135,7 @@ int ext2_free_block(struct super_block *sb, uint32_t blk)
     bblk = desc->bg_block_bitmap;
     mutex_unlock(&dp->mutex);
 
-    bp = mapping_get(&sbi->mapping, bblk);
+    bp = ext2_get_block(sb, bblk);
     if (IS_ERR(bp)) {
         ret = PTR_ERR(move(bp));
         goto out;
@@ -146,7 +148,7 @@ int ext2_free_block(struct super_block *sb, uint32_t blk)
     }
     mutex_unlock(&bp->mutex);
 
-    mapping_purge(&sbi->mapping, blk, (uint64_t)blk + 1);
+    mapping_purge(&sb->s_bdev->mapping, blk, (uint64_t)blk + 1);
     mutex_lock(&bp->mutex);
     clear_bit(bit, mapping_data(bp));
     mapping_dirty(bp);

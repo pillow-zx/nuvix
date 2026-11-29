@@ -28,7 +28,8 @@ static void ext2_update_free_inodes(struct ext2_sb_info *sbi,
 
 struct inode *ext2_alloc_inode(struct inode *dir, unsigned int mode)
 {
-    struct ext2_sb_info *sbi = ext2_sb_info(dir->i_sb);
+    struct super_block *sb = dir->i_sb;
+    struct ext2_sb_info *sbi = ext2_sb_info(sb);
     struct ext2_super_block *es = sbi->s_es;
     struct cache_page *ip __free(cache_page) = NULL;
     struct inode *inode __free(iput) = NULL;
@@ -39,7 +40,7 @@ struct inode *ext2_alloc_inode(struct inode *dir, unsigned int mode)
     uint32_t grp;
     int ret = -ENOSPC;
 
-    inode = i_alloc(dir->i_sb);
+    inode = i_alloc(sb);
     if (!inode)
         return ERR_PTR(-ENOMEM);
     inode->i_mode = (mode & S_IFMT) | 0777;
@@ -68,7 +69,7 @@ struct inode *ext2_alloc_inode(struct inode *dir, unsigned int mode)
 
         if (start >= nr)
             continue;
-        dp = ext2_get_grp_desc(sbi, grp, &off);
+        dp = ext2_get_grp_desc(sb, grp, &off);
         if (IS_ERR(dp)) {
             ret = PTR_ERR(move(dp));
             goto out;
@@ -80,7 +81,7 @@ struct inode *ext2_alloc_inode(struct inode *dir, unsigned int mode)
         mutex_unlock(&dp->mutex);
         if (!avail)
             continue;
-        bp = mapping_get(&sbi->mapping, bblk);
+        bp = ext2_get_block(sb, bblk);
         if (IS_ERR(bp)) {
             ret = PTR_ERR(move(bp));
             goto out;
@@ -129,7 +130,8 @@ out:
 
 void ext2_free_inode(struct inode *inode)
 {
-    struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
+    struct super_block *sb = inode->i_sb;
+    struct ext2_sb_info *sbi = ext2_sb_info(sb);
     struct ext2_super_block *es = sbi->s_es;
     struct cache_page *dp __free(cache_page) = NULL;
     struct cache_page *bp __free(cache_page) = NULL;
@@ -141,7 +143,7 @@ void ext2_free_inode(struct inode *inode)
     int ret = 0;
 
     mutex_lock(&sbi->mutex);
-    dp = ext2_get_grp_desc(sbi, grp, &off);
+    dp = ext2_get_grp_desc(sb, grp, &off);
     if (IS_ERR(dp)) {
         ret = PTR_ERR(move(dp));
         goto out;
@@ -150,7 +152,7 @@ void ext2_free_inode(struct inode *inode)
     desc = (struct ext2_group_desc *)((char *)mapping_data(dp) + off);
     bblk = desc->bg_inode_bitmap;
     mutex_unlock(&dp->mutex);
-    bp = mapping_get(&sbi->mapping, bblk);
+    bp = ext2_get_block(sb, bblk);
     if (IS_ERR(bp)) {
         ret = PTR_ERR(move(bp));
         goto out;

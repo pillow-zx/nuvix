@@ -42,7 +42,6 @@ static int ext2_block_to_path(struct ext2_sb_info *sbi, uint32_t lbn,
 static int ext2_read_ptr(struct super_block *sb, uint32_t blk, uint32_t idx,
                          uint32_t *val)
 {
-    struct ext2_sb_info *sbi = ext2_sb_info(sb);
     struct cache_page *cp __free(cache_page) = NULL;
     const uint32_t *ptr;
 
@@ -51,7 +50,7 @@ static int ext2_read_ptr(struct super_block *sb, uint32_t blk, uint32_t idx,
         return 0;
     }
 
-    cp = mapping_get(&sbi->mapping, blk);
+    cp = ext2_get_block(sb, blk);
     if (IS_ERR(cp))
         return PTR_ERR(move(cp));
 
@@ -88,14 +87,13 @@ static int ext2_get_branch(struct inode *inode, unsigned int depth,
                            const uint32_t *offs, struct cache_page **chain,
                            uint32_t *phys)
 {
-    struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
     unsigned int level = 0;
 
     *phys = ext2_i(inode)->data[offs[0]];
     while (*phys && level < depth - 1) {
         struct cache_page *cp;
 
-        cp = mapping_get(&sbi->mapping, *phys);
+        cp = ext2_get_block(inode->i_sb, *phys);
         if (IS_ERR(cp))
             return PTR_ERR(cp);
         chain[level] = cp;
@@ -135,18 +133,17 @@ static int ext2_alloc_branch(struct super_block *sb, unsigned int need,
                              const uint32_t *offs, uint32_t *blks,
                              struct cache_page **fresh, unsigned int *nr)
 {
-    struct ext2_sb_info *sbi = ext2_sb_info(sb);
     int ret;
 
     for (; *nr < need; (*nr)++) {
         ret = ext2_alloc_block(sb, &blks[*nr]);
         if (ret)
             return ret;
-        mapping_purge(&sbi->mapping, blks[*nr], (uint64_t)blks[*nr] + 1);
+        mapping_purge(&sb->s_bdev->mapping, blks[*nr], (uint64_t)blks[*nr] + 1);
     }
     /* Acquire every indirect page before modifying the new branch. */
     for (unsigned int i = 0; i < need - 1; i++) {
-        struct cache_page *cp = mapping_get(&sbi->mapping, blks[i]);
+        struct cache_page *cp = ext2_get_block(sb, blks[i]);
 
         if (IS_ERR(cp))
             return PTR_ERR(cp);
@@ -240,7 +237,7 @@ static int ext2_trim_branch(struct inode *inode, uint32_t *block,
         uint32_t *data;
         bool empty = true;
 
-        cp = mapping_get(&sbi->mapping, *block);
+        cp = ext2_get_block(inode->i_sb, *block);
         if (IS_ERR(cp))
             return PTR_ERR(move(cp));
         mutex_lock(&cp->mutex);
@@ -311,7 +308,7 @@ static void ext2_free_inode_branch(struct inode *inode, uint32_t blk,
     if (depth) {
         uint32_t *data;
 
-        cp = mapping_get(&sbi->mapping, blk);
+        cp = ext2_get_block(inode->i_sb, blk);
         if (IS_ERR(cp)) {
             ret = PTR_ERR(move(cp));
             pr_err("ext2: inode %u indirect block %u read failed (%d)\n",

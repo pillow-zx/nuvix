@@ -8,41 +8,23 @@
 
 #include "ext2.h"
 
-struct cache_page *ext2_get_grp_desc(struct ext2_sb_info *sbi, uint32_t grp,
+struct cache_page *ext2_get_block(struct super_block *sb, uint64_t blk)
+{
+    if (blk >= ext2_sb_info(sb)->s_es->s_blocks_count)
+        return ERR_PTR(-EIO);
+    return mapping_get(&sb->s_bdev->mapping, blk);
+}
+
+struct cache_page *ext2_get_grp_desc(struct super_block *sb, uint32_t grp,
                                      uint32_t *off)
 {
+    struct ext2_sb_info *sbi = ext2_sb_info(sb);
     uint32_t nr = sbi->block_size / sizeof(struct ext2_group_desc);
-    uint32_t blk = sbi->s_es->s_first_data_block + 1 + grp / nr;
+    uint64_t blk = (uint64_t)sbi->s_es->s_first_data_block + 1 + grp / nr;
 
     *off = (grp % nr) * sizeof(struct ext2_group_desc);
-    return mapping_get(&sbi->mapping, blk);
+    return ext2_get_block(sb, blk);
 }
-
-static int ext2_read_metadata_page(struct cache_page *cp)
-{
-    struct mapping *m = cp->mapping;
-    struct ext2_sb_info *sbi = m->m_host;
-    uint64_t sect;
-
-    if (cp->index && cp->index >= sbi->s_es->s_blocks_count)
-        return -EIO;
-
-    sect = cp->index * PAGE_SIZE / BLK_SECTOR_SIZE;
-    return blk_read(m->m_bdev, sect, cp->page, 0, PAGE_SIZE);
-}
-
-static int ext2_write_metadata_page(struct cache_page *cp)
-{
-    struct mapping *m = cp->mapping;
-    uint64_t sect = cp->index * PAGE_SIZE / BLK_SECTOR_SIZE;
-
-    return blk_write(m->m_bdev, sect, cp->page, 0, PAGE_SIZE);
-}
-
-static const struct mapping_ops ext2_metadata_mapping_ops = {
-    .read_page = ext2_read_metadata_page,
-    .write_page = ext2_write_metadata_page,
-};
 
 static int ext2_check_super(struct ext2_sb_info *sbi)
 {
@@ -103,8 +85,7 @@ static int ext2_open(struct super_block *sb, unsigned int flags)
     if (!sbi)
         return -ENOMEM;
     mutex_init(&sbi->mutex);
-    sbi->mapping = MAPPING_INIT(sb->s_bdev, ext2_metadata_mapping_ops, sbi);
-    sbi->s_sbh = mapping_get(&sbi->mapping, 0);
+    sbi->s_sbh = mapping_get(&sb->s_bdev->mapping, 0);
     if (IS_ERR(sbi->s_sbh))
         return PTR_ERR(sbi->s_sbh);
     mutex_lock(&sbi->s_sbh->mutex);
@@ -139,7 +120,6 @@ static int ext2_open(struct super_block *sb, unsigned int flags)
     return 0;
 
 fail:
-    mapping_purge(&sbi->mapping, 0, UINT64_MAX);
     mapping_put(sbi->s_sbh);
     return ret;
 }
@@ -148,7 +128,6 @@ static void ext2_close(struct super_block *sb)
 {
     struct ext2_sb_info *sbi = ext2_sb_info(sb);
 
-    mapping_purge(&sbi->mapping, 0, UINT64_MAX);
     mapping_put(sbi->s_sbh);
     kfree(sbi);
 }

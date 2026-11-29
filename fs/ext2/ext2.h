@@ -122,7 +122,6 @@ static_assert(sizeof(struct ext2_dirent) == 8,
 
 struct ext2_sb_info {
     struct mutex mutex;
-    struct mapping mapping;
     struct cache_page *s_sbh;
     struct ext2_super_block *s_es;
     uint32_t block_size;
@@ -145,7 +144,8 @@ static __always_inline struct ext2_inode_info *ext2_i(struct inode *inode)
     return container_of(inode, struct ext2_inode_info, vfs_inode);
 }
 
-struct cache_page *ext2_get_grp_desc(struct ext2_sb_info *sbi, uint32_t grp,
+struct cache_page *ext2_get_block(struct super_block *sb, uint64_t blk);
+struct cache_page *ext2_get_grp_desc(struct super_block *sb, uint32_t grp,
                                      uint32_t *off);
 
 extern const struct super_operations ext2_super_operations;

@@ -4,6 +4,7 @@
 #include <nuvix/ctypes.h>
 #include <nuvix/layout.h>
 #include <nuvix/list.h>
+#include <nuvix/mapping.h>
 
 #define BLK_SECTOR_SIZE 512
 #define BLK_MAX_IO_SIZE PAGE_SIZE
@@ -26,6 +27,7 @@ struct blkdev {
     uint64_t sectors;
     const struct blkdev_ops *ops;
     const struct file_operations *fops;
+    struct mapping mapping;
 };
 
 extern const struct file_operations blkdev_file_operations;

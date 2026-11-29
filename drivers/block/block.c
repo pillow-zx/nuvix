@@ -5,6 +5,31 @@
 
 static LIST_HEAD(blkdevs);
 
+static int blk_read_page(struct cache_page *cp)
+{
+    struct blkdev *dev = cp->mapping->m_bdev;
+    const uint64_t sectors_per_page = PAGE_SIZE / BLK_SECTOR_SIZE;
+
+    if (cp->index >= dev->sectors / sectors_per_page)
+        return -EINVAL;
+    return blk_read(dev, cp->index * sectors_per_page, cp->page, 0, PAGE_SIZE);
+}
+
+static int blk_write_page(struct cache_page *cp)
+{
+    struct blkdev *dev = cp->mapping->m_bdev;
+    const uint64_t sectors_per_page = PAGE_SIZE / BLK_SECTOR_SIZE;
+
+    if (cp->index >= dev->sectors / sectors_per_page)
+        return -EINVAL;
+    return blk_write(dev, cp->index * sectors_per_page, cp->page, 0, PAGE_SIZE);
+}
+
+static const struct mapping_ops blk_mapping_ops = {
+    .read_page = blk_read_page,
+    .write_page = blk_write_page,
+};
+
 struct blkdev *blkdev_first(void)
 {
     if (list_empty(&blkdevs))
@@ -25,6 +50,7 @@ struct blkdev *blkdev_find(dev_t dev)
 void blkdev_register(struct blkdev *dev)
 {
     Assert(!blkdev_find(dev->dev), "duplicate block device number\n");
+    dev->mapping = MAPPING_INIT(dev, blk_mapping_ops, NULL);
     list_add_tail(&dev->node, &blkdevs);
 }
 
