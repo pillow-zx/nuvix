@@ -150,15 +150,9 @@ static void vma_split(struct vm_struct *vma, vaddr_t addr,
     if (right->vm_file) {
         fget(right->vm_file);
         right->vm_offset += addr - vma->vm_start;
-        right->vm_fstart = MAX(addr, right->vm_fstart);
-        right->vm_fend = MAX(addr, right->vm_fend);
     }
     vma_remove(vma);
     vma->vm_end = addr;
-    if (vma->vm_file) {
-        vma->vm_fstart = MIN(addr, vma->vm_fstart);
-        vma->vm_fend = MIN(addr, vma->vm_fend);
-    }
     ret = vma_insert(mm, vma);
     Assert(!ret, "failed to reinsert split VMA\n");
     ret = vma_insert(mm, right);

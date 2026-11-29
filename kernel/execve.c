@@ -118,36 +118,89 @@ static int check_layout(struct exec_image *image)
     return 0;
 }
 
+static int load_partial_page(struct mm_struct *mm, struct file *file,
+                             vaddr_t addr, size_t size, uint64_t offset,
+                             unsigned long flags)
+{
+    struct page *page __free(page) = alloc_page();
+    vaddr_t start = ALIGN_DOWN(addr, (vaddr_t)PAGE_SIZE);
+    char *data;
+    int ret;
+
+    if (!page)
+        return -ENOMEM;
+    data = (char *)__va(page_to_phys(page));
+    memset(data, 0, PAGE_SIZE);
+    ret = read_exact(file, data + (addr - start), size, offset);
+    if (ret)
+        return ret;
+    ret = pgtable_map_page(mm, start, page, flags);
+    if (!ret)
+        keep(page);
+    return ret;
+}
+
+static int load_segment(struct mm_struct *mm, struct file *file,
+                        const struct elf64_phdr *phdr, vaddr_t addr)
+{
+    vaddr_t start = ALIGN_DOWN(addr, (vaddr_t)PAGE_SIZE);
+    vaddr_t end = ALIGN_UP(addr + phdr->p_memsz, (vaddr_t)PAGE_SIZE);
+    vaddr_t file_end = addr + phdr->p_filesz;
+    vaddr_t full_end = ALIGN_DOWN(file_end, (vaddr_t)PAGE_SIZE);
+    unsigned long flags = 0;
+    struct vm_struct *vma;
+    int ret;
+
+    if (phdr->p_flags & PF_R)
+        flags |= VM_READ;
+    if (phdr->p_flags & PF_W)
+        flags |= VM_READ | VM_WRITE;
+    if (phdr->p_flags & PF_X)
+        flags |= VM_EXEC;
+
+    if (phdr->p_filesz && addr != start) {
+        vaddr_t next = start + PAGE_SIZE;
+
+        vma = map_range(mm, start, next, flags);
+        if (IS_ERR(vma))
+            return PTR_ERR(vma);
+        ret = load_partial_page(mm, file, addr, MIN(file_end, next) - addr,
+                                phdr->p_offset, flags);
+        if (ret)
+            return ret;
+        start = next;
+    }
+    if (start < full_end) {
+        vma = map_range(mm, start, full_end, flags);
+        if (IS_ERR(vma))
+            return PTR_ERR(vma);
+        vma->vm_file = fget(file);
+        vma->vm_offset = phdr->p_offset + (start - addr);
+        start = full_end;
+    }
+    if (start == end)
+        return 0;
+    vma = map_range(mm, start, end, flags);
+    if (IS_ERR(vma))
+        return PTR_ERR(vma);
+    if (phdr->p_filesz && start < file_end)
+        return load_partial_page(mm, file, start, file_end - start,
+                                 phdr->p_offset + (start - addr), flags);
+    return 0;
+}
+
 static int load_segments(struct mm_struct *mm, struct file *file,
                          const struct exec_image *image)
 {
     for (unsigned int i = 0; i < image->ehdr.e_phnum; ++i) {
         const struct elf64_phdr *phdr = &image->phdrs[i];
-        struct vm_struct *vma;
-        unsigned long flags = 0;
-        vaddr_t vaddr, start, end;
+        int ret;
 
         if (phdr->p_type != PT_LOAD || !phdr->p_memsz)
             continue;
-        vaddr = image->offset + phdr->p_vaddr;
-        if (phdr->p_flags & PF_R)
-            flags |= VM_READ;
-        if (phdr->p_flags & PF_W)
-            flags |= VM_READ | VM_WRITE;
-        if (phdr->p_flags & PF_X)
-            flags |= VM_EXEC;
-        start = ALIGN_DOWN(vaddr, (vaddr_t)PAGE_SIZE);
-        end = ALIGN_UP(vaddr + phdr->p_memsz, (vaddr_t)PAGE_SIZE);
-
-        vma = map_range(mm, start, end, flags);
-        if (IS_ERR(vma))
-            return PTR_ERR(vma);
-        if (phdr->p_filesz) {
-            vma->vm_file = fget(file);
-            vma->vm_offset = phdr->p_offset + start - vaddr;
-            vma->vm_fstart = vaddr;
-            vma->vm_fend = vaddr + phdr->p_filesz;
-        }
+        ret = load_segment(mm, file, phdr, image->offset + phdr->p_vaddr);
+        if (ret)
+            return ret;
     }
     return 0;
 }

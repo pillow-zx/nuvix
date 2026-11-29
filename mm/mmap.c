@@ -124,10 +124,6 @@ long sys_mmap(struct trap_frame *frame)
     if (file) {
         vma->vm_file = move(file);
         vma->vm_offset = offset;
-        if (!vma->vm_file->f_ops->mmap) {
-            vma->vm_fstart = addr;
-            vma->vm_fend = end;
-        }
     }
     ret = vma_insert(mm, vma);
     Assert(!ret, "selected mmap range must be free\n");

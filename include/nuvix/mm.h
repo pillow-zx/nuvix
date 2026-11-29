@@ -55,9 +55,6 @@ struct vm_struct {
     struct rb_node vm_node;
     struct file *vm_file;
     uint64_t vm_offset;
-    /* [vm_fstart, vm_fend); file-backed virtual range. */
-    vaddr_t vm_fstart;
-    vaddr_t vm_fend;
 };
 
 /*
