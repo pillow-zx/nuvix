@@ -17,6 +17,7 @@ obj-y += kernel/timer.c
 obj-y += kernel/sleep.c
 obj-y += kernel/tick.c
 obj-y += kernel/execve.c
+obj-y += kernel/elf.c
 obj-y += kernel/syscall.c
 obj-y += kernel/sys.c
 obj-y += kernel/random.c

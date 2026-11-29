@@ -77,19 +77,4 @@ struct elf64_phdr {
     uint64_t p_align;
 };
 
-struct elf_image {
-    const void *data;
-    size_t size;
-    struct elf64_ehdr ehdr;
-};
-
-int elf_parse(const void *data, size_t size, struct elf_image *image);
-
-int elf_check_ehdr(const struct elf64_ehdr *ehdr, size_t file_limit);
-int elf_check_phdrs(const struct elf64_ehdr *ehdr, const void *phdrs,
-                    size_t file_limit);
-
-int elf_get_phdr(const struct elf_image *image, unsigned int index,
-                 struct elf64_phdr *phdr);
-
 #endif /* _NUVIX_ELF_H */
