@@ -12,11 +12,6 @@ struct dentry *ext2_lookup(struct inode *dir, struct dentry *dentry)
     int ret;
 
     assert_mutex_locked(&dir->mutex);
-    if (!S_ISDIR(dir->i_mode))
-        return ERR_PTR(-ENOTDIR);
-    if (dentry->d_nlen > VFS_NAME_MAX)
-        return ERR_PTR(-ENAMETOOLONG);
-
     ret = ext2_find_ino(dir, dentry, &ino);
     if (ret == -ENOENT)
         return dentry;

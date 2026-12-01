@@ -48,10 +48,6 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
         return ERR_PTR(ret);
 
     inode = resolved.dentry->d_inode;
-    if (!inode) {
-        ret = -ENOENT;
-        goto fail;
-    }
     if ((flags & O_DIRECTORY) && !S_ISDIR(inode->i_mode)) {
         ret = -ENOTDIR;
         goto fail;
@@ -770,21 +766,13 @@ long sys_chdir(struct trap_frame *frame)
         return ret;
 
     inode = resolved.dentry->d_inode;
-    if (!inode) {
-        ret = -ENOENT;
-        goto fail;
-    }
     if (!S_ISDIR(inode->i_mode)) {
-        ret = -ENOTDIR;
-        goto fail;
+        path_put(&resolved);
+        return -ENOTDIR;
     }
 
     fs_set_cwd(current->fs, move(resolved));
     return 0;
-
-fail:
-    path_put(&resolved);
-    return ret;
 }
 
 long sys_fchdir(struct trap_frame *frame)
@@ -877,7 +865,6 @@ long sys_newfstatat(struct trap_frame *frame)
     int flags = (int)syscallarg(frame, 3);
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
-    struct inode *inode;
     int ret;
 
     if (flags & ~AT_SYMLINK_NOFOLLOW)
@@ -891,15 +878,7 @@ long sys_newfstatat(struct trap_frame *frame)
     if (ret)
         return ret;
 
-    inode = resolved.dentry->d_inode;
-    if (!inode) {
-        ret = -ENOENT;
-        goto out;
-    }
-
-    ret = fill_stat(inode, ustat);
-
-out:
+    ret = fill_stat(resolved.dentry->d_inode, ustat);
     path_put(&resolved);
     return ret;
 }

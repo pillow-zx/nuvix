@@ -75,12 +75,6 @@ const struct mapping_ops ext2_file_mapping_operations = {
     .write_page = ext2_write_file_page,
 };
 
-static int ext2_file_open(struct file *file)
-{
-    (void)file;
-    return 0;
-}
-
 static ssize_t ext2_read_chunk(struct inode *inode, loff_t pos, void *buf,
                                size_t len)
 {
@@ -343,17 +337,9 @@ out:
     return ret;
 }
 
-static int ext2_file_release(struct file *file)
-{
-    (void)file;
-    return 0;
-}
-
 const struct file_operations ext2_file_operations = {
-    .open = ext2_file_open,
     .llseek = ext2_llseek,
     .read = ext2_file_read,
     .write = ext2_file_write,
     .fsync = ext2_file_fsync,
-    .release = ext2_file_release,
 };
