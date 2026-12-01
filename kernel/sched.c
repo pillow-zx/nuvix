@@ -405,10 +405,12 @@ __noreturn void sched_task(void)
         work = !list_empty(&rq->ready_list) || task_need_resched(rq->curr);
         __spin_unlock(&rq->lock);
         if (work) {
+            (void)tick_cpu_init();
             sched_switch(false);
             preempt_disable();
             continue;
         }
+        tick_idle();
         arch_cpu_idle();
         local_irq_enable();
     }

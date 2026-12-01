@@ -88,17 +88,33 @@ int time_deadline_from_ns(uint64_t ns, uint64_t *deadline)
 
 long tick_cpu_init(void)
 {
-    struct cpu *cpu = &cpus[current_cpu_id()];
+    struct cpu *cpu = this_cpu();
 
     cpu->next_tick = time_read() + tick_period;
     return arch_set_timer(cpu->next_tick);
 }
 
+void tick_idle(void)
+{
+    struct cpu *cpu = this_cpu();
+    uint64_t deadline = timer_next_deadline();
+
+    if (deadline != cpu->next_tick) {
+        cpu->next_tick = deadline;
+        (void)arch_set_timer(deadline);
+    }
+}
+
 void tick_handle(void)
 {
-    struct cpu *cpu = &cpus[current_cpu_id()];
+    struct cpu *cpu = this_cpu();
     uint64_t now = time_read();
 
+    if (current == this_rq()->idle) {
+        cpu->next_tick = timer_tick(now);
+        (void)arch_set_timer(cpu->next_tick);
+        return;
+    }
     if (now >= cpu->next_tick)
         cpu->next_tick +=
             ((now - cpu->next_tick) / tick_period + 1) * tick_period;

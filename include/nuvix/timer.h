@@ -40,7 +40,9 @@ int timer_cancel(struct timer *timer);
  */
 void timer_cancel_sync(struct timer *timer);
 
+uint64_t timer_next_deadline(void);
+
 /* Local tick IRQ, with current bound and IRQs off. */
-void timer_tick(uint64_t now);
+uint64_t timer_tick(uint64_t now);
 
 #endif /* _NUVIX_TIMER_H */

@@ -27,7 +27,8 @@ void timer_init(struct timer *timer, unsigned int cpu_id,
 
 int timer_start(struct timer *timer, uint64_t deadline)
 {
-    struct timers *base = &timers[timer->cpu_id];
+    unsigned int cpu_id = timer->cpu_id;
+    struct timers *base = &timers[cpu_id];
     struct rb_node **link = &base->root.rb_node;
     struct rb_node *parent = NULL;
     unsigned long flags;
@@ -59,6 +60,7 @@ int timer_start(struct timer *timer, uint64_t deadline)
         base->first = timer;
     timer->state = TIMER_QUEUED;
     spin_unlock_irqrestore(&base->drain.lock, flags);
+    IFDEF(CONFIG_SMP, if (first && cpu_id != current_cpu_id()) cpu_send_resched(cpu_id));
     return 0;
 }
 
@@ -119,7 +121,18 @@ void timer_cancel_sync(struct timer *timer)
     }
 }
 
-void timer_tick(uint64_t now)
+uint64_t timer_next_deadline(void)
+{
+    struct timers *base = &timers[current_cpu_id()];
+    uint64_t deadline;
+
+    spin_lock(&base->drain.lock);
+    deadline = base->first ? base->first->deadline : UINT64_MAX;
+    spin_unlock(&base->drain.lock);
+    return deadline;
+}
+
+uint64_t timer_tick(uint64_t now)
 {
     struct timers *base = &timers[current_cpu_id()];
     unsigned long flags;
@@ -129,13 +142,15 @@ void timer_tick(uint64_t now)
                  "timer tick outside hard IRQ context\n"));
     for (;;) {
         struct timer *timer;
+        uint64_t deadline;
         bool drain;
 
         spin_lock_irqsave(&base->drain.lock, flags);
         timer = base->first;
-        if (!timer || timer->deadline > now) {
+        deadline = timer ? timer->deadline : UINT64_MAX;
+        if (!timer || deadline > now) {
             spin_unlock_irqrestore(&base->drain.lock, flags);
-            return;
+            return deadline;
         }
         remove_timer_locked(base, timer);
         timer->state = TIMER_RUNNING;

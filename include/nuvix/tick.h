@@ -51,6 +51,7 @@ int time_deadline_from_ns(uint64_t ns, uint64_t *deadline);
 
 /* CPU-local, with current bound and IRQs off. Returns the SBI TIME error. */
 long tick_cpu_init(void);
+void tick_idle(void);
 void tick_handle(void);
 
 #endif /* _NUVIX_TICK_H */
