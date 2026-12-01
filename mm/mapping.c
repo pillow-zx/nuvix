@@ -56,7 +56,7 @@ static inline struct hlist_head *mapping_bucket(const struct mapping *m,
     return &cache.table[hash_64(key, 32) % nr_bucketsr()];
 }
 
-static struct cache_page *mapping_find(struct mapping *m, uint64_t index)
+static inline struct cache_page *mapping_find(struct mapping *m, uint64_t index)
 {
     struct cache_page *cp;
 
@@ -67,21 +67,19 @@ static struct cache_page *mapping_find(struct mapping *m, uint64_t index)
     return NULL;
 }
 
-static void cache_page_destroy(struct cache_page *cp)
+static inline void cache_page_destroy(struct cache_page *cp)
 {
     free_page(cp->page);
     kfree(cp);
 }
 
-static void mapping_link(struct cache_page *cp)
+static inline void mapping_link(struct cache_page *cp)
 {
+    if (cp->state)
+        return;
     list_del_init(&cp->list);
-    if (hash_hashed(&cp->hash)) {
-        if (cp->state)
-            list_add_tail(&cp->list, &cache.dirty);
-        else if (refcount_read(&cp->refs) == 1)
-            list_add_tail(&cp->list, &cache.lru);
-    }
+    if (hash_hashed(&cp->hash) && refcount_read(&cp->refs) == 1)
+        list_add_tail(&cp->list, &cache.lru);
 }
 
 static bool mapping_make_room(void)
@@ -99,8 +97,7 @@ static bool mapping_make_room(void)
     list_del_init(&victim->list);
     hash_del(&victim->hash);
     cache.nr--;
-    if (refcount_dec_and_test(&victim->refs))
-        cache_page_destroy(victim);
+    cache_page_destroy(victim);
     return true;
 }
 
@@ -222,15 +219,14 @@ void mapping_dirty(struct cache_page *cp)
     if (!(cp->state & CACHE_PAGE_DIRTY)) {
         mapping_hold(m);
         cp->state |= CACHE_PAGE_DIRTY;
+        list_move_tail(&cp->list, &cache.dirty);
     }
-    mapping_link(cp);
     mutex_unlock(&cache.mutex);
 }
 
 void mapping_put(struct cache_page *cp)
 {
     mutex_lock(&cache.mutex);
-    Assert(refcount_read(&cp->refs), "mapping_put without a reference\n");
     if (refcount_dec_and_test(&cp->refs)) {
         Assert(!hash_hashed(&cp->hash),
                "dropping the mapping cache reference with mapping_put\n");
@@ -242,7 +238,7 @@ void mapping_put(struct cache_page *cp)
     mutex_unlock(&cache.mutex);
 }
 
-int mapping_writeback(struct cache_page *cp)
+static int mapping_writeback(struct cache_page *cp)
 {
     struct mapping *m = cp->mapping;
     int ret;
@@ -256,9 +252,6 @@ int mapping_writeback(struct cache_page *cp)
         mutex_unlock(&cp->mutex);
         return 0;
     }
-    cp->state = CACHE_PAGE_WRITEBACK;
-    refcount_inc(&cp->refs);
-    mapping_link(cp);
     mutex_unlock(&cache.mutex);
 
     ret = m->m_ops->write_page(cp);
@@ -267,7 +260,6 @@ int mapping_writeback(struct cache_page *cp)
     cp->state = 0;
     if (ret)
         m->m_error = ret;
-    refcount_dec(&cp->refs);
     mapping_link(cp);
     mutex_unlock(&cache.mutex);
     mutex_unlock(&cp->mutex);
@@ -361,8 +353,6 @@ void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
         mutex_lock(&victim->mutex);
         mutex_lock(&cache.mutex);
         if (hash_hashed(&victim->hash)) {
-            Assert(!(victim->state & CACHE_PAGE_WRITEBACK),
-                   "purging page during writeback\n");
             dirty = victim->state & CACHE_PAGE_DIRTY;
             victim->state = 0;
             hash_del(&victim->hash);

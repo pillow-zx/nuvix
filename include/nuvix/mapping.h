@@ -26,8 +26,7 @@ struct mapping {
     int m_error;
 };
 
-#define CACHE_PAGE_DIRTY     BIT(0)
-#define CACHE_PAGE_WRITEBACK BIT(1)
+#define CACHE_PAGE_DIRTY BIT(0)
 
 struct cache_page {
     struct hlist_node hash;
@@ -48,8 +47,6 @@ struct cache_page *mapping_get(struct mapping *m, uint64_t index);
 void mapping_dirty(struct cache_page *cp);
 
 void mapping_put(struct cache_page *cp);
-
-int mapping_writeback(struct cache_page *cp);
 
 int mapping_flush(struct mapping *m);
 
