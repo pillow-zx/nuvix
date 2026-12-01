@@ -17,9 +17,12 @@ struct mapping_cache {
     struct list_head dirty;
     struct list_head lru;
     struct mutex mutex;
-    unsigned int nr;
+    unsigned int nr_cache;
+    unsigned int nr_dirty;
     size_t limit;
 };
+
+#define WRITEBACK_BATCH 32
 
 static struct mapping_cache cache;
 static DEFINE_MUTEX(wbmutex);
@@ -86,7 +89,7 @@ static bool mapping_make_room(void)
 {
     struct cache_page *victim;
 
-    if (cache.nr < cache.limit)
+    if (cache.nr_cache < cache.limit)
         return true;
     if (list_empty(&cache.lru))
         return false;
@@ -96,7 +99,7 @@ static bool mapping_make_room(void)
            "busy page on the mapping LRU\n");
     list_del_init(&victim->list);
     hash_del(&victim->hash);
-    cache.nr--;
+    cache.nr_cache--;
     cache_page_destroy(victim);
     return true;
 }
@@ -160,7 +163,7 @@ struct cache_page *mapping_get(struct mapping *m, uint64_t index)
         goto ready;
     }
     if (!mapping_make_room()) {
-        bool dirty = !list_empty(&cache.dirty);
+        bool dirty = cache.nr_dirty != 0;
 
         mutex_unlock(&cache.mutex);
         mutex_unlock(&cp->mutex);
@@ -171,7 +174,7 @@ struct cache_page *mapping_get(struct mapping *m, uint64_t index)
     }
     refcount_inc(&cp->refs);
     hlist_add_head(&cp->hash, mapping_bucket(m, index));
-    cache.nr++;
+    cache.nr_cache++;
     mutex_unlock(&cache.mutex);
 
     ret = m->m_ops->read_page(cp);
@@ -179,7 +182,7 @@ struct cache_page *mapping_get(struct mapping *m, uint64_t index)
     if (ret) {
         mutex_lock(&cache.mutex);
         hash_del(&cp->hash);
-        cache.nr--;
+        cache.nr_cache--;
         refcount_dec(&cp->refs);
         mutex_unlock(&cache.mutex);
     }
@@ -219,6 +222,7 @@ void mapping_dirty(struct cache_page *cp)
     if (!(cp->state & CACHE_PAGE_DIRTY)) {
         mapping_hold(m);
         cp->state |= CACHE_PAGE_DIRTY;
+        cache.nr_dirty++;
         list_move_tail(&cp->list, &cache.dirty);
     }
     mutex_unlock(&cache.mutex);
@@ -258,6 +262,7 @@ static int mapping_writeback(struct cache_page *cp)
 
     mutex_lock(&cache.mutex);
     cp->state = 0;
+    cache.nr_dirty--;
     if (ret)
         m->m_error = ret;
     mapping_link(cp);
@@ -268,7 +273,8 @@ static int mapping_writeback(struct cache_page *cp)
 }
 
 static unsigned int mapping_collect(struct mapping *m,
-                                    struct cache_page **pages, size_t limit)
+                                    struct cache_page **pages,
+                                    unsigned int limit)
 {
     struct cache_page *cp;
     unsigned int nr = 0;
@@ -289,30 +295,38 @@ static unsigned int mapping_collect(struct mapping *m,
 
 int mapping_flush(struct mapping *m)
 {
-    struct cache_page **pages __free(kfree) = NULL;
-    unsigned int nr;
+    struct cache_page *pages[WRITEBACK_BATCH];
+    unsigned int remaining;
     int ret;
-    int err;
 
     might_sleep();
     mapping_assert_locked(m);
-    pages = kmalloc(cache.limit * sizeof(*pages));
-    if (!pages)
-        return -ENOMEM;
-    nr = mapping_collect(m, pages, cache.limit);
     mutex_lock(&cache.mutex);
+    remaining = cache.nr_dirty;
     ret = m->m_error;
     mutex_unlock(&cache.mutex);
-    for (unsigned int i = 0; i < nr; i++) {
-        struct cache_page *cp = pages[i];
+    while (remaining) {
+        unsigned int nr = mapping_collect(
+            m, pages, MIN(remaining, (unsigned int)ARRLEN(pages)));
 
-        err = mapping_writeback(cp);
-        mapping_put(cp);
-        mapping_release(m);
-        if (err && !ret)
-            ret = err;
+        if (!nr)
+            break;
+        remaining -= nr;
+        for (unsigned int i = 0; i < nr; i++) {
+            struct cache_page *cp = pages[i];
+            int err = mapping_writeback(cp);
+
+            mapping_put(cp);
+            mapping_release(m);
+            if (err && !ret)
+                ret = err;
+        }
     }
-
+    if (!ret) {
+        mutex_lock(&cache.mutex);
+        ret = m->m_error;
+        mutex_unlock(&cache.mutex);
+    }
     return ret;
 }
 
@@ -354,10 +368,12 @@ void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
         mutex_lock(&cache.mutex);
         if (hash_hashed(&victim->hash)) {
             dirty = victim->state & CACHE_PAGE_DIRTY;
+            if (dirty)
+                cache.nr_dirty--;
             victim->state = 0;
             hash_del(&victim->hash);
             list_del_init(&victim->list);
-            cache.nr--;
+            cache.nr_cache--;
             refcount_dec(&victim->refs);
         }
         mutex_unlock(&cache.mutex);
@@ -378,13 +394,16 @@ void mapping_reset(struct mapping *m)
 
 static void mapping_writeback_all(void)
 {
-    struct cache_page *pages[32];
-    size_t remaining = cache.limit;
+    struct cache_page *pages[WRITEBACK_BATCH];
+    unsigned int remaining;
 
     assert_mutex_locked(&wbmutex);
+    mutex_lock(&cache.mutex);
+    remaining = cache.nr_dirty;
+    mutex_unlock(&cache.mutex);
     while (remaining) {
-        unsigned int nr =
-            mapping_collect(NULL, pages, MIN(remaining, (size_t)ARRLEN(pages)));
+        unsigned int nr = mapping_collect(
+            NULL, pages, MIN(remaining, (unsigned int)ARRLEN(pages)));
 
         if (!nr)
             break;
