@@ -186,10 +186,7 @@ long sys_mremap(struct trap_frame *frame)
     }
     ret = range_end(addr, nlen, &nend);
     if (!ret && oend == vma->vm_end && !vma_find_intersection(mm, oend, nend)) {
-        vma_remove(vma);
         vma->vm_end = nend;
-        ret = vma_insert(mm, vma);
-        Assert(!ret, "failed to insert expanded VMA\n");
         ret = addr;
         goto out;
     }

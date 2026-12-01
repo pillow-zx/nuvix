@@ -140,7 +140,6 @@ struct vm_struct *map_range(struct mm_struct *mm, vaddr_t start, vaddr_t end,
 static void vma_split(struct vm_struct *vma, vaddr_t addr,
                       struct vm_struct *right)
 {
-    struct mm_struct *mm = vma->vm_mm;
     int ret;
 
     *right = *vma;
@@ -151,11 +150,8 @@ static void vma_split(struct vm_struct *vma, vaddr_t addr,
         fget(right->vm_file);
         right->vm_offset += addr - vma->vm_start;
     }
-    vma_remove(vma);
     vma->vm_end = addr;
-    ret = vma_insert(mm, vma);
-    Assert(!ret, "failed to reinsert split VMA\n");
-    ret = vma_insert(mm, right);
+    ret = vma_insert(vma->vm_mm, right);
     Assert(!ret, "failed to insert split VMA\n");
 }
 
