@@ -9,8 +9,7 @@
 
 static int ext2_read_file_page(struct cache_page *cp)
 {
-    struct mapping *m = cp->mapping;
-    struct inode *inode = m->m_host;
+    struct inode *inode = container_of(cp->mapping, struct inode, i_mapping);
     struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
     uint64_t off = cp->index * PAGE_SIZE;
     size_t len = MIN((uint64_t)inode->i_size - off, (uint64_t)PAGE_SIZE);
@@ -30,7 +29,7 @@ static int ext2_read_file_page(struct cache_page *cp)
         return -EIO;
 
     sect = (uint64_t)blk * PAGE_SIZE / BLK_SECTOR_SIZE;
-    ret = blk_read(m->m_bdev, sect, cp->page, 0, PAGE_SIZE);
+    ret = blk_read(inode->i_sb->s_bdev, sect, cp->page, 0, PAGE_SIZE);
     if (ret)
         return ret;
 
@@ -40,8 +39,7 @@ static int ext2_read_file_page(struct cache_page *cp)
 
 static int ext2_write_file_page(struct cache_page *cp)
 {
-    struct mapping *m = cp->mapping;
-    struct inode *inode = m->m_host;
+    struct inode *inode = container_of(cp->mapping, struct inode, i_mapping);
     struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
     uint32_t blk;
     uint64_t sect;
@@ -55,17 +53,17 @@ static int ext2_write_file_page(struct cache_page *cp)
         return -EIO;
 
     sect = (uint64_t)blk * PAGE_SIZE / BLK_SECTOR_SIZE;
-    return blk_write(m->m_bdev, sect, cp->page, 0, PAGE_SIZE);
+    return blk_write(inode->i_sb->s_bdev, sect, cp->page, 0, PAGE_SIZE);
 }
 
 static void ext2_mapping_get(struct mapping *m)
 {
-    ihold(m->m_host);
+    ihold(container_of(m, struct inode, i_mapping));
 }
 
 static void ext2_mapping_put(struct mapping *m)
 {
-    iput(m->m_host);
+    iput(container_of(m, struct inode, i_mapping));
 }
 
 const struct mapping_ops ext2_file_mapping_operations = {

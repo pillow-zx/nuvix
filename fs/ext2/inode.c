@@ -218,15 +218,17 @@ static struct inode *ext2_alloc_inode_info(struct super_block *sb)
     struct ext2_inode_info *info;
     struct inode *inode;
 
+    (void)sb;
     info = kzalloc(sizeof(*info));
     if (!info)
         return NULL;
     mutex_init(&info->wlock);
     inode = &info->vfs_inode;
     inode->i_ops = &ext2_inode_ops;
-    inode->i_mapping =
-        MAPPING_INIT(sb->s_bdev, ext2_file_mapping_operations, inode);
-    inode->i_mapping.mutex = &inode->mutex;
+    inode->i_mapping = (struct mapping){
+        .m_ops = &ext2_file_mapping_operations,
+        .mutex = &inode->mutex,
+    };
     return inode;
 }
 

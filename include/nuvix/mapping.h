@@ -9,7 +9,6 @@
 #include <nuvix/mutex.h>
 #include <nuvix/refcount.h>
 
-struct blkdev;
 struct cache_page;
 struct mapping;
 struct page;
@@ -22,9 +21,7 @@ struct mapping_ops {
 };
 
 struct mapping {
-    struct blkdev *m_bdev;
     const struct mapping_ops *m_ops;
-    void *m_host;
     struct mutex *mutex;
     int m_error;
 };
@@ -43,12 +40,6 @@ struct cache_page {
     int error;
     unsigned int state;
 };
-
-#define MAPPING_INIT(bdev, ops, host)                                          \
-    (struct mapping)                                                           \
-    {                                                                          \
-        .m_bdev = bdev, .m_ops = &ops, .m_host = host                          \
-    }
 
 void *mapping_data(const struct cache_page *cp);
 
