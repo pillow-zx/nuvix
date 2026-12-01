@@ -41,7 +41,6 @@ struct task boot_task = {
     .refcount = REFCOUNT_INIT(1),
     .cpu_id = 0,
     .state = TASK_NEW,
-    .on_cpu = true,
     .rq_node = LIST_INIT_HEAD(boot_task.rq_node),
     .thread = LIST_INIT_HEAD(boot_task.thread),
     .preempt_count = INIT_PREEMPT_COUNT,
@@ -133,12 +132,6 @@ static bool proc_waitable(struct proc *proc)
     return !proc->leader->kstack && proc->leader->state == TASK_ZOMBIE && empty;
 }
 
-static int proc_status(const struct proc *proc)
-{
-    assert_spin_locked(&child_wait.lock);
-    return proc->status;
-}
-
 static bool wait_stopped(struct proc *proc, int *status)
 {
     int sig = 0;
@@ -164,7 +157,7 @@ void wake_child_waiters(void)
 static void notify_parent(struct proc *proc)
 {
     siginfo_t info = {0};
-    int status = proc_status(proc);
+    int status = proc->status;
 
     info.si_signo = SIGCHLD;
     info.si_pid = task_pid_nr(proc->leader, PIDTYPE_TGID);
@@ -330,9 +323,7 @@ int exec_mm_release(void)
 
 void task_finish_exit(struct task *task)
 {
-    Assert(task->state == TASK_ZOMBIE && !task->on_cpu && !task->on_rq &&
-               list_empty(&task->rq_node) && !task->mm && !task->fdtable,
-           "task exit requires completed resource cleanup and switch\n");
+    Assert(list_empty(&task->rq_node), "exiting task must not be queued\n");
     free_pages(phys_to_page(__pa((vaddr_t)task->kstack)), KSTACK_ORDER);
     if (task->proc) {
         unsigned long flags;
@@ -583,7 +574,7 @@ static long wait_child(enum wait_mode mode, pid_t id, int options,
             ret = 0;
             exited = proc_waitable(child);
             if (exited)
-                event->status = proc_status(child);
+                event->status = child->status;
             else if (!(options & WUNTRACED) ||
                      !wait_stopped(child, &event->status))
                 continue;

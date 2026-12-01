@@ -55,8 +55,6 @@ struct task {
     /* Owned by rq once published; CPU is assigned at first publication. */
     unsigned int cpu_id;
     unsigned int state;
-    bool on_rq;
-    bool on_cpu;
 
     struct list_head rq_node;
     unsigned int preempt_count;

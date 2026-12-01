@@ -29,10 +29,9 @@ void sched_stats(uint64_t *switches, unsigned int *runnable)
 
 static void enqueue_task(struct rq *rq, struct task *task)
 {
-    Assert(!task->on_rq && task != rq->idle,
+    Assert(list_empty(&task->rq_node) && task != rq->idle,
            "cannot enqueue an idle or queued task\n");
     list_add_tail(&task->rq_node, &rq->ready_list);
-    task->on_rq = true;
     if (rq->curr == rq->idle)
         task_set_need_resched(rq->curr, true);
 }
@@ -45,7 +44,6 @@ static struct task *pick_next_task(struct rq *rq)
         return rq->idle;
     task = list_first_entry(&rq->ready_list, struct task, rq_node);
     list_del_init(&task->rq_node);
-    task->on_rq = false;
     return task;
 }
 
@@ -104,8 +102,6 @@ void sched_init_idle(unsigned int cpu_id, struct task *idle)
     task_get(idle);
     idle->cpu_id = cpu_id;
     idle->state = TASK_RUNNABLE;
-    idle->on_rq = false;
-    idle->on_cpu = false;
     task_set_need_resched(idle, false);
     rq->idle = idle;
     rq->curr = idle;
@@ -161,7 +157,7 @@ static bool wake_task(struct task *task, unsigned int states, bool kick)
     if (states & task->state) {
         IFDEF(CONFIG_TRACE_CPURING, unsigned int old_state = task->state);
         task->state = TASK_RUNNABLE;
-        if (!task->on_cpu) {
+        if (rq->curr != task) {
             enqueue_task(rq, task);
             atomic_inc(&rq->nr_runnable);
             IFDEF(CONFIG_SMP, notify = rq->curr == rq->idle &&
@@ -169,7 +165,7 @@ static bool wake_task(struct task *task, unsigned int states, bool kick)
         }
         IFDEF(CONFIG_TRACE_CPURING, trace_wake(task, old_state));
         woke = true;
-    } else if (kick && task->state == TASK_RUNNABLE && task->on_cpu) {
+    } else if (kick && task->state == TASK_RUNNABLE && rq->curr == task) {
         IFDEF(CONFIG_SMP, notify = task->cpu_id != current_cpu_id());
     }
     spin_unlock_irqrestore(&rq->lock, flags);
@@ -241,7 +237,7 @@ void sched_set_sleep_locked(struct rq *rq, unsigned int state)
     rq->curr->state = state;
 }
 
-struct task *sched_prepare_switch_locked(struct rq *rq, bool rotate)
+static struct task *sched_prepare_switch_locked(struct rq *rq, bool rotate)
 {
     struct task *prev = rq->curr;
     struct task *next;
@@ -281,15 +277,16 @@ struct task *sched_prepare_switch_locked(struct rq *rq, bool rotate)
     }
     rq->curr = next;
     rq->quantum_deadline = time_read() + quantum_ticks;
-    next->on_cpu = true;
     IFDEF(CONFIG_TRACE_CPURING, trace_switch(next, prev->state));
     __spin_handoff(&rq->lock, next);
     return next;
 }
 
-struct mm_struct *sched_finish_switch_locked(struct rq *rq, struct task *prev)
+void sched_finish_switch(struct task *prev)
 {
-    struct mm_struct *mm;
+    struct rq *rq = this_rq();
+    bool zombie = prev->state == TASK_ZOMBIE;
+    struct mm_struct *mm __free(mm_drop) = NULL;
 
     assert_spin_locked(&rq->lock);
     IFDEF(CONFIG_DEBUG_CONTEXT,
@@ -297,18 +294,7 @@ struct mm_struct *sched_finish_switch_locked(struct rq *rq, struct task *prev)
                  "invalid switch finish context\n"));
     Assert(prev != rq->curr, "switch finish requires a real switch\n");
     IFDEF(CONFIG_PROC_FS, WRITE_ONCE(rq->nr_switches, rq->nr_switches + 1));
-    prev->on_cpu = false;
-    mm = rq->prev_mm;
-    rq->prev_mm = NULL;
-    return mm;
-}
-
-void sched_finish_switch(struct task *prev)
-{
-    struct rq *rq = this_rq();
-    bool zombie = prev->state == TASK_ZOMBIE;
-    struct mm_struct *mm __free(mm_drop) = sched_finish_switch_locked(rq, prev);
-
+    mm = move(rq->prev_mm);
     __spin_unlock(&rq->lock);
     if (zombie)
         task_finish_exit(prev);

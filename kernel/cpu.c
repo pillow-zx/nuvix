@@ -65,7 +65,6 @@ int cpu_local_init(void)
 {
     int ret;
 
-    current->on_cpu = true;
     ret = tick_cpu_init();
     if (ret)
         return ret;
@@ -80,7 +79,6 @@ static int cpu_startup(void)
 
     sched_init();
     sched_init_idle(0, &boot_task);
-    boot_task.on_cpu = true;
 
     IFDEF(CONFIG_SMP, ret = smp_init());
     IFNDEF(CONFIG_SMP, ret = cpu_local_init());

@@ -67,8 +67,7 @@ void sched_stats(uint64_t *switches, unsigned int *runnable);
 
 /*
  * Boot-only registration of a prepared NEW kernel task. Takes a permanent
- * scheduler reference. CPU bring-up binds tp and sets idle->on_cpu before
- * scheduling; this function does not mark an offline CPU as executing.
+ * scheduler reference.
  */
 void sched_init_idle(unsigned int cpu_id, struct task *idle);
 
@@ -96,19 +95,6 @@ void sched_stop_unlock(void);
 
 /* Local ordinary current, IRQ off and rq.lock held; no load change yet. */
 void sched_set_sleep_locked(struct rq *rq, unsigned int state);
-
-/*
- * Local switch operations: IRQ off, rq.lock held, and exactly one
- * scheduler-owned preempt-disable level, using __spin_lock for rq.lock.
- * Prepare switches address spaces and hands the debug owner to next on a real
- * switch. Retain the lock across arch_switch_to, then finish and __spin_unlock.
- * Finish returns an old CPU mm reference, or NULL; release it after unlocking.
- * These operations do not restore IRQs or preemption.
- */
-/* rotate requests yield; otherwise RUNNABLE current rotates on need_resched. */
-struct task *sched_prepare_switch_locked(struct rq *rq, bool rotate);
-/* Only after a real switch; prev is the task returned by arch_switch_to. */
-struct mm_struct *sched_finish_switch_locked(struct rq *rq, struct task *prev);
 
 /*
  * Caller hands over exactly one scheduler-owned preempt-disable level, with
