@@ -19,7 +19,6 @@ struct kmem_cache {
     unsigned int objects;
     spinlock_t lock;
     struct list_head partial;
-    struct list_head full;
     IFDEF(CONFIG_PROC_FS, unsigned long nr_pages);
 };
 
@@ -116,7 +115,7 @@ static void *cache_alloc(struct kmem_cache *cache)
     page->slab.freelist = *(void **)object;
     ++page->slab.inuse;
     if (!page->slab.freelist)
-        list_move_tail(&page->node, &cache->full);
+        list_del(&page->node);
     spin_unlock_irqrestore(&cache->lock, flags);
     return object;
 }
@@ -187,7 +186,7 @@ void kfree(const void *ptr)
     IFDEF(CONFIG_DEBUG_ALLOC, check_free(page, ptr);
           memset((void *)ptr, SLAB_POISON, cache->size));
     if (page->slab.inuse == cache->objects)
-        list_move_tail(&page->node, &cache->partial);
+        list_add_tail(&page->node, &cache->partial);
     *(void **)ptr = page->slab.freelist;
     page->slab.freelist = (void *)ptr;
     --page->slab.inuse;
@@ -232,7 +231,6 @@ static int slub_init(void)
         cache->objects = PAGE_SIZE / cache->size;
         spin_lock_init(&cache->lock);
         INIT_LIST_HEAD(&cache->partial);
-        INIT_LIST_HEAD(&cache->full);
     }
     return 0;
 }
