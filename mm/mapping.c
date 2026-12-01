@@ -213,6 +213,7 @@ void *mapping_data(const struct cache_page *cp)
 void mapping_dirty(struct cache_page *cp)
 {
     struct mapping *m = cp->mapping;
+    bool kick = false;
 
     mapping_assert_locked(m);
     assert_mutex_locked(&cp->mutex);
@@ -224,8 +225,11 @@ void mapping_dirty(struct cache_page *cp)
         cp->state |= CACHE_PAGE_DIRTY;
         cache.nr_dirty++;
         list_move_tail(&cp->list, &cache.dirty);
+        kick = cache.nr_dirty >= cache.limit * 3 / 4;
     }
     mutex_unlock(&cache.mutex);
+    if (kick)
+        mapping_kick_writeback();
 }
 
 void mapping_put(struct cache_page *cp)
