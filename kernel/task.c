@@ -51,7 +51,7 @@ struct task boot_task = {
 static struct task *task_new(void)
 {
     struct task *task __free(kfree) = NULL;
-    struct page *page __free(kstack) = NULL;
+    struct page *page __free(page) = NULL;
 
     task = kzalloc(sizeof(*task));
     if (!task)
@@ -115,7 +115,7 @@ void task_free(struct task *task)
     pid_discard(task);
     if (task->proc)
         free_resource(task);
-    free_pages(phys_to_page(__pa((vaddr_t)task->kstack)), KSTACK_ORDER);
+    free_page(phys_to_page(__pa((vaddr_t)task->kstack)));
     task->kstack = NULL;
     task_put(task);
 }
@@ -324,7 +324,7 @@ int exec_mm_release(void)
 void task_finish_exit(struct task *task)
 {
     Assert(list_empty(&task->rq_node), "exiting task must not be queued\n");
-    free_pages(phys_to_page(__pa((vaddr_t)task->kstack)), KSTACK_ORDER);
+    free_page(phys_to_page(__pa((vaddr_t)task->kstack)));
     if (task->proc) {
         unsigned long flags;
         bool leader;

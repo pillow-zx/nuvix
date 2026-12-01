@@ -170,14 +170,12 @@ void kfree(const void *ptr)
         return;
     }
     if (page->flags & PG_KMALLOC) {
-        unsigned int order = page->order;
-
         if ((uintptr_t)ptr != __va(page_to_phys(page))) {
             pr_warn("reject large free object=%p\n", (void *)ptr);
             return;
         }
         page->flags &= ~PG_KMALLOC;
-        free_pages(page, order);
+        free_page(page);
         return;
     }
 

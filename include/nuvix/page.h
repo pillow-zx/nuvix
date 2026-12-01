@@ -55,24 +55,15 @@ void buddy_free_areas(unsigned long counts[CONFIG_MAX_ORDER]);
  * Orders are in [0, CONFIG_MAX_ORDER); allocation does not zero memory.
  */
 struct page *alloc_pages(int order);
-/*
- * Drop one reference using the original head and order. NULL is a no-op;
- * invalid frees are diagnosed and leave allocator state unchanged.
- */
-void free_pages(struct page *page, int order);
+/* Drop one reference using the original head. NULL is a no-op. */
+void free_page(struct page *page);
 
 static inline struct page *alloc_page(void)
 {
     return alloc_pages(0);
 }
 
-static inline void free_page(struct page *page)
-{
-    free_pages(page, 0);
-}
-
 DECLARE_FREE(page, struct page *, if (_T) free_page(_T))
-DECLARE_FREE(kstack, struct page *, if (_T) free_pages(_T, KSTACK_ORDER));
 
 static inline bool pfn_valid(unsigned long pfn)
 {

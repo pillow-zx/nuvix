@@ -256,7 +256,7 @@ static int virtblk_probe(struct device *device)
     ret = virtio_dev_ready(dev);
     if (ret) {
         device->drvdata = NULL;
-        dma_free_coherent(wire, 0);
+        dma_free_coherent(wire);
         return ret;
     }
 

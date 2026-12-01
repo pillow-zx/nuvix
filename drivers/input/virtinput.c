@@ -203,7 +203,7 @@ static int virtinput_probe(struct device *device)
     ret = virtio_dev_ready(dev);
     if (ret) {
         device->drvdata = NULL;
-        dma_free_coherent(source->buffers, 0);
+        dma_free_coherent(source->buffers);
         return ret;
     }
     vq_kick(source->eventq);

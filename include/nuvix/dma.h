@@ -23,10 +23,10 @@ struct page;
  */
 void *dma_alloc_coherent(int order, dma_t *dma_addr);
 /*
- * Pass the original CPU address and order after all device access has ended.
+ * Pass the original CPU address after all device access has ended.
  * NULL is a no-op. This does not stop the device or wait for completion.
  */
-void dma_free_coherent(void *cpu_addr, int order);
+void dma_free_coherent(void *cpu_addr);
 
 /*
  * page belongs to a live page allocation; offset/length describe a nonempty

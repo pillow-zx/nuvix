@@ -491,7 +491,7 @@ static int virtsnd_probe(struct device *device)
     ret = virtio_dev_ready(dev);
     if (ret) {
         device->drvdata = NULL;
-        dma_free_coherent(snd->buffer, SND_BUFFER_ORDER);
+        dma_free_coherent(snd->buffer);
         goto free;
     }
 
@@ -503,7 +503,7 @@ static int virtsnd_probe(struct device *device)
     return 0;
 
 free:
-    dma_free_coherent(snd->wire, 0);
+    dma_free_coherent(snd->wire);
     return ret;
 }
 

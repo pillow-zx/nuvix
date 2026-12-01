@@ -226,7 +226,7 @@ static int virtgpu_init_cmd(struct virtgpu *gpu, uint32_t type, void *req,
 static void virtgpu_backing_free(struct virtgpu *gpu, struct virtgpu_buf *buf)
 {
     for (unsigned int i = 0; i < gpu->nr_chunks; ++i)
-        dma_free_coherent(buf->chunks[i].cpu, gpu->chunk_order);
+        dma_free_coherent(buf->chunks[i].cpu);
     kfree(buf->chunks);
 }
 
@@ -467,7 +467,7 @@ static int virtgpu_probe(struct device *device)
     init_completion(&gpu->done);
     ret = virtio_dev_ready(dev);
     if (ret) {
-        dma_free_coherent(gpu->wire, 0);
+        dma_free_coherent(gpu->wire);
         return ret;
     }
 

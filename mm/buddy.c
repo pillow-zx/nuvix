@@ -1,5 +1,6 @@
 #define pr_fmt(fmt) "buddy: " fmt
 
+#include <nuvix/assert.h>
 #include <nuvix/page.h>
 #include <nuvix/memblock.h>
 #include <nuvix/module.h>
@@ -103,9 +104,9 @@ static void buddy_dump(void)
     unsigned long counts[CONFIG_MAX_ORDER];
     unsigned long total = snapshot(counts);
 
-    pr_info(
-        "managed=%u reserved=%u free=%u pages\n", (unsigned int)nr_managed,
-        (unsigned int)(max_pfn - min_pfn - nr_managed), (unsigned int)total);
+    pr_info("managed=%u reserved=%u free=%u pages\n", (unsigned int)nr_managed,
+            (unsigned int)(max_pfn - min_pfn - nr_managed),
+            (unsigned int)total);
     for (unsigned int order = 0; order < CONFIG_MAX_ORDER; ++order)
         pr_info("order=%u blocks=%u pages=%u\n", order,
                 (unsigned int)counts[order],
@@ -141,32 +142,25 @@ struct page *alloc_pages(int order)
     return page;
 }
 
-static bool allocated_block(struct page *page, int order)
+static bool allocated_block(const struct page *page)
 {
     uintptr_t addr = (uintptr_t)page;
     uintptr_t start = (uintptr_t)mem_map;
     unsigned long pfn, nr;
 
-    if (order < 0 || order >= CONFIG_MAX_ORDER)
-        return false;
     if (addr < start || addr >= (uintptr_t)(mem_map + (max_pfn - min_pfn)) ||
         (addr - start) % sizeof(*page))
         return false;
+    if (page->order >= CONFIG_MAX_ORDER || page->flags != PG_ALLOCATED ||
+        !refcount_read(&page->refcount))
+        return false;
 
     pfn = page_to_pfn(page);
-    nr = 1UL << order;
-    if ((pfn & (nr - 1)) || nr > max_pfn - pfn || page->flags != PG_ALLOCATED ||
-        page->order != (unsigned int)order || !refcount_read(&page->refcount))
-        return false;
-    for (unsigned long i = 1; i < nr; ++i) {
-        if (page[i].flags || page[i].order != PAGE_ORDER_NONE ||
-            refcount_read(&page[i].refcount))
-            return false;
-    }
-    return true;
+    nr = 1UL << page->order;
+    return !(pfn & (nr - 1)) && nr <= max_pfn - pfn;
 }
 
-void free_pages(struct page *page, int order)
+void free_page(struct page *page)
 {
     unsigned long flags;
 
@@ -174,12 +168,20 @@ void free_pages(struct page *page, int order)
         return;
 
     spin_lock_irqsave(&buddy_lock, flags);
-    if (!allocated_block(page, order)) {
+    if (!allocated_block(page)) {
         spin_unlock_irqrestore(&buddy_lock, flags);
-        pr_warn("reject free page=%p order=%d\n", (void *)page, order);
+        pr_warn("reject free page=%p\n", (void *)page);
         return;
     }
     if (refcount_dec_and_test(&page->refcount)) {
+        unsigned int order = page->order;
+
+#ifdef CONFIG_DEBUG_ALLOC
+        for (unsigned long i = 1; i < (1UL << order); ++i)
+            Assert(!page[i].flags && page[i].order == PAGE_ORDER_NONE &&
+                       !refcount_read(&page[i].refcount),
+                   "invalid interior page=%p\n", (void *)&page[i]);
+#endif
         page->flags &= ~PG_ALLOCATED;
         page->order = PAGE_ORDER_NONE;
         merge_block(page_to_pfn(page), order);

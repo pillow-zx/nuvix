@@ -19,11 +19,11 @@ void *dma_alloc_coherent(int order, dma_t *dma_addr)
     return cpu_addr;
 }
 
-void dma_free_coherent(void *cpu_addr, int order)
+void dma_free_coherent(void *cpu_addr)
 {
     if (!cpu_addr)
         return;
-    free_pages(phys_to_page(__pa((uintptr_t)cpu_addr)), order);
+    free_page(phys_to_page(__pa((uintptr_t)cpu_addr)));
 }
 
 int dma_map_page(const struct page *page, size_t offset, size_t length,

@@ -39,7 +39,7 @@ static int prepare_idle_tasks(void)
 {
     for (unsigned int cpu_id = 1; cpu_id < nr_cpus; ++cpu_id) {
         struct task *idle = &idle_tasks[cpu_id];
-        struct page *stack __free(kstack) = alloc_pages(KSTACK_ORDER);
+        struct page *stack __free(page) = alloc_pages(KSTACK_ORDER);
 
         if (!stack)
             return -ENOMEM;

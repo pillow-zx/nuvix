@@ -6,7 +6,7 @@
 
 void vq_destroy(struct virtqueue *vq)
 {
-    dma_free_coherent(vq->desc, 0);
+    dma_free_coherent(vq->desc);
     kfree(vq);
 }
 

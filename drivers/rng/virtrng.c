@@ -29,7 +29,7 @@ static int virtrng_probe(struct device *device)
         return -ENOMEM;
     ret = virtio_dev_ready(dev);
     if (ret) {
-        dma_free_coherent(buffer, 0);
+        dma_free_coherent(buffer);
         return ret;
     }
     while (received < CHACHA20_KEY_SIZE) {
@@ -49,7 +49,7 @@ static int virtrng_probe(struct device *device)
         received += written;
     }
     random_seed(buffer);
-    dma_free_coherent(buffer, 0);
+    dma_free_coherent(buffer);
     pr_info("device: queue=%u\n", VIRTIO_RNG_QUEUE_SIZE);
     return 0;
 }
