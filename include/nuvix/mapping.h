@@ -29,6 +29,7 @@ struct mapping_ops {
 struct mapping {
     const struct mapping_ops *m_ops;
     struct mutex *mutex;
+    struct hlist_head pages;
     int m_error;
 };
 
@@ -36,6 +37,7 @@ struct mapping {
 
 struct cache_page {
     struct hlist_node hash;
+    struct hlist_node mnode;
     struct list_head list;
     struct page *page;
     struct mapping *mapping;

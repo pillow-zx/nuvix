@@ -97,6 +97,7 @@ static bool mapping_make_room(void)
            "busy page on the mapping LRU\n");
     list_del_init(&victim->list);
     hash_del(&victim->hash);
+    hlist_del(&victim->mnode);
     cache.nr_cache--;
     cache_page_destroy(victim);
     return true;
@@ -169,6 +170,7 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
     }
     refcount_inc(&cp->refs);
     hlist_add_head(&cp->hash, mapping_bucket(m, index));
+    hlist_add_head(&cp->mnode, &m->pages);
     cache.nr_cache++;
     mutex_unlock(&cache.mutex);
 
@@ -210,6 +212,7 @@ void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
         if (cp->error) {
             mutex_lock(&cache.mutex);
             hash_del(&cp->hash);
+            hlist_del(&cp->mnode);
             cache.nr_cache--;
             refcount_dec(&cp->refs);
             mutex_unlock(&cache.mutex);
@@ -388,9 +391,6 @@ int mapping_flush(struct mapping *m)
 
 void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
 {
-    size_t bucket = 0;
-    size_t nr_buckets = nr_bucketsr();
-
     mapping_assert_locked(m);
     for (;;) {
         struct cache_page *victim = NULL;
@@ -400,18 +400,13 @@ void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
         if (end - start == 1) {
             victim = mapping_find(m, start);
         } else {
-            for (; bucket < nr_buckets; bucket++) {
-                struct cache_page *cp;
+            struct cache_page *cp;
 
-                hlist_for_each_entry (cp, &cache.table[bucket], hash) {
-                    if (cp->mapping == m && cp->index >= start &&
-                        cp->index < end) {
-                        victim = cp;
-                        break;
-                    }
-                }
-                if (victim)
+            hlist_for_each_entry (cp, &m->pages, mnode) {
+                if (cp->index >= start && cp->index < end) {
+                    victim = cp;
                     break;
+                }
             }
         }
         if (victim)
@@ -428,6 +423,7 @@ void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
                 cache.nr_dirty--;
             victim->state = 0;
             hash_del(&victim->hash);
+            hlist_del(&victim->mnode);
             list_del_init(&victim->list);
             cache.nr_cache--;
             refcount_dec(&victim->refs);
