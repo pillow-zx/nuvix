@@ -175,23 +175,24 @@ static struct cache_page *ext2_get_tail(struct inode *inode, loff_t pos,
     return move(cp);
 }
 
-static int ext2_write_chunk(struct inode *inode, loff_t pos, const void *buf,
-                            size_t len)
+static ssize_t ext2_file_write_page(struct inode *inode, loff_t pos,
+                                    struct kiov *iov, size_t len)
 {
+    struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
     struct cache_page *cp __free(cache_page) = NULL;
     struct cache_page *ip __free(cache_page) = NULL;
     struct cache_page *tail __free(cache_page) = NULL;
     uint64_t idx = (uint64_t)pos / PAGE_SIZE;
-    uint64_t end = (uint64_t)pos + len;
+    size_t off = pos % PAGE_SIZE;
+    size_t copied = 0;
     uint64_t old;
-    uint32_t off;
+    uint32_t ioff;
     uint32_t blk;
     uint32_t tblk;
-    bool dirty;
-    int ret;
+    int ret = 0;
 
     mutex_lock(&inode->mutex);
-    ip = ext2_get_inode_page(inode, &off);
+    ip = ext2_get_inode_page(inode, &ioff);
     if (IS_ERR(ip)) {
         ret = PTR_ERR(move(ip));
         goto out;
@@ -210,37 +211,46 @@ static int ext2_write_chunk(struct inode *inode, loff_t pos, const void *buf,
     ret = ext2_bmap_create(inode, idx, &blk);
     if (ret)
         goto out;
-    if (tblk) {
-        mutex_lock(&tail->mutex);
-        mapping_dirty(tail);
-        mutex_unlock(&tail->mutex);
-    }
+
     mutex_lock(&cp->mutex);
-    memcpy((char *)mapping_data(cp) + pos % PAGE_SIZE, buf, len);
-    mapping_dirty(cp);
+    copied = copy_from_kiov_nofault((char *)mapping_data(cp) + off, len, iov);
+    if (copied)
+        mapping_dirty(cp);
     mutex_unlock(&cp->mutex);
-    dirty = inode->i_blocks != old || end > (uint64_t)inode->i_size;
-    if (end > (uint64_t)inode->i_size)
-        inode->i_size = end;
-    if (dirty)
-        ext2_write_inode(inode, ip, off);
+
+    if (copied) {
+        uint64_t end = (uint64_t)pos + copied;
+        bool dirty = inode->i_blocks != old || end > (uint64_t)inode->i_size;
+
+        if (tblk) {
+            mutex_lock(&tail->mutex);
+            mapping_dirty(tail);
+            mutex_unlock(&tail->mutex);
+        }
+        if (end > (uint64_t)inode->i_size)
+            inode->i_size = end;
+        if (dirty)
+            ext2_write_inode(inode, ip, ioff);
+    } else if (inode->i_blocks != old) {
+        ret = ext2_truncate_blocks(
+            inode, DIV_ROUND_UP((uint64_t)inode->i_size, sbi->block_size));
+        if (inode->i_blocks != old)
+            ext2_write_inode(inode, ip, ioff);
+    }
 out:
     mutex_unlock(&inode->mutex);
-    return ret;
+    return ret ? ret : (ssize_t)copied;
 }
 
 static ssize_t ext2_file_write(struct kiocb *iocb, struct kiov *iov)
 {
     struct inode *inode = iocb->file->f_path.dentry->d_inode;
     struct ext2_inode_info *info = ext2_i(inode);
-    struct page *page __free(page) = NULL;
     loff_t pos = iocb->pos;
-    size_t len = iov->count;
     size_t done = 0;
-    char *buf;
     int ret = 0;
 
-    if (!len)
+    if (!iov->count)
         return 0;
     mutex_lock(&info->wlock);
     if (iocb->flags & IOCB_APPEND) {
@@ -252,36 +262,29 @@ static ssize_t ext2_file_write(struct kiocb *iocb, struct kiov *iov)
         ret = -EINVAL;
         goto out;
     }
-    if ((uint64_t)pos > UINT32_MAX || len > UINT32_MAX - (uint64_t)pos) {
+    if ((uint64_t)pos > UINT32_MAX || iov->count > UINT32_MAX - (uint64_t)pos) {
         ret = -EFBIG;
         goto out;
     }
-    page = alloc_page();
-    if (!page) {
-        ret = -ENOMEM;
-        goto out;
-    }
-    buf = (char *)__va(page_to_phys(page));
-    while (done < len) {
-        size_t off = pos % PAGE_SIZE;
-        size_t nr = MIN((size_t)PAGE_SIZE - off, len - done);
-        size_t n;
+    while (iov->count) {
+        size_t nr =
+            MIN((size_t)PAGE_SIZE - (size_t)(pos % PAGE_SIZE), iov->count);
+        ssize_t copied = ext2_file_write_page(inode, pos, iov, nr);
 
-        n = copy_from_kiov(buf, nr, iov);
-        if (!n) {
-            ret = -EFAULT;
+        if (copied < 0) {
+            ret = (int)copied;
             break;
         }
-        ret = ext2_write_chunk(inode, pos, buf, n);
-        if (ret)
-            break;
-        done += n;
-        pos += n;
+        if (!copied) {
+            if (faultin_kiov_readable(iov, nr) == nr) {
+                ret = -EFAULT;
+                break;
+            }
+            continue;
+        }
+        done += copied;
+        pos += copied;
         iocb->pos = pos;
-        if (n != nr) {
-            ret = -EFAULT;
-            break;
-        }
     }
 out:
     mutex_unlock(&info->wlock);
