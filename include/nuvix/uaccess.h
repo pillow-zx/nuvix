@@ -24,6 +24,8 @@ static inline bool access_ok(const void *addr, size_t size)
  * Other copies do not guarantee a coherent snapshot.
  */
 size_t __must_check copy_from_user(void *dst, const void *src, size_t size);
+size_t __must_check copy_from_user_nofault(void *dst, const void *src,
+                                           size_t size);
 size_t __must_check copy_to_user(void *dst, const void *src, size_t size);
 
 /*
