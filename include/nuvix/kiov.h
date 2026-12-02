@@ -32,5 +32,7 @@ void kiov_advance(struct kiov *iov, size_t count);
 
 size_t copy_to_kiov(const void *buffer, size_t count, struct kiov *iov);
 size_t copy_from_kiov(void *buffer, size_t count, struct kiov *iov);
+size_t copy_from_kiov_nofault(void *buffer, size_t count, struct kiov *iov);
+size_t faultin_kiov_readable(const struct kiov *iov, size_t count);
 
 #endif
