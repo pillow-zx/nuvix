@@ -7,17 +7,24 @@
 #include <nuvix/mapping.h>
 
 #define BLK_SECTOR_SIZE 512
-#define BLK_MAX_IO_SIZE PAGE_SIZE
 
 struct page;
 struct blkdev;
 struct file_operations;
 
+struct blkio {
+    uint64_t sector;
+    struct page *page;
+    int error;
+};
+
+#define BLKIO_INITIALIZER(sect, pg) (struct blkio){.sector = sect, .page = pg}
+
 struct blkdev_ops {
     int (*claim)(struct blkdev *dev, unsigned int flags);
     void (*release)(struct blkdev *dev);
-    int (*read)(struct blkdev *dev, uint64_t sector, struct page *page, size_t offset, size_t length);
-    int (*write)(struct blkdev *dev, uint64_t sector, struct page *page, size_t offset, size_t length);
+    void (*read)(struct blkdev *dev, struct blkio *ios, unsigned int nr);
+    void (*write)(struct blkdev *dev, struct blkio *ios, unsigned int nr);
     int (*flush)(struct blkdev *dev);
 };
 
@@ -36,8 +43,8 @@ void blkdev_register(struct blkdev *dev);
 struct blkdev *blkdev_find(dev_t dev);
 struct blkdev *blkdev_first(void);
 
-int blk_read(struct blkdev *dev, uint64_t sector, struct page *page, size_t offset, size_t length);
-int blk_write(struct blkdev *dev, uint64_t sector, struct page *page, size_t offset, size_t length);
+void blk_read(struct blkdev *dev, struct blkio *ios, unsigned int nr);
+void blk_write(struct blkdev *dev, struct blkio *ios, unsigned int nr);
 int blk_flush(struct blkdev *dev);
 
 #endif /* _NUVIX_BLKDEV_H */

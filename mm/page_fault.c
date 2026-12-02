@@ -18,7 +18,7 @@ static struct page *fault_cache_page(struct inode *inode, loff_t offset,
         page = ERR_PTR(-EIO);
         goto out;
     }
-    cp = mapping_get(&inode->i_mapping, (uint64_t)offset / PAGE_SIZE);
+    mapping_get(&inode->i_mapping, (uint64_t)offset / PAGE_SIZE, 1, &cp);
     if (IS_ERR(cp)) {
         page = ERR_PTR(PTR_ERR(move(cp)));
         goto out;

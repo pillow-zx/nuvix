@@ -94,7 +94,7 @@ void vfs_close_super(struct super_block *sb, unsigned int flags)
 
     if (dev) {
         mapping_wblock();
-        mapping_sync_all();
+        mapping_sync();
         if (flags & MNT_WRITE) {
             int ret = blk_flush(dev);
 

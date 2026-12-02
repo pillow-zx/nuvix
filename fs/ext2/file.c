@@ -7,53 +7,77 @@
 
 #include "ext2.h"
 
-static int ext2_read_file_page(struct cache_page *cp)
+static void ext2_read_pages(struct cache_page *const *pages, unsigned int nr)
 {
-    struct inode *inode = container_of(cp->mapping, struct inode, i_mapping);
-    struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
-    uint64_t off = cp->index * PAGE_SIZE;
-    size_t len = MIN((uint64_t)inode->i_size - off, (uint64_t)PAGE_SIZE);
-    char *data = mapping_data(cp);
-    uint32_t blk;
-    uint64_t sect;
-    int ret;
+    struct inode *inode =
+        container_of(pages[0]->mapping, struct inode, i_mapping);
+    struct super_block *sb = inode->i_sb;
+    struct ext2_sb_info *sbi = ext2_sb_info(sb);
+    struct blkio ios[MAPPING_READ_MAX];
+    struct cache_page *targets[MAPPING_READ_MAX];
+    unsigned int count = 0;
 
-    ret = ext2_bmap(inode, (uint32_t)cp->index, &blk);
-    if (ret)
-        return ret;
-    if (!blk) {
-        memset(data, 0, PAGE_SIZE);
-        return 0;
+    for (unsigned int i = 0; i < nr; ++i) {
+        struct cache_page *cp = pages[i];
+        uint32_t blk;
+
+        cp->error = ext2_bmap(inode, (uint32_t)cp->index, &blk);
+        if (cp->error)
+            continue;
+        if (!blk) {
+            memset(mapping_data(cp), 0, PAGE_SIZE);
+            continue;
+        }
+        if (blk >= sbi->s_es->s_blocks_count) {
+            cp->error = -EIO;
+            continue;
+        }
+        ios[count] = BLKIO_INITIALIZER(
+            (uint64_t)blk * PAGE_SIZE / BLK_SECTOR_SIZE, cp->page);
+        targets[count++] = cp;
     }
-    if (blk >= sbi->s_es->s_blocks_count)
-        return -EIO;
+    blk_read(sb->s_bdev, ios, count);
+    for (unsigned int i = 0; i < count; ++i) {
+        struct cache_page *cp = targets[i];
+        uint64_t off = cp->index * PAGE_SIZE;
+        size_t len = MIN((uint64_t)inode->i_size - off, (uint64_t)PAGE_SIZE);
 
-    sect = (uint64_t)blk * PAGE_SIZE / BLK_SECTOR_SIZE;
-    ret = blk_read(inode->i_sb->s_bdev, sect, cp->page, 0, PAGE_SIZE);
-    if (ret)
-        return ret;
-
-    memset(data + len, 0, PAGE_SIZE - len);
-    return 0;
+        cp->error = ios[i].error;
+        if (!cp->error)
+            memset((char *)mapping_data(cp) + len, 0, PAGE_SIZE - len);
+    }
 }
 
-static int ext2_write_file_page(struct cache_page *cp)
+static void ext2_write_pages(struct cache_page *const *pages, unsigned int nr,
+                             int *errors)
 {
-    struct inode *inode = container_of(cp->mapping, struct inode, i_mapping);
-    struct ext2_sb_info *sbi = ext2_sb_info(inode->i_sb);
-    uint32_t blk;
-    uint64_t sect;
-    int ret;
+    struct inode *inode =
+        container_of(pages[0]->mapping, struct inode, i_mapping);
+    struct super_block *sb = inode->i_sb;
+    struct ext2_sb_info *sbi = ext2_sb_info(sb);
+    struct blkio ios[MAPPING_WRITE_MAX];
+    unsigned int targets[MAPPING_WRITE_MAX];
+    unsigned int count = 0;
 
-    ret = ext2_bmap(inode, (uint32_t)cp->index, &blk);
-    if (ret)
-        return ret;
-    if (!blk || blk < sbi->s_es->s_first_data_block ||
-        blk >= sbi->s_es->s_blocks_count)
-        return -EIO;
+    for (unsigned int i = 0; i < nr; ++i) {
+        struct cache_page *cp = pages[i];
+        uint32_t blk;
 
-    sect = (uint64_t)blk * PAGE_SIZE / BLK_SECTOR_SIZE;
-    return blk_write(inode->i_sb->s_bdev, sect, cp->page, 0, PAGE_SIZE);
+        errors[i] = ext2_bmap(inode, (uint32_t)cp->index, &blk);
+        if (errors[i])
+            continue;
+        if (!blk || blk < sbi->s_es->s_first_data_block ||
+            blk >= sbi->s_es->s_blocks_count) {
+            errors[i] = -EIO;
+            continue;
+        }
+        ios[count] = BLKIO_INITIALIZER(
+            (uint64_t)blk * PAGE_SIZE / BLK_SECTOR_SIZE, cp->page);
+        targets[count++] = i;
+    }
+    blk_write(sb->s_bdev, ios, count);
+    for (unsigned int i = 0; i < count; ++i)
+        errors[targets[i]] = ios[i].error;
 }
 
 static void ext2_mapping_get(struct mapping *m)
@@ -69,86 +93,68 @@ static void ext2_mapping_put(struct mapping *m)
 const struct mapping_ops ext2_file_mapping_operations = {
     .get = ext2_mapping_get,
     .put = ext2_mapping_put,
-    .read_page = ext2_read_file_page,
-    .write_page = ext2_write_file_page,
+    .read_pages = ext2_read_pages,
+    .write_pages = ext2_write_pages,
 };
-
-static ssize_t ext2_read_chunk(struct inode *inode, loff_t pos, void *buf,
-                               size_t len)
-{
-    struct cache_page *cp;
-    size_t off = pos % PAGE_SIZE;
-    ssize_t ret = 0;
-
-    mutex_lock(&inode->mutex);
-    if (pos >= inode->i_size)
-        goto out;
-    len = MIN(len, (size_t)(inode->i_size - pos));
-    cp = mapping_get(&inode->i_mapping, (uint64_t)pos / PAGE_SIZE);
-    if (IS_ERR(cp)) {
-        ret = PTR_ERR(cp);
-        goto out;
-    }
-    mutex_lock(&cp->mutex);
-    memcpy(buf, (const char *)mapping_data(cp) + off, len);
-    mutex_unlock(&cp->mutex);
-    mapping_put(cp);
-    ret = len;
-out:
-    mutex_unlock(&inode->mutex);
-    return ret;
-}
 
 static ssize_t ext2_file_read(struct kiocb *iocb, struct kiov *iov)
 {
     struct inode *inode = iocb->file->f_path.dentry->d_inode;
-    struct page *page __free(page) = NULL;
+    struct cache_page *pages[MAPPING_READ_MAX];
     loff_t pos = iocb->pos;
-    size_t len;
     size_t done = 0;
-    char *buf;
     int ret = 0;
 
     if (pos < 0)
         return -EINVAL;
-    mutex_lock(&inode->mutex);
-    if (pos >= inode->i_size)
-        len = 0;
-    else
-        len = MIN(iov->count, (size_t)inode->i_size - pos);
-    mutex_unlock(&inode->mutex);
-    if (!len)
-        return 0;
-
-    page = alloc_page();
-    if (!page)
-        return -ENOMEM;
-    buf = (char *)__va(page_to_phys(page));
-    while (done < len) {
+    while (iov->count) {
         size_t off = pos % PAGE_SIZE;
-        size_t n;
-        ssize_t nr;
+        size_t len =
+            MIN(iov->count, (size_t)MAPPING_READ_MAX * PAGE_SIZE - off);
+        size_t copied = 0;
+        unsigned int nr;
 
-        nr = ext2_read_chunk(inode, pos, buf,
-                             MIN((size_t)PAGE_SIZE - off, len - done));
-        if (nr <= 0) {
-            ret = nr;
+        mutex_lock(&inode->mutex);
+        if (pos >= inode->i_size) {
+            mutex_unlock(&inode->mutex);
             break;
         }
-        n = copy_to_kiov(buf, nr, iov);
-        done += n;
-        pos += n;
-        iocb->pos = pos;
-        if (n != (size_t)nr) {
-            ret = -EFAULT;
-            break;
+        len = MIN(len, (size_t)(inode->i_size - pos));
+        nr = DIV_ROUND_UP(off + len, PAGE_SIZE);
+        mapping_get(&inode->i_mapping, (uint64_t)pos / PAGE_SIZE, nr, pages);
+        mutex_unlock(&inode->mutex);
+
+        for (unsigned int i = 0; i < nr; ++i) {
+            struct cache_page *cp = pages[i];
+
+            if (IS_ERR(cp)) {
+                if (!ret)
+                    ret = PTR_ERR(cp);
+                continue;
+            }
+            if (!ret) {
+                size_t want = MIN((size_t)PAGE_SIZE - off, len - copied);
+                size_t count = copy_to_kiov(
+                    (const char *)mapping_data(cp) + off, want, iov);
+
+                copied += count;
+                done += count;
+                pos += count;
+                iocb->pos = pos;
+                off = 0;
+                if (count != want)
+                    ret = -EFAULT;
+            }
+            mapping_put(cp);
         }
+        if (ret)
+            break;
     }
     return done ? (ssize_t)done : ret;
 }
 
-static struct cache_page *ext2_get_write_tail(struct inode *inode, loff_t pos,
-                                              uint32_t *blk)
+static struct cache_page *ext2_get_tail(struct inode *inode, loff_t pos,
+                                        uint32_t *blk)
 {
     struct cache_page *cp __free(cache_page) = NULL;
     uint64_t idx = (uint64_t)inode->i_size / PAGE_SIZE;
@@ -160,7 +166,7 @@ static struct cache_page *ext2_get_write_tail(struct inode *inode, loff_t pos,
         idx == (uint64_t)pos / PAGE_SIZE)
         return NULL;
 
-    cp = mapping_get(&inode->i_mapping, idx);
+    mapping_get(&inode->i_mapping, idx, 1, &cp);
     if (IS_ERR(cp))
         return move(cp);
     ret = ext2_bmap(inode, idx, blk);
@@ -190,12 +196,12 @@ static int ext2_write_chunk(struct inode *inode, loff_t pos, const void *buf,
         ret = PTR_ERR(move(ip));
         goto out;
     }
-    cp = mapping_get(&inode->i_mapping, idx);
+    mapping_get(&inode->i_mapping, idx, 1, &cp);
     if (IS_ERR(cp)) {
         ret = PTR_ERR(move(cp));
         goto out;
     }
-    tail = ext2_get_write_tail(inode, pos, &tblk);
+    tail = ext2_get_tail(inode, pos, &tblk);
     if (IS_ERR(tail)) {
         ret = PTR_ERR(move(tail));
         goto out;

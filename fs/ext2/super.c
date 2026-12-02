@@ -10,9 +10,12 @@
 
 struct cache_page *ext2_get_block(struct super_block *sb, uint64_t blk)
 {
+    struct cache_page *cp;
+
     if (blk >= ext2_sb_info(sb)->s_es->s_blocks_count)
         return ERR_PTR(-EIO);
-    return mapping_get(&sb->s_bdev->mapping, blk);
+    mapping_get(&sb->s_bdev->mapping, blk, 1, &cp);
+    return cp;
 }
 
 struct cache_page *ext2_get_grp_desc(struct super_block *sb, uint32_t grp,
@@ -85,7 +88,7 @@ static int ext2_open(struct super_block *sb, unsigned int flags)
     if (!sbi)
         return -ENOMEM;
     mutex_init(&sbi->mutex);
-    sbi->s_sbh = mapping_get(&sb->s_bdev->mapping, 0);
+    mapping_get(&sb->s_bdev->mapping, 0, 1, &sbi->s_sbh);
     if (IS_ERR(sbi->s_sbh))
         return PTR_ERR(sbi->s_sbh);
     mutex_lock(&sbi->s_sbh->mutex);

@@ -50,6 +50,7 @@ struct virtblk_req {
     struct completion completion;
     struct virtblk_wire *wire;
     dma_t wire_dma;
+    dma_t data_dma;
     uint32_t expected_written;
     int result;
 };
@@ -61,17 +62,20 @@ struct virtio_blk {
     struct virtblk_req requests[VIRTIO_BLK_SLOTS];
 };
 
-static struct virtblk_req *virtblk_reserve(struct virtio_blk *blk)
+static unsigned int virtblk_reserve(struct virtio_blk *blk,
+                                    struct virtblk_req **reqs, unsigned int nr)
 {
-    for (unsigned int i = 0; i < VIRTIO_BLK_SLOTS; ++i) {
+    unsigned int count = 0;
+
+    for (unsigned int i = 0; i < VIRTIO_BLK_SLOTS && count < nr; ++i) {
         struct virtblk_req *req = &blk->requests[i];
 
-        if (!req->busy) {
-            req->busy = true;
-            return req;
-        }
+        if (req->busy)
+            continue;
+        req->busy = true;
+        reqs[count++] = req;
     }
-    return NULL;
+    return count;
 }
 
 static void virtblk_release(struct virtio_blk *blk, struct virtblk_req *req)
@@ -84,26 +88,15 @@ static void virtblk_release(struct virtio_blk *blk, struct virtblk_req *req)
     wake_up_one(&blk->available);
 }
 
-static int virtblk_submit(struct virtio_blk *blk, uint32_t type,
-                          uint64_t sector, struct page *page, size_t offset,
-                          size_t length)
+static void virtblk_enqueue(struct virtio_blk *blk, struct virtblk_req *req,
+                            uint32_t type, uint64_t sector, size_t len)
 {
-    struct virtblk_req *req;
     struct vq_sg bufs[3];
-    enum dma_direction direction =
-        type == VIRTIO_BLK_T_IN ? DMA_FROM_DEVICE : DMA_TO_DEVICE;
-    dma_t data_dma;
     unsigned int num_out = 1, num_in = 1, status_index = 1;
-    unsigned long flags;
-    uint64_t deadline;
     int ret;
 
-    wait_event(&blk->available, (req = virtblk_reserve(blk)) != NULL);
-    if (length) {
-        ret = dma_map_page(page, offset, length, direction, &data_dma);
-        if (ret)
-            goto release;
-        bufs[1] = (struct vq_sg){data_dma, length};
+    if (len) {
+        bufs[1] = (struct vq_sg){req->data_dma, len};
         status_index = 2;
         if (type == VIRTIO_BLK_T_IN)
             ++num_in;
@@ -115,53 +108,96 @@ static int virtblk_submit(struct virtio_blk *blk, uint32_t type,
         .sector = sector,
     };
     req->wire->status = UINT8_MAX;
-    req->expected_written = type == VIRTIO_BLK_T_IN ? length + 1 : 1;
+    req->expected_written = type == VIRTIO_BLK_T_IN ? len + 1 : 1;
     bufs[0] = (struct vq_sg){req->wire_dma, sizeof(req->wire->header)};
     bufs[status_index] = (struct vq_sg){
         req->wire_dma + offsetof(struct virtblk_wire, status), 1};
-    ret = time_deadline_from_ns(VIRTIO_BLK_TIMEOUT_NS, &deadline);
-    if (ret)
-        goto unmap;
 
-    spin_lock_irqsave(&blk->available.lock, flags);
     ret = vq_add(blk->vq, bufs, num_out, num_in, req);
     Assert(!ret, "request slot lacked virtqueue capacity (%d)\n", ret);
-    vq_kick(blk->vq);
-    spin_unlock_irqrestore(&blk->available.lock, flags);
-
-    ret = wait_for_completion_until(&req->completion, deadline);
-    Assert(!ret, "request type %u sector %llu failed to complete (%d)\n", type,
-           (unsigned long long)sector, ret);
-    ret = req->result;
-unmap:
-    if (length)
-        dma_unmap_page(data_dma, length, direction);
-release:
-    virtblk_release(blk, req);
-    return ret;
 }
 
-static int virtblk_read(struct blkdev *dev, uint64_t sector, struct page *page,
-                        size_t offset, size_t length)
+static void virtblk_submit(struct virtio_blk *blk, uint32_t type,
+                           struct blkio *ios, unsigned int nr)
+{
+    struct virtblk_req *reqs[VIRTIO_BLK_SLOTS];
+    size_t len = type == VIRTIO_BLK_T_FLUSH ? 0 : PAGE_SIZE;
+    enum dma_direction direction =
+        type == VIRTIO_BLK_T_IN ? DMA_FROM_DEVICE : DMA_TO_DEVICE;
+
+    while (nr) {
+        unsigned int count;
+        unsigned long flags;
+        uint64_t deadline;
+        bool queued = false;
+        int ret;
+
+        wait_event(&blk->available, (count = virtblk_reserve(blk, reqs, nr)));
+        ret = time_deadline_from_ns(VIRTIO_BLK_TIMEOUT_NS, &deadline);
+        if (ret) {
+            for (unsigned int i = 0; i < count; ++i)
+                virtblk_release(blk, reqs[i]);
+            for (unsigned int i = 0; i < nr; ++i)
+                ios[i].error = ret;
+            return;
+        }
+        for (unsigned int i = 0; i < count; ++i) {
+            ios[i].error = 0;
+            if (len)
+                ios[i].error = dma_map_page(ios[i].page, 0, len, direction,
+                                           &reqs[i]->data_dma);
+        }
+        spin_lock_irqsave(&blk->available.lock, flags);
+        for (unsigned int i = 0; i < count; ++i) {
+            if (ios[i].error)
+                continue;
+            virtblk_enqueue(blk, reqs[i], type, ios[i].sector, len);
+            queued = true;
+        }
+        if (queued)
+            vq_kick(blk->vq);
+        spin_unlock_irqrestore(&blk->available.lock, flags);
+
+        for (unsigned int i = 0; i < count; ++i) {
+            struct virtblk_req *req = reqs[i];
+
+            if (!ios[i].error) {
+                ret = wait_for_completion_until(&req->completion, deadline);
+                Assert(!ret,
+                       "request type %u sector %llu failed to complete (%d)\n",
+                       type, (unsigned long long)ios[i].sector, ret);
+                ios[i].error = req->result;
+                if (len)
+                    dma_unmap_page(req->data_dma, len, direction);
+            }
+            virtblk_release(blk, req);
+        }
+        ios += count;
+        nr -= count;
+    }
+}
+
+static void virtblk_read(struct blkdev *dev, struct blkio *ios, unsigned int nr)
 {
     struct virtio_blk *blk = container_of(dev, struct virtio_blk, bdev);
 
-    return virtblk_submit(blk, VIRTIO_BLK_T_IN, sector, page, offset, length);
+    virtblk_submit(blk, VIRTIO_BLK_T_IN, ios, nr);
 }
 
-static int virtblk_write(struct blkdev *dev, uint64_t sector, struct page *page,
-                         size_t offset, size_t length)
+static void virtblk_write(struct blkdev *dev, struct blkio *ios, unsigned int nr)
 {
     struct virtio_blk *blk = container_of(dev, struct virtio_blk, bdev);
 
-    return virtblk_submit(blk, VIRTIO_BLK_T_OUT, sector, page, offset, length);
+    virtblk_submit(blk, VIRTIO_BLK_T_OUT, ios, nr);
 }
 
 static int virtblk_flush(struct blkdev *dev)
 {
     struct virtio_blk *blk = container_of(dev, struct virtio_blk, bdev);
+    struct blkio io = {0};
 
-    return virtblk_submit(blk, VIRTIO_BLK_T_FLUSH, 0, NULL, 0, 0);
+    virtblk_submit(blk, VIRTIO_BLK_T_FLUSH, &io, 1);
+    return io.error;
 }
 
 static const struct blkdev_ops virtblk_ops = {
@@ -228,7 +264,7 @@ static int virtblk_probe(struct device *device)
         ret = virtio_config_read32(dev, VIRTIO_BLK_SIZE_MAX, &limit);
         if (ret)
             return ret;
-        if (limit < BLK_MAX_IO_SIZE)
+        if (limit < PAGE_SIZE)
             return -EOPNOTSUPP;
     }
     if (dev->features & VIRTIO_BLK_F_SEG_MAX) {

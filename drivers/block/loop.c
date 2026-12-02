@@ -110,38 +110,52 @@ static void loop_release(struct blkdev *dev)
     fput(backing);
 }
 
-static int loop_io(struct blkdev *dev, uint64_t sector, struct page *page,
-                   size_t offset, size_t length, bool write)
+static void loop_read(struct blkdev *dev, struct blkio *ios, unsigned int nr)
 {
     struct loop_device *loop = to_loop(dev);
-    struct iovec vec = {
-        .iov_base = (char *)__va(page_to_phys(page)) + offset,
-        .iov_len = length,
-    };
-    struct kiocb iocb = {
-        .file = loop->backing,
-        .pos = loop->info.lo_offset + sector * BLK_SECTOR_SIZE,
-    };
-    struct kiov iov;
-    ssize_t ret;
 
-    kiov_init(&iov, &vec, 1, length, false);
-    ret = write ? vfs_write(&iocb, &iov) : vfs_read(&iocb, &iov);
-    if (ret < 0)
-        return ret;
-    return (size_t)ret == length ? 0 : -EIO;
+    for (unsigned int i = 0; i < nr; ++i) {
+        struct iovec vec = {
+            .iov_base = (void *)__va(page_to_phys(ios[i].page)),
+            .iov_len = PAGE_SIZE,
+        };
+        struct kiocb iocb = {
+            .file = loop->backing,
+            .pos = loop->info.lo_offset + ios[i].sector * BLK_SECTOR_SIZE,
+        };
+        struct kiov iov;
+        ssize_t ret;
+
+        kiov_init(&iov, &vec, 1, PAGE_SIZE, false);
+        ret = vfs_read(&iocb, &iov);
+        if (ret >= 0 && ret != PAGE_SIZE)
+            ret = -EIO;
+        ios[i].error = ret < 0 ? ret : 0;
+    }
 }
 
-static int loop_read(struct blkdev *dev, uint64_t sector, struct page *page,
-                     size_t offset, size_t length)
+static void loop_write(struct blkdev *dev, struct blkio *ios, unsigned int nr)
 {
-    return loop_io(dev, sector, page, offset, length, false);
-}
+    struct loop_device *loop = to_loop(dev);
 
-static int loop_write(struct blkdev *dev, uint64_t sector, struct page *page,
-                      size_t offset, size_t length)
-{
-    return loop_io(dev, sector, page, offset, length, true);
+    for (unsigned int i = 0; i < nr; ++i) {
+        struct iovec vec = {
+            .iov_base = (void *)__va(page_to_phys(ios[i].page)),
+            .iov_len = PAGE_SIZE,
+        };
+        struct kiocb iocb = {
+            .file = loop->backing,
+            .pos = loop->info.lo_offset + ios[i].sector * BLK_SECTOR_SIZE,
+        };
+        struct kiov iov;
+        ssize_t ret;
+
+        kiov_init(&iov, &vec, 1, PAGE_SIZE, false);
+        ret = vfs_write(&iocb, &iov);
+        if (ret >= 0 && ret != PAGE_SIZE)
+            ret = -EIO;
+        ios[i].error = ret < 0 ? ret : 0;
+    }
 }
 
 static int loop_flush(struct blkdev *dev)

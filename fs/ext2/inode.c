@@ -131,7 +131,7 @@ static int ext2_zero_tail(struct inode *inode, loff_t pos)
     if (!blk)
         return 0;
 
-    cp = mapping_get(&inode->i_mapping, index);
+    mapping_get(&inode->i_mapping, index, 1, &cp);
     if (IS_ERR(cp))
         return PTR_ERR(move(cp));
 

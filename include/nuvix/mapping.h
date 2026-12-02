@@ -8,16 +8,22 @@
 #include <nuvix/list.h>
 #include <nuvix/mutex.h>
 #include <nuvix/refcount.h>
+#include <nuvix/layout.h>
+#include <nuvix/page.h>
 
 struct cache_page;
 struct mapping;
 struct page;
 
+#define MAPPING_READ_MAX  4
+#define MAPPING_WRITE_MAX 32
+
 struct mapping_ops {
     void (*get)(struct mapping *m);
     void (*put)(struct mapping *m);
-    int (*read_page)(struct cache_page *cp);
-    int (*write_page)(struct cache_page *cp);
+    void (*read_pages)(struct cache_page *const *pages, unsigned int nr);
+    void (*write_pages)(struct cache_page *const *pages, unsigned int nr,
+                        int *errors);
 };
 
 struct mapping {
@@ -40,9 +46,13 @@ struct cache_page {
     unsigned int state;
 };
 
-void *mapping_data(const struct cache_page *cp);
+static inline void *mapping_data(const struct cache_page *cp)
+{
+    return (void *)__va(page_to_phys(cp->page));
+}
 
-struct cache_page *mapping_get(struct mapping *m, uint64_t index);
+void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
+                 struct cache_page **pages);
 
 void mapping_dirty(struct cache_page *cp);
 
@@ -53,7 +63,7 @@ int mapping_flush(struct mapping *m);
 void mapping_wblock(void);
 void mapping_wbunlock(void);
 
-void mapping_sync_all(void);
+void mapping_sync(void);
 
 void mapping_purge(struct mapping *m, uint64_t start, uint64_t end);
 
