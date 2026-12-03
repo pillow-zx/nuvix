@@ -2,7 +2,6 @@
 #include <generated/offsets.h>
 
 #define TRAP_FRAME_GPR_OFFSET(n) (TRAP_FRAME_REGS_OFFSET + (n) * TRAP_FRAME_REGS_STRIDE)
-#define TRAP_FRAME_FPR_OFFSET(n) (TRAP_FRAME_FREGS_OFFSET + (n) * TRAP_FRAME_FREGS_STRIDE)
 
     .section .text, "ax"
     .balign 4
@@ -77,7 +76,7 @@ __alltraps:
 
     csrr        t0, sepc
     sd          t0, TRAP_FRAME_SEPC_OFFSET(sp)
-    li          t0, SSTATUS_SUM
+    li          t0, SSTATUS_SUM | SSTATUS_FS
     csrrc       t0, sstatus, t0
     sd          t0, TRAP_FRAME_SSTATUS_OFFSET(sp)
     csrr        t0, scause
@@ -86,48 +85,6 @@ __alltraps:
     sd          t0, TRAP_FRAME_STVAL_OFFSET(sp)
     csrr        t0, satp
     sd          t0, TRAP_FRAME_SATP_OFFSET(sp)
-
-    ld          t0, TRAP_FRAME_SSTATUS_OFFSET(sp)
-    li          t1, SSTATUS_FS
-    and         t0, t0, t1
-    beqz        t0, .Lno_fpu_save
-
-    fsd         f0, TRAP_FRAME_FPR_OFFSET(0)(sp)
-    fsd         f1, TRAP_FRAME_FPR_OFFSET(1)(sp)
-    fsd         f2, TRAP_FRAME_FPR_OFFSET(2)(sp)
-    fsd         f3, TRAP_FRAME_FPR_OFFSET(3)(sp)
-    fsd         f4, TRAP_FRAME_FPR_OFFSET(4)(sp)
-    fsd         f5, TRAP_FRAME_FPR_OFFSET(5)(sp)
-    fsd         f6, TRAP_FRAME_FPR_OFFSET(6)(sp)
-    fsd         f7, TRAP_FRAME_FPR_OFFSET(7)(sp)
-    fsd         f8, TRAP_FRAME_FPR_OFFSET(8)(sp)
-    fsd         f9, TRAP_FRAME_FPR_OFFSET(9)(sp)
-    fsd         f10, TRAP_FRAME_FPR_OFFSET(10)(sp)
-    fsd         f11, TRAP_FRAME_FPR_OFFSET(11)(sp)
-    fsd         f12, TRAP_FRAME_FPR_OFFSET(12)(sp)
-    fsd         f13, TRAP_FRAME_FPR_OFFSET(13)(sp)
-    fsd         f14, TRAP_FRAME_FPR_OFFSET(14)(sp)
-    fsd         f15, TRAP_FRAME_FPR_OFFSET(15)(sp)
-    fsd         f16, TRAP_FRAME_FPR_OFFSET(16)(sp)
-    fsd         f17, TRAP_FRAME_FPR_OFFSET(17)(sp)
-    fsd         f18, TRAP_FRAME_FPR_OFFSET(18)(sp)
-    fsd         f19, TRAP_FRAME_FPR_OFFSET(19)(sp)
-    fsd         f20, TRAP_FRAME_FPR_OFFSET(20)(sp)
-    fsd         f21, TRAP_FRAME_FPR_OFFSET(21)(sp)
-    fsd         f22, TRAP_FRAME_FPR_OFFSET(22)(sp)
-    fsd         f23, TRAP_FRAME_FPR_OFFSET(23)(sp)
-    fsd         f24, TRAP_FRAME_FPR_OFFSET(24)(sp)
-    fsd         f25, TRAP_FRAME_FPR_OFFSET(25)(sp)
-    fsd         f26, TRAP_FRAME_FPR_OFFSET(26)(sp)
-    fsd         f27, TRAP_FRAME_FPR_OFFSET(27)(sp)
-    fsd         f28, TRAP_FRAME_FPR_OFFSET(28)(sp)
-    fsd         f29, TRAP_FRAME_FPR_OFFSET(29)(sp)
-    fsd         f30, TRAP_FRAME_FPR_OFFSET(30)(sp)
-    fsd         f31, TRAP_FRAME_FPR_OFFSET(31)(sp)
-    csrr        t0, fcsr
-    sd          t0, TRAP_FRAME_FCSR_OFFSET(sp)
-
-.Lno_fpu_save:
 
     lla         t0, __alltraps
     csrw        stvec, t0
@@ -145,47 +102,6 @@ __trapret:
     csrw        sepc, t0
     ld          t0, TRAP_FRAME_SSTATUS_OFFSET(sp)
     csrw        sstatus, t0
-
-    li          t1, SSTATUS_FS
-    and         t1, t0, t1
-    beqz        t1, .Lno_fpu_restore
-
-    fld         f0, TRAP_FRAME_FPR_OFFSET(0)(sp)
-    fld         f1, TRAP_FRAME_FPR_OFFSET(1)(sp)
-    fld         f2, TRAP_FRAME_FPR_OFFSET(2)(sp)
-    fld         f3, TRAP_FRAME_FPR_OFFSET(3)(sp)
-    fld         f4, TRAP_FRAME_FPR_OFFSET(4)(sp)
-    fld         f5, TRAP_FRAME_FPR_OFFSET(5)(sp)
-    fld         f6, TRAP_FRAME_FPR_OFFSET(6)(sp)
-    fld         f7, TRAP_FRAME_FPR_OFFSET(7)(sp)
-    fld         f8, TRAP_FRAME_FPR_OFFSET(8)(sp)
-    fld         f9, TRAP_FRAME_FPR_OFFSET(9)(sp)
-    fld         f10, TRAP_FRAME_FPR_OFFSET(10)(sp)
-    fld         f11, TRAP_FRAME_FPR_OFFSET(11)(sp)
-    fld         f12, TRAP_FRAME_FPR_OFFSET(12)(sp)
-    fld         f13, TRAP_FRAME_FPR_OFFSET(13)(sp)
-    fld         f14, TRAP_FRAME_FPR_OFFSET(14)(sp)
-    fld         f15, TRAP_FRAME_FPR_OFFSET(15)(sp)
-    fld         f16, TRAP_FRAME_FPR_OFFSET(16)(sp)
-    fld         f17, TRAP_FRAME_FPR_OFFSET(17)(sp)
-    fld         f18, TRAP_FRAME_FPR_OFFSET(18)(sp)
-    fld         f19, TRAP_FRAME_FPR_OFFSET(19)(sp)
-    fld         f20, TRAP_FRAME_FPR_OFFSET(20)(sp)
-    fld         f21, TRAP_FRAME_FPR_OFFSET(21)(sp)
-    fld         f22, TRAP_FRAME_FPR_OFFSET(22)(sp)
-    fld         f23, TRAP_FRAME_FPR_OFFSET(23)(sp)
-    fld         f24, TRAP_FRAME_FPR_OFFSET(24)(sp)
-    fld         f25, TRAP_FRAME_FPR_OFFSET(25)(sp)
-    fld         f26, TRAP_FRAME_FPR_OFFSET(26)(sp)
-    fld         f27, TRAP_FRAME_FPR_OFFSET(27)(sp)
-    fld         f28, TRAP_FRAME_FPR_OFFSET(28)(sp)
-    fld         f29, TRAP_FRAME_FPR_OFFSET(29)(sp)
-    fld         f30, TRAP_FRAME_FPR_OFFSET(30)(sp)
-    fld         f31, TRAP_FRAME_FPR_OFFSET(31)(sp)
-    ld          t1, TRAP_FRAME_FCSR_OFFSET(sp)
-    csrw        fcsr, t1
-    csrw        sstatus, t0
-.Lno_fpu_restore:
 
     /* Clear any reservation using the zero register slot at sp. */
     sc.d        zero, zero, (sp)

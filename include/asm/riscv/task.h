@@ -13,7 +13,6 @@ struct task_context {
     unsigned long s[12];
     unsigned long fregs[32];
     unsigned long fcsr;
-    unsigned long fs;
     unsigned long sum;
 };
 
@@ -22,6 +21,12 @@ struct trap_frame;
 struct mm_struct;
 
 struct task *__switch_to(struct task *prev, struct task *next);
+struct task *arch_switch_to(struct task *prev, struct task *next);
+
+void __fstate_save(struct task *task);
+void __fstate_restore(struct task *task);
+void fstate_save(struct task *task, struct trap_frame *frame);
+void fstate_restore(struct task *task, struct trap_frame *frame);
 
 int arch_utask_prepare(struct mm_struct *mm);
 void arch_utask_init(struct task *task, vaddr_t entry, vaddr_t sp);

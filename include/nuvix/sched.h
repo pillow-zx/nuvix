@@ -9,7 +9,7 @@
 static __always_inline struct task *switch_to(struct task *prev,
                                               struct task *next)
 {
-    struct task *last = __switch_to(prev, next);
+    struct task *last = arch_switch_to(prev, next);
 
     barrier();
     return last;

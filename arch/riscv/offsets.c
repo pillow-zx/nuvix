@@ -21,7 +21,6 @@ static __used void emit_asm_offsets(void)
     EMIT_OFFSET(TASK_CONTEXT_FREGS_OFFSET, struct task, ctx.fregs);
     EMIT_VALUE(TASK_CONTEXT_FREGS_STRIDE, sizeof(((struct task_context *)0)->fregs[0]));
     EMIT_OFFSET(TASK_CONTEXT_FCSR_OFFSET, struct task, ctx.fcsr);
-    EMIT_OFFSET(TASK_CONTEXT_FS_OFFSET, struct task, ctx.fs);
     EMIT_OFFSET(TASK_CONTEXT_SUM_OFFSET, struct task, ctx.sum);
 
     EMIT_OFFSET(TRAP_FRAME_REGS_OFFSET, struct trap_frame, regs);
@@ -32,9 +31,6 @@ static __used void emit_asm_offsets(void)
     EMIT_OFFSET(TRAP_FRAME_STVAL_OFFSET, struct trap_frame, stval);
     EMIT_OFFSET(TRAP_FRAME_SATP_OFFSET, struct trap_frame, satp);
     EMIT_OFFSET(TRAP_FRAME_TASK_OFFSET, struct trap_frame, task);
-    EMIT_OFFSET(TRAP_FRAME_FREGS_OFFSET, struct trap_frame, fregs);
-    EMIT_VALUE(TRAP_FRAME_FREGS_STRIDE, sizeof(((struct trap_frame *)0)->fregs[0]));
-    EMIT_OFFSET(TRAP_FRAME_FCSR_OFFSET, struct trap_frame, fcsr);
     EMIT_VALUE(TRAP_FRAME_SIZE, sizeof(struct trap_frame));
 
     EMIT_OFFSET(CPU_BOOT_DATA_TASK_OFFSET, struct cpu_boot_data, task);

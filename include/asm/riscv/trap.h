@@ -19,8 +19,6 @@ struct trap_frame {
     unsigned long satp;
     /* Borrowed task pointer used to restore kernel tp on user entry. */
     struct task *task;
-    unsigned long fregs[32];
-    unsigned long fcsr;
 } __aligned(16);
 
 #define syscallarg(frame, n) ((frame)->regs[10 + (n)])

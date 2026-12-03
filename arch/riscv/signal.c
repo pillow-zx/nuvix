@@ -1,5 +1,6 @@
 #include <nuvix/signal.h>
 #include <nuvix/task.h>
+#include <nuvix/preempt.h>
 #include <nuvix/string.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/syscall.h>
@@ -28,8 +29,11 @@ static void setup_signal_frame(struct trap_frame *frame,
         sc->sc_regs[i] = frame->regs[i];
     sc->sc_regs[0] = frame->sepc;
     if (frame->sstatus & SSTATUS_FS) {
-        memcpy(sc->sc_fpregs.f, frame->fregs, sizeof(sc->sc_fpregs.f));
-        sc->sc_fpregs.fcsr = frame->fcsr;
+        preempt_disable();
+        fstate_save(current, frame);
+        memcpy(sc->sc_fpregs.f, current->ctx.fregs, sizeof(sc->sc_fpregs.f));
+        sc->sc_fpregs.fcsr = current->ctx.fcsr;
+        preempt_enable();
     }
     sc->sc_fpregs.magic = END_MAGIC;
     sc->sc_fpregs.size = END_HDR_SIZE;
@@ -84,9 +88,12 @@ long sys_rt_sigreturn(struct trap_frame *frame)
         frame->regs[i] = sc->sc_regs[i];
     /* Linux leaves the configuration unchanged on restore validation errors. */
     (void)signal_set_stack(&sf.uc.uc_stack, frame->regs[2]);
-    memcpy(frame->fregs, sc->sc_fpregs.f, sizeof(frame->fregs));
-    frame->fcsr = sc->sc_fpregs.fcsr;
+    preempt_disable();
     frame->sstatus = (frame->sstatus & ~SSTATUS_FS) | SSTATUS_FS_CLEAN;
+    memcpy(task->ctx.fregs, sc->sc_fpregs.f, sizeof(task->ctx.fregs));
+    task->ctx.fcsr = sc->sc_fpregs.fcsr;
+    fstate_restore(task, frame);
+    preempt_enable();
     frame->scause = -1UL;
 
     spin_lock(&task->proc->lock);

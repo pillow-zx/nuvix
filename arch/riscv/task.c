@@ -45,19 +45,50 @@ static inline struct trap_frame *task_uframe(const struct task *task)
     return (struct trap_frame *)((vaddr_t)task->kstack + KSTACK_SIZE) - 1;
 }
 
+void fstate_save(struct task *task, struct trap_frame *frame)
+{
+    if ((frame->sstatus & SSTATUS_FS) == SSTATUS_FS_DIRTY) {
+        __fstate_save(task);
+        frame->sstatus = (frame->sstatus & ~SSTATUS_FS) | SSTATUS_FS_CLEAN;
+    }
+}
+
+void fstate_restore(struct task *task, struct trap_frame *frame)
+{
+    if ((frame->sstatus & SSTATUS_FS) != SSTATUS_FS_OFF) {
+        __fstate_restore(task);
+        frame->sstatus = (frame->sstatus & ~SSTATUS_FS) | SSTATUS_FS_CLEAN;
+    }
+}
+
+struct task *arch_switch_to(struct task *prev, struct task *next)
+{
+    if (prev->mm)
+        fstate_save(prev, task_uframe(prev));
+    if (next->mm)
+        fstate_restore(next, task_uframe(next));
+    return __switch_to(prev, next);
+}
+
 void arch_utask_init(struct task *task, vaddr_t entry, vaddr_t sp)
 {
     struct trap_frame *frame = task_uframe(task);
 
+    preempt_disable();
     memset(frame, 0, sizeof(*frame));
     frame->regs[2] = sp;
     frame->sepc = entry;
-    frame->sstatus = SSTATUS_SPIE | SSTATUS_UXL_64;
-    frame->sstatus |= SSTATUS_FS_INITIAL;
+    frame->sstatus = SSTATUS_SPIE | SSTATUS_UXL_64 | SSTATUS_FS_INITIAL;
     frame->task = task;
+
+    memset(task->ctx.fregs, 0, sizeof(task->ctx.fregs));
+    task->ctx.fcsr = 0;
+    if (task == current)
+        fstate_restore(task, frame);
 
     task->ctx.sp = (vaddr_t)frame;
     task->ctx.ra = (unsigned long)__utask_entry;
+    preempt_enable();
 }
 
 void utask_entry(struct task *prev, struct trap_frame *frame)
@@ -71,10 +102,16 @@ void utask_entry(struct task *prev, struct trap_frame *frame)
 
 void arch_task_clone(struct task *task)
 {
-    const struct trap_frame *frame = task_uframe(current);
+    struct trap_frame *frame = task_uframe(current);
     struct trap_frame *child = task_uframe(task);
 
+    preempt_disable();
+    fstate_save(current, frame);
     *child = *frame;
+    memcpy(task->ctx.fregs, current->ctx.fregs, sizeof(task->ctx.fregs));
+    task->ctx.fcsr = current->ctx.fcsr;
+    preempt_enable();
+
     child->task = task;
     child->regs[10] = 0;
     if (syscallarg(frame, 1))
