@@ -58,6 +58,7 @@ struct task {
 
     struct list_head rq_node;
     unsigned int preempt_count;
+    int pagefault_disabled;
 
     atomic_t flags;
 

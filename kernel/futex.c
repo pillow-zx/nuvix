@@ -138,7 +138,7 @@ static int futex_wait(uint32_t *addr, uint32_t val, const uint64_t *deadline)
     for (;;) {
         preempt_disable();
         spin_lock_irqsave(&bucket->lock, flags);
-        if (copy_from_user(&word, addr, sizeof(word))) {
+        if (copy_from_user_nofault(&word, addr, sizeof(word))) {
             spin_unlock_irqrestore(&bucket->lock, flags);
             preempt_enable();
             if (copy_from_user(&word, addr, sizeof(word))) {

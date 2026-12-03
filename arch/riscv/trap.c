@@ -10,6 +10,7 @@
 #include <nuvix/task.h>
 #include <nuvix/signal.h>
 #include <nuvix/futex.h>
+#include <nuvix/uaccess.h>
 #include <asm/riscv/signal.h>
 #include <asm/riscv/uaccess.h>
 #include <asm/riscv/trap.h>
@@ -83,7 +84,7 @@ static int do_page_fault(struct trap_frame *frame, unsigned long access)
             return -EFAULT;
     }
 
-    if (!SUPERVISOR(frame) || !preempt_count()) {
+    if (!SUPERVISOR(frame) || !faulthandler_disabled()) {
         local_irq_enable();
         ret = handle_page_fault(current->mm, frame->stval, access);
         local_irq_disable();

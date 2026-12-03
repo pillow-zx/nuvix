@@ -1,9 +1,43 @@
 #ifndef _NUVIX_UACCESS_H
 #define _NUVIX_UACCESS_H
 
+#include <nuvix/assert.h>
 #include <nuvix/compiler.h>
 #include <nuvix/ctypes.h>
 #include <nuvix/layout.h>
+#include <nuvix/preempt.h>
+#include <nuvix/task.h>
+
+static __always_inline void pagefault_disable(void)
+{
+    int count = READ_ONCE(current->pagefault_disabled);
+
+    IFDEF(CONFIG_DEBUG_CONTEXT,
+          Assert(count < __INT_MAX__, "pagefault_disabled overflow\n"));
+    WRITE_ONCE(current->pagefault_disabled, count + 1);
+    barrier();
+}
+
+static __always_inline void pagefault_enable(void)
+{
+    int count;
+
+    barrier();
+    count = READ_ONCE(current->pagefault_disabled);
+    IFDEF(CONFIG_DEBUG_CONTEXT,
+          Assert(count > 0, "pagefault_disabled underflow\n"));
+    WRITE_ONCE(current->pagefault_disabled, count - 1);
+}
+
+static __always_inline bool pagefault_disabled(void)
+{
+    return READ_ONCE(current->pagefault_disabled) != 0;
+}
+
+static __always_inline bool faulthandler_disabled(void)
+{
+    return pagefault_disabled() || preempt_count() != 0;
+}
 
 /* Range check only; mapping and permissions are checked by the actual access. */
 static inline bool access_ok(const void *addr, size_t size)

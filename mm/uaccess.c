@@ -1,7 +1,6 @@
 #include <nuvix/uaccess.h>
 #include <nuvix/errno.h>
 #include <nuvix/math.h>
-#include <nuvix/preempt.h>
 #include <nuvix/string.h>
 #include <nuvix/task.h>
 #include <asm/uaccess.h>
@@ -29,9 +28,9 @@ size_t copy_from_user_nofault(void *dst, const void *src, size_t size)
         return 0;
     if (!access_ok(src, size) || !current->mm)
         return size;
-    preempt_disable();
+    pagefault_disable();
     remaining = __copy_from_user(dst, src, size);
-    preempt_enable();
+    pagefault_enable();
     return remaining;
 }
 
