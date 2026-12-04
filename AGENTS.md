@@ -13,6 +13,7 @@
 - Add or modify comments only when the user asks for them.
 - Validate inputs at trust boundaries. Inside the kernel, rely on established preconditions.
 - Edit the generator or its inputs when changing generated output.
+- Verify changes build cleanly with both LLVM and GCC.
 
 ## Build and validation
 
