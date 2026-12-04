@@ -63,6 +63,8 @@
 #define SCAUSE_LOAD_PAGE_FAULT    13
 #define SCAUSE_STORE_PAGE_FAULT   15
 
+#define CSR_STIMECMP              0x14d
+
 #ifndef __ASSEMBLER__
 
 /* CSR operands are assembler names or numbers, expanded before stringifying. */

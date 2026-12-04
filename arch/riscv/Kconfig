@@ -5,3 +5,15 @@ config SOC_QEMU_VIRT
 	default y
 
 endmenu
+
+menu "CPU Features"
+
+config RISCV_ISA_SSTC
+	bool "Sstc extension (supervisor timer comparator)"
+	default n
+	help
+	  Program supervisor timer deadlines directly through the stimecmp CSR
+	  instead of calling into SBI. Requires hardware and firmware support
+	  for the RISC-V Sstc extension.
+
+endmenu
