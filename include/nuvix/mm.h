@@ -9,6 +9,7 @@
 #include <nuvix/rbtree.h>
 #include <nuvix/range.h>
 #include <nuvix/bitops.h>
+#include <asm/tlb.h>
 
 #define VM_READ          BIT(0)
 #define VM_WRITE         BIT(1)
@@ -45,6 +46,7 @@ struct mm_struct {
     /* Physical root address; high-half entries share permanent kernel tables. */
     paddr_t pgd;
     atomic64_t cpus;
+    mm_context_t context;
 };
 
 struct vm_struct {

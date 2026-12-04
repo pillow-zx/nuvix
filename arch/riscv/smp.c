@@ -25,7 +25,7 @@ static_assert(CONFIG_NR_CPUS <= 64,
               "SMP CPU masks require CONFIG_NR_CPUS <= 64");
 
 static void remote_flush(uint64_t cpumask, bool icache, vaddr_t start,
-                         size_t size)
+                         size_t size, uint16_t asid)
 {
     unsigned long base = ~0UL;
     bool more;
@@ -61,6 +61,9 @@ static void remote_flush(uint64_t cpumask, bool icache, vaddr_t start,
         }
         if (icache)
             ret = sbi_remote_fence_i(mask, base).error;
+        else if (asid)
+            ret = sbi_remote_sfence_vma_asid(mask, base, start, size, asid)
+                      .error;
         else
             ret = sbi_remote_sfence_vma(mask, base, start, size).error;
         Assert(!ret, "SBI %s flush failed (base=%#lx mask=%#lx error=%ld)\n",
@@ -71,20 +74,19 @@ static void remote_flush(uint64_t cpumask, bool icache, vaddr_t start,
 
 void arch_remote_flush_tlb_mm(struct mm_struct *mm, uint64_t cpumask)
 {
-    (void)mm;
-    remote_flush(cpumask, false, 0, 0);
+    remote_flush(cpumask, false, 0, 0, arch_mm_asid(mm));
 }
 
 void arch_remote_flush_tlb_range(struct mm_struct *mm, uint64_t cpumask,
                                  struct range range)
 {
     size_t size = range_len(range);
+    uint16_t asid = arch_mm_asid(mm);
 
-    (void)mm;
     if (!size || size > TLB_FLUSH_RANGE_MAX)
-        remote_flush(cpumask, false, 0, 0);
+        remote_flush(cpumask, false, 0, 0, asid);
     else
-        remote_flush(cpumask, false, range.start, size);
+        remote_flush(cpumask, false, range.start, size, asid);
 }
 
 void arch_remote_flush_icache_all(void)
@@ -93,7 +95,7 @@ void arch_remote_flush_icache_all(void)
 
     preempt_disable();
     cpumask &= ~(1ULL << current_cpu_id());
-    remote_flush(cpumask, true, 0, 0);
+    remote_flush(cpumask, true, 0, 0, 0);
     preempt_enable();
 }
 

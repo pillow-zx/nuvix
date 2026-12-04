@@ -159,6 +159,10 @@ static_assert(CONFIG_NR_CPUS <= 64,
 
 void pgtable_switch(struct mm_struct *prev, struct mm_struct *next)
 {
+#ifdef CONFIG_RISCV_ASID
+    if (asid_switch(prev, next))
+        return;
+#endif
     unsigned int cpu = current_cpu_id();
     paddr_t pgd = next ? next->pgd : kernel_pgd;
 

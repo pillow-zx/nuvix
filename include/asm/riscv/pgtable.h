@@ -39,6 +39,9 @@
 #define PTE_KERNEL_RX    (PTE_V | PTE_R | PTE_A | PTE_X)
 
 #define SATP_SV39        0x8000000000000000
+#define SATP_ASID_SHIFT  44
+#define SATP_ASID_BITS   16
+#define SATP_ASID_MASK   (((1ULL << SATP_ASID_BITS) - 1) << SATP_ASID_SHIFT)
 
 #ifndef __ASSEMBLER__
 #include <nuvix/atomic.h>
@@ -48,6 +51,10 @@
 typedef uint64_t pte_t;
 
 extern paddr_t kernel_pgd;
+
+#ifdef CONFIG_RISCV_ASID
+bool asid_switch(struct mm_struct *prev, struct mm_struct *next);
+#endif
 
 static inline uint64_t vma_to_pte(unsigned long vma_flags)
 {

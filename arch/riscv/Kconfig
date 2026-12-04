@@ -16,4 +16,12 @@ config RISCV_ISA_SSTC
 	  instead of calling into SBI. Requires hardware and firmware support
 	  for the RISC-V Sstc extension.
 
+config RISCV_ASID
+	bool "Use hardware ASIDs for address space switching"
+	default n
+	help
+	  Allocate hardware Address Space Identifiers (ASIDs) in satp to avoid
+	  full TLB flushes on context switches and narrow TLB invalidations to
+	  the target address space.
+
 endmenu

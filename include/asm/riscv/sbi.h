@@ -3,34 +3,35 @@
 
 #include <nuvix/compiler.h>
 
-#define SBI_MAX_ARGS                     6
+#define SBI_MAX_ARGS                          6
 
-#define SBI_EXT_0_1_CONSOLE_PUTCHAR      0x01
-#define SBI_EXT_0_1_CONSOLE_GETCHAR      0x02
+#define SBI_EXT_0_1_CONSOLE_PUTCHAR           0x01
+#define SBI_EXT_0_1_CONSOLE_GETCHAR           0x02
 
-#define SBI_EXT_BASE                     0x10
-#define SBI_EXT_BASE_PROBE_EXT           3
-#define SBI_EXT_IPI                      0x735049
-#define SBI_EXT_IPI_SEND_IPI             0
-#define SBI_EXT_TIME                     0x54494D45
-#define SBI_EXT_TIME_SET_TIMER           0
-#define SBI_EXT_HSM                      0x48534D
-#define SBI_EXT_HSM_HART_START           0
-#define SBI_EXT_RFENCE                   0x52464E43
-#define SBI_EXT_RFENCE_REMOTE_FENCE_I    0
-#define SBI_EXT_RFENCE_REMOTE_SFENCE_VMA 1
+#define SBI_EXT_BASE                          0x10
+#define SBI_EXT_BASE_PROBE_EXT                3
+#define SBI_EXT_IPI                           0x735049
+#define SBI_EXT_IPI_SEND_IPI                  0
+#define SBI_EXT_TIME                          0x54494D45
+#define SBI_EXT_TIME_SET_TIMER                0
+#define SBI_EXT_HSM                           0x48534D
+#define SBI_EXT_HSM_HART_START                0
+#define SBI_EXT_RFENCE                        0x52464E43
+#define SBI_EXT_RFENCE_REMOTE_FENCE_I         0
+#define SBI_EXT_RFENCE_REMOTE_SFENCE_VMA      1
+#define SBI_EXT_RFENCE_REMOTE_SFENCE_VMA_ASID 2
 
-#define SBI_EXT_SRST                     0x53525354
-#define SBI_EXT_SRST_RESET               0
+#define SBI_EXT_SRST                          0x53525354
+#define SBI_EXT_SRST_RESET                    0
 
-#define SBI_SRST_RESET_TYPE_SHUTDOWN      0
-#define SBI_SRST_RESET_TYPE_COLD_REBOOT   1
-#define SBI_SRST_RESET_TYPE_WARM_REBOOT   2
-#define SBI_SRST_RESET_REASON_NONE        0
-#define SBI_SRST_RESET_REASON_SYS_FAILURE 1
+#define SBI_SRST_RESET_TYPE_SHUTDOWN          0
+#define SBI_SRST_RESET_TYPE_COLD_REBOOT       1
+#define SBI_SRST_RESET_TYPE_WARM_REBOOT       2
+#define SBI_SRST_RESET_REASON_NONE            0
+#define SBI_SRST_RESET_REASON_SYS_FAILURE     1
 
-#define SBI_ERR_NOT_SUPPORTED            -2
-#define SBI_ERR_INVALID_PARAM            -3
+#define SBI_ERR_NOT_SUPPORTED                 -2
+#define SBI_ERR_INVALID_PARAM                 -3
 
 struct sbiret {
     long error;
@@ -91,6 +92,14 @@ static inline struct sbiret sbi_remote_sfence_vma(unsigned long hart_mask,
 {
     return sbi_call(SBI_EXT_RFENCE, SBI_EXT_RFENCE_REMOTE_SFENCE_VMA, hart_mask,
                     hart_mask_base, start_addr, size);
+}
+
+static inline struct sbiret sbi_remote_sfence_vma_asid(
+    unsigned long hart_mask, unsigned long hart_mask_base,
+    unsigned long start_addr, unsigned long size, unsigned long asid)
+{
+    return sbi_call(SBI_EXT_RFENCE, SBI_EXT_RFENCE_REMOTE_SFENCE_VMA_ASID,
+                    hart_mask, hart_mask_base, start_addr, size, asid);
 }
 
 static inline struct sbiret sbi_remote_fence_i(unsigned long hart_mask,

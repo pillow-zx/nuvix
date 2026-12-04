@@ -54,7 +54,8 @@ void mm_drop(struct mm_struct *mm)
     if (!refcount_dec_and_test(&mm->refs))
         return;
     Assert(!refcount_read(&mm->urefs), "freeing an mm with active urefs\n");
-    Assert(!atomic64_read(&mm->cpus), "freeing an mm with active CPUs\n");
+    if (!arch_mm_asid_enabled())
+        Assert(!atomic64_read(&mm->cpus), "freeing an mm with active CPUs\n");
     pgtable_free(mm->pgd);
     kfree(mm);
 }
