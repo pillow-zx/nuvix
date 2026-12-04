@@ -83,6 +83,7 @@
     X(pselect6)                                                                \
     X(ppoll)                                                                   \
     X(readlinkat)                                                              \
+    X(sync)                                                                    \
     X(fsync)                                                                   \
     X(umount2)                                                                 \
     X(mount)                                                                   \

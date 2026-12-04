@@ -1,5 +1,7 @@
 #include <nuvix/blkdev.h>
 #include <nuvix/errno.h>
+#include <nuvix/mapping.h>
+#include <nuvix/printk.h>
 #include <nuvix/slab.h>
 #include <nuvix/syscall.h>
 #include <nuvix/uaccess.h>
@@ -265,4 +267,25 @@ out:
     mutex_unlock(&mount_mutex);
     path_put(&dst);
     return ret;
+}
+
+long sys_sync(struct trap_frame *frame)
+{
+    struct mount *mnt;
+
+    (void)frame;
+    mutex_lock(&mount_mutex);
+    mapping_wblock();
+    mapping_sync();
+    list_for_each_entry (mnt, &mounts, node) {
+        if ((mnt->flags & MNT_WRITE) && mnt->sb->s_bdev) {
+            int ret = blk_flush(mnt->sb->s_bdev);
+
+            if (ret)
+                pr_warn("block device flush failed (%d)\n", ret);
+        }
+    }
+    mapping_wbunlock();
+    mutex_unlock(&mount_mutex);
+    return 0;
 }

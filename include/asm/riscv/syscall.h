@@ -34,6 +34,7 @@
 #define __NR_readlinkat      78
 #define __NR_newfstatat      79
 #define __NR_fstat           80
+#define __NR_sync            81
 #define __NR_fsync           82
 #define __NR_utimensat       88
 #define __NR_exit            93
