@@ -185,13 +185,13 @@ static int split_range(struct mm_struct *mm, vaddr_t start, vaddr_t end)
 int unmap_range(struct mm_struct *mm, vaddr_t start, vaddr_t end)
 {
     struct unmaps batch = {0};
-    struct vm_struct *found;
+    struct vm_struct *pos, *next;
     int ret = split_range(mm, start, end);
 
     if (ret)
         return ret;
-    while ((found = vma_find_intersection(mm, start, end))) {
-        struct vm_struct *vma __free(vma) = found;
+    for_each_vma_range_safe (pos, next, mm, start, end) {
+        struct vm_struct *vma __free(vma) = pos;
 
         vma_remove(vma);
         for (vaddr_t addr = vma->vm_start; addr < vma->vm_end;

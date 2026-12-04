@@ -101,6 +101,33 @@ struct vm_struct *vma_find(struct mm_struct *mm, vaddr_t addr);
 /* First VMA intersecting [start, end), or NULL; requires start < end. */
 struct vm_struct *vma_find_intersection(struct mm_struct *mm, vaddr_t start,
                                         vaddr_t end);
+
+static inline struct vm_struct *vma_next(const struct vm_struct *vma)
+{
+    return rb_entry_safe(rb_next(&vma->vm_node), struct vm_struct, vm_node);
+}
+
+static inline struct vm_struct *vma_range_next(const struct vm_struct *vma,
+                                               vaddr_t end)
+{
+    struct vm_struct *next = vma_next(vma);
+
+    return next && next->vm_start < end ? next : NULL;
+}
+
+#define for_each_vma(vma, mm) rb_for_each_entry (vma, &(mm)->vma_tree, vm_node)
+
+#define for_each_vma_safe(vma, next, mm)                                       \
+    rb_for_each_entry_safe (vma, next, &(mm)->vma_tree, vm_node)
+
+#define for_each_vma_range(vma, mm, start, end)                                \
+    for ((vma) = vma_find_intersection((mm), (start), (end)); (vma);           \
+         (vma) = vma_range_next((vma), (end)))
+
+#define for_each_vma_range_safe(vma, next, mm, start, end)                     \
+    for ((vma) = vma_find_intersection((mm), (start), (end));                  \
+         (vma) && (((next) = vma_range_next((vma), (end))), 1);                \
+         (vma) = (next))
 /*
  * Inserts a detached VMA. Success transfers ownership to mm;
  * -EINVAL for invalid bounds/flags and -EEXIST for overlap leave it caller-owned.

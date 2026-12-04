@@ -30,14 +30,13 @@ void mm_get(struct mm_struct *mm)
 
 void mm_put(struct mm_struct *mm)
 {
-    struct rb_node *node, *next;
+    struct vm_struct *pos, *next;
 
     might_sleep();
     if (!refcount_dec_and_test(&mm->urefs))
         return;
-    rb_for_each_safe (node, next, &mm->vma_tree) {
-        struct vm_struct *vma __free(vma) =
-            rb_entry(node, struct vm_struct, vm_node);
+    for_each_vma_safe (pos, next, mm) {
+        struct vm_struct *vma __free(vma) = pos;
 
         vma_remove(vma);
     }
@@ -60,14 +59,13 @@ void mm_drop(struct mm_struct *mm)
 
 int mm_clone(struct mm_struct *dst, struct mm_struct *src)
 {
-    struct rb_node *node;
+    struct vm_struct *old;
     int ret = 0;
 
     mutex_lock(&src->mmap_lock);
     dst->start_brk = src->start_brk;
     dst->brk = src->brk;
-    rb_for_each (node, &src->vma_tree) {
-        struct vm_struct *old = rb_entry(node, struct vm_struct, vm_node);
+    for_each_vma (old, src) {
         struct vm_struct *vma __free(vma) = vma_alloc();
 
         if (!vma) {
