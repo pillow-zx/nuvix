@@ -1,11 +1,9 @@
-#include <nuvix/syscall.h>
 #include <nuvix/timer.h>
-#include <nuvix/module.h>
-#include <nuvix/wait.h>
+#include <nuvix/cpu.h>
 #include <nuvix/errno.h>
+#include <nuvix/module.h>
 #include <nuvix/tick.h>
-#include <nuvix/uaccess.h>
-#include <asm/trap.h>
+#include <nuvix/wait.h>
 
 struct timers {
     struct wait_queue drain;
@@ -60,7 +58,12 @@ int timer_start(struct timer *timer, uint64_t deadline)
         base->first = timer;
     timer->state = TIMER_QUEUED;
     spin_unlock_irqrestore(&base->drain.lock, flags);
-    IFDEF(CONFIG_SMP, if (first && cpu_id != current_cpu_id()) cpu_send_resched(cpu_id));
+    if (first) {
+        if (cpu_id == current_cpu_id())
+            tick_reprogram();
+        else
+            IFDEF(CONFIG_SMP, cpu_send_resched(cpu_id));
+    }
     return 0;
 }
 
@@ -161,37 +164,10 @@ uint64_t timer_tick(uint64_t now)
         spin_lock_irqsave(&base->drain.lock, flags);
         drain = timer->state == TIMER_DRAINING;
         timer->state = TIMER_IDLE;
-        /* No timer access after unlocking: a drained waiter may release it. */
         if (drain)
             wake_up_all_locked(&base->drain);
         spin_unlock_irqrestore(&base->drain.lock, flags);
     }
-}
-
-long sys_clock_gettime(struct trap_frame *frame)
-{
-    int clock_id = syscallarg(frame, 0);
-    struct timespec64 *result = (struct timespec64 *)syscallarg(frame, 1);
-    struct timespec64 ts;
-    int ret;
-
-    switch (clock_id) {
-    case CLOCK_MONOTONIC:
-    case CLOCK_MONOTONIC_RAW:
-        time_get_monotonic(&ts);
-        break;
-    case CLOCK_REALTIME:
-    case CLOCK_REALTIME_COARSE:
-        ret = time_get_realtime(&ts);
-        if (ret)
-            return ret;
-        break;
-    default:
-        return -EINVAL;
-    }
-    if (copy_to_user(result, &ts, sizeof(ts)))
-        return -EFAULT;
-    return 0;
 }
 
 static int timers_init(void)

@@ -1,6 +1,6 @@
 #include <nuvix/completion.h>
 #include <nuvix/timer.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/errno.h>
 
 void init_completion(struct completion *completion)

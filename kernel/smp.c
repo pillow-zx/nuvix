@@ -7,6 +7,7 @@
 #include <nuvix/page.h>
 #include <nuvix/layout.h>
 #include <nuvix/tick.h>
+#include <nuvix/time.h>
 
 enum cpu_boot_state {
     CPU_BOOT_WAITING,
@@ -144,8 +145,11 @@ void cpu_send_resched(unsigned int cpu_id)
 bool cpu_handle_ipi(void)
 {
     struct cpu *cpu = &cpus[current_cpu_id()];
+    bool resched;
 
     /* Ack first: a later send must leave its hardware notification pending. */
     arch_clear_ipi();
-    return atomic_xchg_acquire(&cpu->ipi_pending, 0) & IPI_RESCHED;
+    resched = atomic_xchg_acquire(&cpu->ipi_pending, 0) & IPI_RESCHED;
+    tick_reprogram();
+    return resched;
 }

@@ -2,7 +2,7 @@
 #include <nuvix/syscall.h>
 #include <nuvix/completion.h>
 #include <nuvix/timer.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/errno.h>
 #include <nuvix/uaccess.h>
 #include <asm/trap.h>

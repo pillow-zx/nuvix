@@ -13,7 +13,7 @@
 #include <nuvix/spinlock.h>
 #include <nuvix/syscall.h>
 #include <nuvix/task.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/timer.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/wait.h>

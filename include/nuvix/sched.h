@@ -118,8 +118,8 @@ void sched_park(void);
 
 void sched_finish_switch(struct task *prev);
 
-/* IRQ handler requests rotation; the IRQ-off exit checks after irq_depth == 0. */
-void sched_tick(uint64_t now);
+uint64_t sched_next_deadline(void);
+uint64_t sched_tick(uint64_t now);
 void sched_irq_exit(void);
 /* Initial per-CPU idle context, with the boot preempt-disable level retained. */
 __noreturn void sched_task(void);

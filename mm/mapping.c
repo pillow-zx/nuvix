@@ -10,7 +10,7 @@
 #include <nuvix/sched.h>
 #include <nuvix/slab.h>
 #include <nuvix/task.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 
 struct mapping_cache {
     struct hlist_head *table;

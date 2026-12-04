@@ -37,6 +37,7 @@
 !include/*/*.[chsSl]
 !include/*/*/*.[chsSl]
 !kernel/*.[chsSl]
+!kernel/time/*.[chsSl]
 !lib/*/
 !lib/*.[chsSl]
 !lib/*/*.[chsSl]

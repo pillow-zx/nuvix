@@ -13,7 +13,7 @@
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
 #include <nuvix/slab.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/virtio.h>
 #include <nuvix/virtqueue.h>

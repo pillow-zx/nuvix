@@ -13,7 +13,7 @@
 #include <nuvix/syscall.h>
 #include <nuvix/sched.h>
 #include <nuvix/sleep.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/bitmap.h>
 #include <asm/signal.h>
 #include <asm/trap.h>

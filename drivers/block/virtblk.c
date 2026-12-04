@@ -10,7 +10,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/macro.h>
 #include <nuvix/printk.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/wait.h>
 #include <nuvix/slab.h>
 

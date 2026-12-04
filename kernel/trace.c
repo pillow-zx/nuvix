@@ -4,7 +4,7 @@
 #include <nuvix/cpu.h>
 #include <nuvix/irq.h>
 #include <nuvix/printk.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 
 static void trace_record(struct trace_event *event)
 {

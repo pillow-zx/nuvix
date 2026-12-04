@@ -14,7 +14,7 @@
 #include <nuvix/preempt.h>
 #include <nuvix/pid.h>
 #include <nuvix/timer.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/math.h>
 #include <asm/trap.h>
 

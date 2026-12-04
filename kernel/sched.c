@@ -2,6 +2,7 @@
 #include <nuvix/assert.h>
 #include <nuvix/errno.h>
 #include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/mm.h>
 #include <nuvix/pgtable.h>
 #include <nuvix/proc.h>
@@ -107,12 +108,37 @@ void sched_init_idle(unsigned int cpu_id, struct task *idle)
     rq->curr = idle;
 }
 
+static bool sched_enqueue_locked(struct rq *rq, struct task *task, bool *notify)
+{
+    bool need_timer = false;
+
+    if (rq->curr != rq->idle && list_empty(&rq->ready_list)) {
+        if (time_read() >= rq->quantum_deadline)
+            task_set_need_resched(rq->curr, true);
+        else
+            need_timer = true;
+    }
+    enqueue_task(rq, task);
+    atomic_inc(&rq->nr_runnable);
+#ifdef CONFIG_SMP
+    if (task->cpu_id != current_cpu_id()) {
+        *notify =
+            rq->curr == rq->idle || need_timer || task_need_resched(rq->curr);
+        return false;
+    }
+#else
+    (void)notify;
+#endif
+    return need_timer;
+}
+
 void sched_publish(struct task *task)
 {
     struct rq *rq;
     unsigned int cpu_id;
     unsigned long flags, rq_flags;
-    IFDEF(CONFIG_SMP, bool notify = false);
+    bool reprogram;
+    bool notify = false;
 
     Assert(task->state == TASK_NEW, "task already published\n");
 #ifdef CONFIG_SMP
@@ -128,18 +154,19 @@ void sched_publish(struct task *task)
     WRITE_ONCE(task->cpu_id, cpu_id);
     task_get(task);
     task->state = TASK_RUNNABLE;
-    enqueue_task(rq, task);
-    atomic_inc(&rq->nr_runnable);
-    IFDEF(CONFIG_SMP, notify = rq->curr == rq->idle && cpu_id != current_cpu_id());
+    reprogram = sched_enqueue_locked(rq, task, &notify);
     spin_unlock_irqrestore(&rq->lock, rq_flags);
 #ifdef CONFIG_SMP
     spin_unlock_irqrestore(&placement_lock, flags);
     if (notify)
         cpu_send_resched(cpu_id);
 #else
+    (void)notify;
     local_irq_restore(flags);
     preempt_enable();
 #endif
+    if (reprogram)
+        tick_reprogram();
 }
 
 static bool wake_task(struct task *task, unsigned int states, bool kick)
@@ -148,7 +175,8 @@ static bool wake_task(struct task *task, unsigned int states, bool kick)
     struct rq *rq;
     unsigned long flags;
     bool woke = false;
-    IFDEF(CONFIG_SMP, bool notify = false);
+    bool reprogram = false;
+    bool notify = false;
 
     if (cpu_id == TASK_CPU_NONE)
         return false;
@@ -157,19 +185,22 @@ static bool wake_task(struct task *task, unsigned int states, bool kick)
     if (states & task->state) {
         IFDEF(CONFIG_TRACE_CPURING, unsigned int old_state = task->state);
         task->state = TASK_RUNNABLE;
-        if (rq->curr != task) {
-            enqueue_task(rq, task);
-            atomic_inc(&rq->nr_runnable);
-            IFDEF(CONFIG_SMP, notify = rq->curr == rq->idle &&
-                                       task->cpu_id != current_cpu_id());
-        }
+        if (rq->curr != task)
+            reprogram = sched_enqueue_locked(rq, task, &notify);
         IFDEF(CONFIG_TRACE_CPURING, trace_wake(task, old_state));
         woke = true;
     } else if (kick && task->state == TASK_RUNNABLE && rq->curr == task) {
         IFDEF(CONFIG_SMP, notify = task->cpu_id != current_cpu_id());
     }
     spin_unlock_irqrestore(&rq->lock, flags);
-    IFDEF(CONFIG_SMP, if (notify) cpu_send_resched(task->cpu_id));
+    if (reprogram)
+        tick_reprogram();
+#ifdef CONFIG_SMP
+    if (notify)
+        cpu_send_resched(task->cpu_id);
+#else
+    (void)notify;
+#endif
     return woke;
 }
 
@@ -296,6 +327,7 @@ void sched_finish_switch(struct task *prev)
     IFDEF(CONFIG_PROC_FS, WRITE_ONCE(rq->nr_switches, rq->nr_switches + 1));
     mm = move(rq->prev_mm);
     __spin_unlock(&rq->lock);
+    tick_reprogram();
     if (zombie)
         task_finish_exit(prev);
 }
@@ -367,18 +399,33 @@ void sched_park(void)
         preempt_schedule();
 }
 
-void sched_tick(uint64_t now)
+uint64_t sched_next_deadline(void)
 {
     struct rq *rq = this_rq();
+    uint64_t deadline = UINT64_MAX;
 
     __spin_lock(&rq->lock);
-    if (rq->curr != rq->idle && now >= rq->quantum_deadline) {
-        if (!list_empty(&rq->ready_list))
+    if (rq->curr != rq->idle && !list_empty(&rq->ready_list) &&
+        !task_need_resched(rq->curr))
+        deadline = rq->quantum_deadline;
+    __spin_unlock(&rq->lock);
+    return deadline;
+}
+
+uint64_t sched_tick(uint64_t now)
+{
+    struct rq *rq = this_rq();
+    uint64_t deadline = UINT64_MAX;
+
+    __spin_lock(&rq->lock);
+    if (rq->curr != rq->idle && !list_empty(&rq->ready_list)) {
+        if (now >= rq->quantum_deadline)
             task_set_need_resched(rq->curr, true);
-        else
-            rq->quantum_deadline = now + quantum_ticks;
+        if (!task_need_resched(rq->curr))
+            deadline = rq->quantum_deadline;
     }
     __spin_unlock(&rq->lock);
+    return deadline;
 }
 
 void sched_irq_exit(void)
@@ -405,12 +452,11 @@ __noreturn void sched_task(void)
         work = !list_empty(&rq->ready_list) || task_need_resched(rq->curr);
         __spin_unlock(&rq->lock);
         if (work) {
-            (void)tick_cpu_init();
             sched_switch(false);
             preempt_disable();
             continue;
         }
-        tick_idle();
+        tick_reprogram();
         arch_cpu_idle();
         local_irq_enable();
     }

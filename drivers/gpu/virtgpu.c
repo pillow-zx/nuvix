@@ -15,7 +15,7 @@
 #include <nuvix/printk.h>
 #include <nuvix/slab.h>
 #include <nuvix/string.h>
-#include <nuvix/tick.h>
+#include <nuvix/time.h>
 #include <nuvix/tlb.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/virtio.h>
