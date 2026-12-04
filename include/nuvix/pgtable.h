@@ -32,26 +32,10 @@ void pgtable_free(paddr_t paddr);
 int pgtable_clone(struct mm_struct *dst, struct mm_struct *src);
 int pgtable_move(struct mm_struct *mm, vaddr_t old, vaddr_t new, size_t len);
 
-/*
- * Local CPU, IRQ off. Loads mm's root, or the permanent kernel root for NULL,
- * with ASID 0 and a complete local TLB flush. The caller holds mm alive while
- * loaded and skips this operation when the address space has not changed.
- */
-void pgtable_switch(struct mm_struct *mm);
-
-/*
- * After SMP is ready, in ordinary thread context with mm held alive and its
- * mmap_lock held. Maps one page-aligned user address with VM_READ/WRITE/EXEC.
- * Page must be a fully initialized ordinary order-0 allocation; success takes
- * one caller-owned reference without incrementing it. Failure keeps that
- * reference with the caller; empty intermediate tables may remain owned by mm.
- * No existing leaf is replaced (-EEXIST). Completes all-CPU TLB synchronization,
- * and synchronizes executable contents before publication. Does not create VMA
- * metadata. The page's contents must not change during executable publication.
- */
+void pgtable_switch(struct mm_struct *prev, struct mm_struct *next);
 int pgtable_map_page(struct mm_struct *mm, vaddr_t addr, struct page *page,
                      unsigned long vm_flags);
-struct page *pgtable_unmap_page(struct mm_struct *mm, vaddr_t addr);
+bool pgtable_unmap_page(struct mm_struct *mm, vaddr_t addr, struct page **page);
 bool pgtable_protect_page(struct mm_struct *mm, vaddr_t addr,
                           unsigned long vm_flags);
 /*
@@ -60,7 +44,8 @@ bool pgtable_protect_page(struct mm_struct *mm, vaddr_t addr,
  * The result is a snapshot, not a page reference; retain mmap_lock if using it
  * to access the mapped page while concurrent unmapping is possible.
  */
-int pgtable_lookup(struct mm_struct *mm, vaddr_t addr, paddr_t *paddr);
+int pgtable_lookup(struct mm_struct *mm, vaddr_t addr, paddr_t *paddr,
+                   unsigned long *vm_flags);
 
 /*
  * Called once with MMU off, after page_init(). Builds the permanent kernel
@@ -69,13 +54,6 @@ int pgtable_lookup(struct mm_struct *mm, vaddr_t addr, paddr_t *paddr);
  */
 int pgtable_init(paddr_t *paddr);
 
-/*
- * Maps page-aligned [paddr, paddr + size) at vaddr in mm's root, or in the
- * permanent kernel root's IOREMAP window when mm is NULL. The kernel window is
- * boot-only before SMP or user roots, leaves partial mappings in place and
- * flushes locally. A user mm requires its mmap_lock, marks leaves PTE_IO,
- * removes the leaves it created when an allocation fails, and flushes all CPUs.
- */
 int pgtable_map_io(struct mm_struct *mm, vaddr_t vaddr, paddr_t paddr,
                    size_t size, unsigned long vm_flags);
 

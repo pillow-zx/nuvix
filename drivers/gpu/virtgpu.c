@@ -16,7 +16,6 @@
 #include <nuvix/slab.h>
 #include <nuvix/string.h>
 #include <nuvix/time.h>
-#include <nuvix/tlb.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/virtio.h>
 #include <nuvix/virtqueue.h>
@@ -389,13 +388,8 @@ static int virtgpu_mmap(struct file *file, struct vm_struct *vma)
         paddr_t phys = __pa((vaddr_t)gpu->buffers[index].chunks[i].cpu);
 
         ret = pgtable_map_io(vma->vm_mm, addr, phys, length, vma->vm_flags);
-        if (ret) {
-            for (vaddr_t mapped = vma->vm_start; mapped < addr;
-                 mapped += PAGE_SIZE)
-                pgtable_unmap_page(vma->vm_mm, mapped);
-            flush_tlb_all();
+        if (ret)
             return ret;
-        }
         addr += length;
         size -= length;
     }

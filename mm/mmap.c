@@ -130,7 +130,8 @@ long sys_mmap(struct trap_frame *frame)
     if (vma->vm_file && vma->vm_file->f_ops->mmap) {
         ret = vma->vm_file->f_ops->mmap(vma->vm_file, vma);
         if (ret) {
-            vma_remove(vma);
+            keep(vma);
+            (void)unmap_range(mm, RANGE_INIT(addr, end));
             goto out;
         }
     }

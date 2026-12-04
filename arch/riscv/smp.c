@@ -5,6 +5,8 @@
 #include <nuvix/layout.h>
 #include <nuvix/math.h>
 #include <nuvix/page.h>
+#include <nuvix/preempt.h>
+#include <asm/barrier.h>
 #include <asm/riscv/smp.h>
 #include <asm/riscv/sbi.h>
 #include <asm/riscv/tlb.h>
@@ -15,23 +17,26 @@ static struct cpu_boot_data boot_data[CONFIG_NR_CPUS];
 
 long arch_send_ipi(unsigned int cpu_id)
 {
-    __asm__ volatile("fence rw, rw" ::: "memory");
+    smp_mb();
     return sbi_send_ipi(1UL, cpus[cpu_id].hart_id).error;
 }
 
-static void remote_flush(bool icache, vaddr_t start, size_t size)
+static_assert(CONFIG_NR_CPUS <= 64,
+              "SMP CPU masks require CONFIG_NR_CPUS <= 64");
+
+static void remote_flush(uint64_t cpumask, bool icache, vaddr_t start,
+                         size_t size)
 {
     unsigned long base = ~0UL;
-    unsigned int local_cpu = current_cpu_id();
     bool more;
 
-    if (nr_cpus < 2)
+    if (nr_cpus < 2 || !cpumask)
         return;
     for (unsigned int i = 0; i < nr_cpus; ++i)
-        if (i != local_cpu)
+        if (cpumask & (1ULL << i))
             base = MIN(base, cpus[i].hart_id);
 
-    __asm__ volatile("fence rw, rw" ::: "memory");
+    smp_mb();
     do {
         unsigned long mask = 0;
         unsigned long next = ~0UL;
@@ -41,7 +46,7 @@ static void remote_flush(bool icache, vaddr_t start, size_t size)
         for (unsigned int i = 0; i < nr_cpus; ++i) {
             unsigned long hart = cpus[i].hart_id;
 
-            if (i == local_cpu || hart < base)
+            if (!(cpumask & (1ULL << i)) || hart < base)
                 continue;
             if (hart - base < BITS_PER_LONG) {
                 mask |= 1UL << (hart - base);
@@ -54,27 +59,42 @@ static void remote_flush(bool icache, vaddr_t start, size_t size)
             --base;
             mask <<= 1;
         }
-        ret = icache ? sbi_remote_fence_i(mask, base).error
-                     : sbi_remote_sfence_vma(mask, base, start, size).error;
+        if (icache)
+            ret = sbi_remote_fence_i(mask, base).error;
+        else
+            ret = sbi_remote_sfence_vma(mask, base, start, size).error;
         Assert(!ret, "SBI %s flush failed (base=%#lx mask=%#lx error=%ld)\n",
                icache ? "I-cache" : "TLB", base, mask, ret);
         base = next;
     } while (more);
 }
 
-void arch_remote_flush_tlb_all(void)
+void arch_remote_flush_tlb_mm(struct mm_struct *mm, uint64_t cpumask)
 {
-    remote_flush(false, 0, 0);
+    (void)mm;
+    remote_flush(cpumask, false, 0, 0);
 }
 
-void arch_remote_flush_tlb_page(vaddr_t addr)
+void arch_remote_flush_tlb_range(struct mm_struct *mm, uint64_t cpumask,
+                                 struct range range)
 {
-    remote_flush(false, addr, PAGE_SIZE);
+    size_t size = range_len(range);
+
+    (void)mm;
+    if (!size || size > TLB_FLUSH_RANGE_MAX)
+        remote_flush(cpumask, false, 0, 0);
+    else
+        remote_flush(cpumask, false, range.start, size);
 }
 
 void arch_remote_flush_icache_all(void)
 {
-    remote_flush(true, 0, 0);
+    uint64_t cpumask = nr_cpus >= 64 ? ~0ULL : ((1ULL << nr_cpus) - 1);
+
+    preempt_disable();
+    cpumask &= ~(1ULL << current_cpu_id());
+    remote_flush(cpumask, true, 0, 0);
+    preempt_enable();
 }
 
 long arch_start_cpu(unsigned int cpu_id, struct task *idle)
@@ -84,7 +104,7 @@ long arch_start_cpu(unsigned int cpu_id, struct task *idle)
     data->task = idle;
     data->stack = (unsigned long)idle->kstack + KSTACK_SIZE;
     data->satp = csr_read(satp);
-    __asm__ volatile("fence rw, rw" ::: "memory");
+    smp_mb();
     return sbi_hart_start(cpus[cpu_id].hart_id, __pa((vaddr_t)smp_entry),
                           __pa((vaddr_t)data))
         .error;

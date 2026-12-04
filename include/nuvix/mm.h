@@ -44,6 +44,7 @@ struct mm_struct {
     spinlock_t pgtable_lock;
     /* Physical root address; high-half entries share permanent kernel tables. */
     paddr_t pgd;
+    atomic64_t cpus;
 };
 
 struct vm_struct {

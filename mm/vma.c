@@ -14,16 +14,18 @@
 struct unmaps {
     struct page *pages[UNMAP_BATCH_PAGES];
     size_t nr_pages;
+    struct range range;
 };
 
-static void unmaps_flush(struct unmaps *batch)
+static void unmaps_flush(struct mm_struct *mm, struct unmaps *batch)
 {
-    if (!batch->nr_pages)
+    if (range_empty(batch->range))
         return;
-    flush_tlb_all();
+    flush_tlb_range(mm, batch->range);
     for (size_t i = 0; i < batch->nr_pages; ++i)
         free_page(batch->pages[i]);
     batch->nr_pages = 0;
+    range_reset(&batch->range);
 }
 
 struct vm_struct *vma_alloc(void)
@@ -196,16 +198,19 @@ int unmap_range(struct mm_struct *mm, struct range range)
         vma_remove(vma);
         for (vaddr_t addr = vma->vm_start; addr < vma->vm_end;
              addr += PAGE_SIZE) {
-            struct page *page = pgtable_unmap_page(mm, addr);
+            struct page *page = NULL;
 
+            if (!pgtable_unmap_page(mm, addr, &page))
+                continue;
+            range_extend(&batch.range, addr, addr + PAGE_SIZE);
             if (!page)
                 continue;
             batch.pages[batch.nr_pages++] = page;
             if (batch.nr_pages == UNMAP_BATCH_PAGES)
-                unmaps_flush(&batch);
+                unmaps_flush(mm, &batch);
         }
     }
-    unmaps_flush(&batch);
+    unmaps_flush(mm, &batch);
     return 0;
 }
 
@@ -251,7 +256,7 @@ int move_range(struct mm_struct *mm, struct range old, struct range new)
 int protect_range(struct mm_struct *mm, struct range range,
                   unsigned long vm_flags)
 {
-    bool changed = false;
+    DEFINE_RANGE(flush, 0, 0);
     vaddr_t addr = range.start;
     int ret = split_range(mm, range);
 
@@ -267,10 +272,12 @@ int protect_range(struct mm_struct *mm, struct range range,
             break;
         }
         vma->vm_flags = vm_flags;
-        for (; addr < vma->vm_end; addr += PAGE_SIZE)
-            changed |= pgtable_protect_page(mm, addr, vm_flags);
+        for (; addr < vma->vm_end; addr += PAGE_SIZE) {
+            if (pgtable_protect_page(mm, addr, vm_flags))
+                range_extend(&flush, addr, addr + PAGE_SIZE);
+        }
     }
-    if (changed)
-        flush_tlb_all();
+    if (!range_empty(flush))
+        flush_tlb_range(mm, flush);
     return ret;
 }

@@ -302,7 +302,7 @@ static struct task *sched_prepare_switch_locked(struct rq *rq, bool rotate)
     if (mm != rq->active_mm) {
         if (mm)
             mm_grab(mm);
-        pgtable_switch(mm);
+        pgtable_switch(rq->active_mm, mm);
         rq->prev_mm = rq->active_mm;
         rq->active_mm = mm;
     }

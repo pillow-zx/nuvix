@@ -111,7 +111,7 @@ static int fault_cow(struct vm_struct *vma, vaddr_t addr, paddr_t paddr)
 
     if (refcount_read(&phys_to_page(paddr)->refcount) == 1) {
         pgtable_protect_page(mm, addr, vma->vm_flags);
-        flush_tlb_page(addr);
+        flush_tlb_page(mm, addr);
         return 0;
     }
 
@@ -119,7 +119,8 @@ static int fault_cow(struct vm_struct *vma, vaddr_t addr, paddr_t paddr)
     if (!page)
         return -ENOMEM;
     memcpy((void *)__va(page_to_phys(page)), (void *)__va(paddr), PAGE_SIZE);
-    old = pgtable_unmap_page(mm, addr);
+    (void)pgtable_unmap_page(mm, addr, &old);
+    flush_tlb_page(mm, addr);
     ret = pgtable_map_page(mm, addr, page, vma->vm_flags);
     Assert(!ret, "COW remap requires existing page tables\n");
     keep(page);
@@ -129,6 +130,7 @@ static int fault_cow(struct vm_struct *vma, vaddr_t addr, paddr_t paddr)
 int handle_page_fault(struct mm_struct *mm, vaddr_t addr, unsigned long access)
 {
     struct vm_struct *vma;
+    unsigned long pte_flags = 0;
     paddr_t paddr;
     int ret;
 
@@ -143,12 +145,14 @@ int handle_page_fault(struct mm_struct *mm, vaddr_t addr, unsigned long access)
         goto out;
     }
     addr = ALIGN_DOWN(addr, (vaddr_t)PAGE_SIZE);
-    ret = pgtable_lookup(mm, addr, &paddr);
+    ret = pgtable_lookup(mm, addr, &paddr, &pte_flags);
     Assert(!ret || ret == -ENOENT, "fault requires a valid user address\n");
     if (ret == -ENOENT)
         ret = fault_missing(vma, addr, access & VM_WRITE);
-    else if (access & VM_WRITE)
+    else if ((access & VM_WRITE) && !(pte_flags & VM_WRITE))
         ret = fault_cow(vma, addr, paddr);
+    else
+        local_flush_tlb_range(mm, RANGE_INIT(addr, addr + PAGE_SIZE));
 out:
     mutex_unlock(&mm->mmap_lock);
     return ret;

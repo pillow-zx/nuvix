@@ -341,7 +341,7 @@ static int stack_copy(struct mm_struct *mm, vaddr_t addr, const void *src,
         struct page *page __free(page) = NULL;
         size_t count = MIN(size, PAGE_SIZE - (addr & (PAGE_SIZE - 1)));
         paddr_t paddr;
-        int ret = pgtable_lookup(mm, addr, &paddr);
+        int ret = pgtable_lookup(mm, addr, &paddr, NULL);
 
         if (ret) {
             Assert(ret == -ENOENT, "invalid initial stack address\n");

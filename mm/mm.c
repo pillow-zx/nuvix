@@ -20,6 +20,7 @@ struct mm_struct *mm_alloc(void)
     mm->vma_tree = RB_ROOT;
     spin_lock_init(&mm->pgtable_lock);
     mm->pgd = move(pgd);
+    atomic64_set(&mm->cpus, 0);
     return move(mm);
 }
 
@@ -53,6 +54,7 @@ void mm_drop(struct mm_struct *mm)
     if (!refcount_dec_and_test(&mm->refs))
         return;
     Assert(!refcount_read(&mm->urefs), "freeing an mm with active urefs\n");
+    Assert(!atomic64_read(&mm->cpus), "freeing an mm with active CPUs\n");
     pgtable_free(mm->pgd);
     kfree(mm);
 }
@@ -99,7 +101,7 @@ void switch_mm(struct mm_struct *mm)
     active = rq->active_mm;
     current->mm = mm;
     mm_grab(mm);
-    pgtable_switch(mm);
+    pgtable_switch(active, mm);
     rq->active_mm = mm;
     spin_unlock_irqrestore(&rq->lock, flags);
 }
