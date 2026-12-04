@@ -12,6 +12,8 @@
 #include <nuvix/uaccess.h>
 #include <nuvix/syscall.h>
 #include <nuvix/sched.h>
+#include <nuvix/sleep.h>
+#include <nuvix/tick.h>
 #include <nuvix/bitmap.h>
 #include <asm/signal.h>
 #include <asm/trap.h>
@@ -119,6 +121,7 @@ void signal_task_init(struct task *task)
     INIT_LIST_HEAD(&task->pending.list);
     task->pending.signal = 0;
     task->blocked = 0;
+    task->stwblocked = 0;
     task->sigstack = (stack_t){.ss_flags = SS_DISABLE};
 }
 
@@ -186,10 +189,10 @@ static void queue_signal(struct proc *proc, struct task *task, int sig,
     if (pending->signal & mask)
         return;
     if (task) {
-        blocked = task->blocked & mask;
+        blocked = (task->blocked | task->stwblocked) & mask;
     } else {
         for_each_thread (proc, thread) {
-            if (thread->blocked & mask) {
+            if ((thread->blocked | thread->stwblocked) & mask) {
                 blocked = true;
                 break;
             }
@@ -222,7 +225,8 @@ int send_signal(struct proc *proc, struct task *task, const siginfo_t *info)
         queue->info = *info;
 
     spin_lock(&proc->lock);
-    if (atomic_read(&proc->state) == PROC_EXITING || list_empty(&proc->threads) ||
+    if (atomic_read(&proc->state) == PROC_EXITING ||
+        list_empty(&proc->threads) ||
         (task && task_test_flag(task, TF_EXITING)))
         goto out;
     handle_jobctl(proc, sig);
@@ -276,25 +280,18 @@ static void wait_for_signal(void)
     }
 }
 
-static int pick_signal_locked(struct task *task, siginfo_t *info,
-                              const siginfo_t *fault)
+static int dequeue_sigset_locked(struct task *task, sigset_t mask,
+                                 siginfo_t *info)
 {
     struct sigpending *queue = &task->pending;
     sigset_t pending;
     int sig;
 
-    if (fault) {
-        sig = fault->si_signo;
-        *info = *fault;
-        if (sig_pending(task, sig))
-            dequeue_signal_locked(queue, sig, info);
-        return sig;
-    }
-
-    pending = queue->signal & ~task->blocked;
+    assert_spin_locked(&task->proc->lock);
+    pending = queue->signal & mask;
     if (!pending) {
         queue = &task->proc->pending;
-        pending = queue->signal & ~task->blocked;
+        pending = queue->signal & mask;
     }
     if (!pending)
         return 0;
@@ -302,6 +299,21 @@ static int pick_signal_locked(struct task *task, siginfo_t *info,
                                        : find_first_bit(&pending, SIG_MAX) + 1;
     dequeue_signal_locked(queue, sig, info);
     return sig;
+}
+
+static int pick_signal_locked(struct task *task, siginfo_t *info,
+                              const siginfo_t *fault)
+{
+    if (fault) {
+        int sig = fault->si_signo;
+
+        *info = *fault;
+        if (sig_pending(task, sig))
+            dequeue_signal_locked(&task->pending, sig, info);
+        return sig;
+    }
+
+    return dequeue_sigset_locked(task, ~task->blocked, info);
 }
 
 static void start_group_stop_locked(struct proc *proc, int sig)
@@ -637,6 +649,74 @@ long sys_rt_sigpending(struct trap_frame *frame)
         return -EFAULT;
 
     return 0;
+}
+
+long sys_rt_sigtimedwait(struct trap_frame *frame)
+{
+    const sigset_t *uthese = (const sigset_t *)syscallarg(frame, 0);
+    siginfo_t *uinfo = (siginfo_t *)syscallarg(frame, 1);
+    const struct timespec64 *uts =
+        (const struct timespec64 *)syscallarg(frame, 2);
+    size_t sigsetsize = syscallarg(frame, 3);
+    struct task *task = current;
+    sigset_t these;
+    siginfo_t info;
+    uint64_t ticks = 0, deadline = 0;
+    bool timed = uts != NULL;
+    int sig, ret = 0;
+
+    if (sigsetsize != SIGSET_SIZE)
+        return -EINVAL;
+    if (copy_from_user(&these, uthese, sizeof(these)))
+        return -EFAULT;
+    these &= ~SIG_UNBLOCKMASK;
+
+    if (timed) {
+        struct timespec64 ts;
+        int err;
+
+        if (copy_from_user(&ts, uts, sizeof(ts)))
+            return -EFAULT;
+        err = time_ticks_from_timespec(&ts, &ticks);
+        if (err == -EOVERFLOW)
+            ticks = UINT64_MAX;
+        else if (err)
+            return err;
+        if (ticks && check_add_overflow(time_read(), ticks, &deadline))
+            deadline = UINT64_MAX;
+    }
+
+    spin_lock(&task->proc->lock);
+    sig = dequeue_sigset_locked(task, these, &info);
+    if (!sig && (!timed || ticks)) {
+        task->stwblocked = task->blocked;
+        WRITE_ONCE(task->blocked, task->blocked & ~these);
+        update_sigpending(task);
+        spin_unlock(&task->proc->lock);
+
+        if (timed) {
+            ret = sleep_until(deadline);
+        } else {
+            wait_for_signal();
+            ret = -EINTR;
+        }
+
+        spin_lock(&task->proc->lock);
+        WRITE_ONCE(task->blocked, task->stwblocked);
+        task->stwblocked = 0;
+        sig = dequeue_sigset_locked(task, these, &info);
+        recalc_sigpending(task);
+    } else if (sig) {
+        update_sigpending(task);
+    }
+    spin_unlock(&task->proc->lock);
+
+    if (sig) {
+        if (uinfo && copy_to_user(uinfo, &info, sizeof(info)))
+            return -EFAULT;
+        return sig;
+    }
+    return ret ? ret : -EAGAIN;
 }
 
 int sigstack_flags(unsigned long sp)

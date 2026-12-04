@@ -84,6 +84,7 @@ struct task {
     spinlock_t lock;
     struct sigpending pending;
     sigset_t blocked;
+    sigset_t stwblocked;
     sigset_t sigmask;
     stack_t sigstack;
     struct sighand *sighand;
@@ -144,6 +145,7 @@ static inline bool task_proc_sigpending(const struct task *task)
 
 // clang-format off
 #define task_need_resched(t)        task_test_flag((t), TF_NEED_RESCHED)
+
 #define task_set_need_resched(t, v)                                            \
     do {                                                                       \
         if (v) task_set_flag((t), TF_NEED_RESCHED);                            \

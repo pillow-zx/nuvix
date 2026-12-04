@@ -41,6 +41,7 @@
     X(rt_sigaction)                                                            \
     X(rt_sigprocmask)                                                          \
     X(rt_sigpending)                                                           \
+    X(rt_sigtimedwait)                                                         \
     X(rt_sigreturn)                                                            \
     X(clone)                                                                   \
     X(wait4)                                                                   \
