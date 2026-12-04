@@ -7,6 +7,7 @@
 #include <nuvix/mutex.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/rbtree.h>
+#include <nuvix/range.h>
 #include <nuvix/bitops.h>
 
 #define VM_READ          BIT(0)
@@ -98,9 +99,9 @@ DECLARE_FREE(vma, struct vm_struct *, if (_T) vma_free(_T));
  */
 /* Returns only the VMA containing addr, or NULL for a hole. */
 struct vm_struct *vma_find(struct mm_struct *mm, vaddr_t addr);
-/* First VMA intersecting [start, end), or NULL; requires start < end. */
-struct vm_struct *vma_find_intersection(struct mm_struct *mm, vaddr_t start,
-                                        vaddr_t end);
+/* First VMA intersecting range, or NULL; requires !range_empty(range). */
+struct vm_struct *vma_find_intersection(struct mm_struct *mm,
+                                        struct range range);
 
 static inline struct vm_struct *vma_next(const struct vm_struct *vma)
 {
@@ -120,13 +121,13 @@ static inline struct vm_struct *vma_range_next(const struct vm_struct *vma,
 #define for_each_vma_safe(vma, next, mm)                                       \
     rb_for_each_entry_safe (vma, next, &(mm)->vma_tree, vm_node)
 
-#define for_each_vma_range(vma, mm, start, end)                                \
-    for ((vma) = vma_find_intersection((mm), (start), (end)); (vma);           \
-         (vma) = vma_range_next((vma), (end)))
+#define for_each_vma_range(vma, mm, range)                                     \
+    for ((vma) = vma_find_intersection((mm), (range)); (vma);                  \
+         (vma) = vma_range_next((vma), (range).end))
 
-#define for_each_vma_range_safe(vma, next, mm, start, end)                     \
-    for ((vma) = vma_find_intersection((mm), (start), (end));                  \
-         (vma) && (((next) = vma_range_next((vma), (end))), 1);                \
+#define for_each_vma_range_safe(vma, next, mm, range)                          \
+    for ((vma) = vma_find_intersection((mm), (range));                         \
+         (vma) && (((next) = vma_range_next((vma), (range).end)), 1);          \
          (vma) = (next))
 /*
  * Inserts a detached VMA. Success transfers ownership to mm;
@@ -136,12 +137,11 @@ int vma_insert(struct mm_struct *mm, struct vm_struct *vma);
 /* Detaches a linked VMA and transfers ownership back to the caller. */
 void vma_remove(struct vm_struct *vma);
 
-struct vm_struct *map_range(struct mm_struct *mm, vaddr_t start, vaddr_t end,
+struct vm_struct *map_range(struct mm_struct *mm, struct range range,
                             unsigned long vm_flags);
-int unmap_range(struct mm_struct *mm, vaddr_t start, vaddr_t end);
-int move_range(struct mm_struct *mm, vaddr_t start, vaddr_t end, vaddr_t nstart,
-               vaddr_t nend);
-int protect_range(struct mm_struct *mm, vaddr_t start, vaddr_t end,
+int unmap_range(struct mm_struct *mm, struct range range);
+int move_range(struct mm_struct *mm, struct range old, struct range new);
+int protect_range(struct mm_struct *mm, struct range range,
                   unsigned long vm_flags);
 
 int handle_page_fault(struct mm_struct *mm, vaddr_t addr, unsigned long access);

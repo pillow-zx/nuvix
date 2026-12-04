@@ -61,8 +61,8 @@ struct vm_struct *vma_find(struct mm_struct *mm, vaddr_t addr)
     return NULL;
 }
 
-struct vm_struct *vma_find_intersection(struct mm_struct *mm, vaddr_t start,
-                                        vaddr_t end)
+struct vm_struct *vma_find_intersection(struct mm_struct *mm,
+                                        struct range range)
 {
     struct rb_node *node = mm->vma_tree.rb_node;
     struct vm_struct *found = NULL;
@@ -70,10 +70,10 @@ struct vm_struct *vma_find_intersection(struct mm_struct *mm, vaddr_t start,
     while (node) {
         struct vm_struct *vma = rb_entry(node, struct vm_struct, vm_node);
 
-        if (start >= vma->vm_end) {
+        if (range.start >= vma->vm_end) {
             node = node->rb_right;
         } else {
-            if (vma->vm_start < end)
+            if (vma->vm_start < range.end)
                 found = vma;
             node = node->rb_left;
         }
@@ -120,7 +120,7 @@ void vma_remove(struct vm_struct *vma)
     vma->vm_mm = NULL;
 }
 
-struct vm_struct *map_range(struct mm_struct *mm, vaddr_t start, vaddr_t end,
+struct vm_struct *map_range(struct mm_struct *mm, struct range range,
                             unsigned long vm_flags)
 {
     struct vm_struct *vma __free(vma) = vma_alloc();
@@ -128,8 +128,8 @@ struct vm_struct *map_range(struct mm_struct *mm, vaddr_t start, vaddr_t end,
 
     if (!vma)
         return ERR_PTR(-ENOMEM);
-    vma->vm_start = start;
-    vma->vm_end = end;
+    vma->vm_start = range.start;
+    vma->vm_end = range.end;
     vma->vm_flags = vm_flags;
     ret = vma_insert(mm, vma);
     if (ret)
@@ -155,42 +155,42 @@ static void vma_split(struct vm_struct *vma, vaddr_t addr,
     Assert(!ret, "failed to insert split VMA\n");
 }
 
-static int split_range(struct mm_struct *mm, vaddr_t start, vaddr_t end)
+static int split_range(struct mm_struct *mm, struct range range)
 {
     struct vm_struct *left __free(vma) = NULL;
     struct vm_struct *right __free(vma) = NULL;
-    struct vm_struct *first = vma_find(mm, start);
-    struct vm_struct *last = vma_find(mm, end - 1);
+    struct vm_struct *first = vma_find(mm, range.start);
+    struct vm_struct *last = vma_find(mm, range.end - 1);
 
-    Assert(mm->mmap_lock.owner == current && start < end &&
-               !((start | end) & (PAGE_SIZE - 1)),
+    Assert(mm->mmap_lock.owner == current && !range_empty(range) &&
+               !((range.start | range.end) & (PAGE_SIZE - 1)),
            "range modification requires locked, aligned bounds\n");
-    if (first && first->vm_start < start) {
+    if (first && first->vm_start < range.start) {
         left = vma_alloc();
         if (!left)
             return -ENOMEM;
     }
-    if (last && end < last->vm_end) {
+    if (last && range.end < last->vm_end) {
         right = vma_alloc();
         if (!right)
             return -ENOMEM;
     }
     if (left)
-        vma_split(first, start, move(left));
+        vma_split(first, range.start, move(left));
     if (right)
-        vma_split(vma_find(mm, end - 1), end, move(right));
+        vma_split(vma_find(mm, range.end - 1), range.end, move(right));
     return 0;
 }
 
-int unmap_range(struct mm_struct *mm, vaddr_t start, vaddr_t end)
+int unmap_range(struct mm_struct *mm, struct range range)
 {
     struct unmaps batch = {0};
     struct vm_struct *pos, *next;
-    int ret = split_range(mm, start, end);
+    int ret = split_range(mm, range);
 
     if (ret)
         return ret;
-    for_each_vma_range_safe (pos, next, mm, start, end) {
+    for_each_vma_range_safe (pos, next, mm, range) {
         struct vm_struct *vma __free(vma) = pos;
 
         vma_remove(vma);
@@ -209,66 +209,66 @@ int unmap_range(struct mm_struct *mm, vaddr_t start, vaddr_t end)
     return 0;
 }
 
-int move_range(struct mm_struct *mm, vaddr_t start, vaddr_t end, vaddr_t nstart,
-               vaddr_t nend)
+int move_range(struct mm_struct *mm, struct range old, struct range new)
 {
-    struct vm_struct *vma = vma_find(mm, start);
+    struct vm_struct *vma = vma_find(mm, old.start);
     struct vm_struct *left __free(vma) = NULL;
     struct vm_struct *right __free(vma) = NULL;
-    size_t len = end - start;
+    size_t len = range_len(old);
     int ret;
 
     Assert(mm->mmap_lock.owner == current && vma && !vma->vm_file &&
-               start < end && end <= vma->vm_end &&
-               nend - nstart >= end - start,
+               !range_empty(old) && old.end <= vma->vm_end &&
+               range_len(new) >= len,
            "range move requires a locked anonymous VMA and sufficient space\n");
-    if (vma->vm_start < start) {
+    if (vma->vm_start < old.start) {
         left = vma_alloc();
         if (!left)
             return -ENOMEM;
     }
-    if (end < vma->vm_end) {
+    if (old.end < vma->vm_end) {
         right = vma_alloc();
         if (!right)
             return -ENOMEM;
     }
-    ret = pgtable_move(mm, start, nstart, len);
+    ret = pgtable_move(mm, old.start, new.start, len);
     if (ret)
         return ret;
     if (left) {
-        vma_split(vma, start, move(left));
-        vma = vma_find(mm, start);
+        vma_split(vma, old.start, move(left));
+        vma = vma_find(mm, old.start);
     }
     if (right)
-        vma_split(vma, end, move(right));
+        vma_split(vma, old.end, move(right));
     vma_remove(vma);
-    vma->vm_start = nstart;
-    vma->vm_end = nend;
+    vma->vm_start = new.start;
+    vma->vm_end = new.end;
     ret = vma_insert(mm, vma);
     Assert(!ret, "failed to insert moved VMA\n");
     return 0;
 }
 
-int protect_range(struct mm_struct *mm, vaddr_t start, vaddr_t end,
+int protect_range(struct mm_struct *mm, struct range range,
                   unsigned long vm_flags)
 {
     bool changed = false;
-    int ret = split_range(mm, start, end);
+    vaddr_t addr = range.start;
+    int ret = split_range(mm, range);
 
     if (ret)
         return ret;
     if (vm_flags & VM_EXEC)
         flush_icache_all();
-    while (start < end) {
-        struct vm_struct *vma = vma_find(mm, start);
+    while (addr < range.end) {
+        struct vm_struct *vma = vma_find(mm, addr);
 
         if (!vma) {
             ret = -ENOMEM;
             break;
         }
         vma->vm_flags = vm_flags;
-        for (; start < vma->vm_end; start += PAGE_SIZE)
-            changed |= pgtable_protect_page(mm, start, vm_flags);
+        for (; addr < vma->vm_end; addr += PAGE_SIZE)
+            changed |= pgtable_protect_page(mm, addr, vm_flags);
     }
     if (changed)
         flush_tlb_all();

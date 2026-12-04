@@ -53,7 +53,7 @@ static vaddr_t find_unmapped(struct mm_struct *mm, vaddr_t hint, size_t len)
     hint = ALIGN_DOWN(hint, (vaddr_t)PAGE_SIZE);
     if (hint < UVADDR_END && len <= UVADDR_END - hint &&
         range_allowed(hint, hint + len) &&
-        !vma_find_intersection(mm, hint, hint + len))
+        !vma_find_intersection(mm, RANGE_INIT(hint, hint + len)))
         return hint;
 
     for (node = rb_last(&mm->vma_tree); node; node = rb_prev(node)) {
@@ -105,7 +105,7 @@ long sys_mmap(struct trap_frame *frame)
         ret = range_end(addr, len, &end);
         if (ret)
             goto out;
-        ret = unmap_range(mm, addr, end);
+        ret = unmap_range(mm, RANGE_INIT(addr, end));
         if (ret)
             goto out;
     } else {
@@ -179,13 +179,14 @@ long sys_mremap(struct trap_frame *frame)
         goto out;
     }
     if (nlen < olen) {
-        ret = unmap_range(mm, addr + nlen, oend);
+        ret = unmap_range(mm, RANGE_INIT(addr + nlen, oend));
         if (!ret)
             ret = addr;
         goto out;
     }
     ret = range_end(addr, nlen, &nend);
-    if (!ret && oend == vma->vm_end && !vma_find_intersection(mm, oend, nend)) {
+    if (!ret && oend == vma->vm_end &&
+        !vma_find_intersection(mm, RANGE_INIT(oend, nend))) {
         vma->vm_end = nend;
         ret = addr;
         goto out;
@@ -196,7 +197,8 @@ long sys_mremap(struct trap_frame *frame)
     naddr = find_unmapped(mm, 0, nlen);
     if (!naddr)
         goto out;
-    ret = move_range(mm, addr, oend, naddr, naddr + nlen);
+    ret =
+        move_range(mm, RANGE_INIT(addr, oend), RANGE_INIT(naddr, naddr + nlen));
     if (!ret)
         ret = naddr;
 out:
@@ -215,7 +217,7 @@ long sys_munmap(struct trap_frame *frame)
     if (ret)
         return ret;
     mutex_lock(&mm->mmap_lock);
-    ret = unmap_range(mm, start, end);
+    ret = unmap_range(mm, RANGE_INIT(start, end));
     mutex_unlock(&mm->mmap_lock);
     return ret;
 }
@@ -239,7 +241,7 @@ long sys_mprotect(struct trap_frame *frame)
     if (ret)
         return ret;
     mutex_lock(&mm->mmap_lock);
-    ret = protect_range(mm, start, end, vm_prot(prot));
+    ret = protect_range(mm, RANGE_INIT(start, end), vm_prot(prot));
     mutex_unlock(&mm->mmap_lock);
     return ret;
 }
@@ -259,13 +261,13 @@ long sys_brk(struct trap_frame *frame)
     if (end > start) {
         struct vm_struct *vma;
 
-        if (vma_find_intersection(mm, start, end))
+        if (vma_find_intersection(mm, RANGE_INIT(start, end)))
             goto out;
-        vma = map_range(mm, start, end, VM_READ | VM_WRITE);
+        vma = map_range(mm, RANGE_INIT(start, end), VM_READ | VM_WRITE);
         if (IS_ERR(vma))
             goto out;
     } else if (end < start) {
-        if (unmap_range(mm, end, start))
+        if (unmap_range(mm, RANGE_INIT(end, start)))
             goto out;
     }
     mm->brk = addr;

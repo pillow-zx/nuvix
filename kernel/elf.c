@@ -229,7 +229,7 @@ static int load_segment(struct mm_struct *mm, struct file *file,
     if (phdr->p_filesz && addr != start) {
         vaddr_t next = start + PAGE_SIZE;
 
-        vma = map_range(mm, start, next, flags);
+        vma = map_range(mm, RANGE_INIT(start, next), flags);
         if (IS_ERR(vma))
             return PTR_ERR(vma);
         ret = load_partial_page(mm, file, addr, MIN(file_end, next) - addr,
@@ -239,7 +239,7 @@ static int load_segment(struct mm_struct *mm, struct file *file,
         start = next;
     }
     if (start < full_end) {
-        vma = map_range(mm, start, full_end, flags);
+        vma = map_range(mm, RANGE_INIT(start, full_end), flags);
         if (IS_ERR(vma))
             return PTR_ERR(vma);
         vma->vm_file = fget(file);
@@ -248,7 +248,7 @@ static int load_segment(struct mm_struct *mm, struct file *file,
     }
     if (start == end)
         return 0;
-    vma = map_range(mm, start, end, flags);
+    vma = map_range(mm, RANGE_INIT(start, end), flags);
     if (IS_ERR(vma))
         return PTR_ERR(vma);
     if (phdr->p_filesz && start < file_end)
@@ -313,7 +313,7 @@ static int load_interp(struct mm_struct *mm, struct file *executable,
             if (size > top - UVADDR_START)
                 return -ENOMEM;
             start = ALIGN_DOWN(top - size, (vaddr_t)PAGE_SIZE);
-            vma = vma_find_intersection(mm, start, top);
+            vma = vma_find_intersection(mm, RANGE_INIT(start, top));
             if (!vma) {
                 image.offset = start;
                 break;
@@ -376,8 +376,8 @@ static int stack_push(struct exec_params *params, const void *src, size_t size)
 static int setup_stack(struct exec_params *params,
                        const struct exec_image *image, vaddr_t interp_base)
 {
-    struct vm_struct *vma =
-        map_range(params->mm, USTACK_BOTTOM, USTACK_TOP, VM_READ | VM_WRITE);
+    struct vm_struct *vma = map_range(
+        params->mm, RANGE_INIT(USTACK_BOTTOM, USTACK_TOP), VM_READ | VM_WRITE);
     size_t argc = 0, envc = 0;
     vaddr_t execfn, random_addr, phdr_addr = image->phdr_addr;
     size_t phsize = (size_t)image->ehdr.e_phnum * sizeof(*image->phdrs);
