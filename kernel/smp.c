@@ -45,7 +45,6 @@ static int prepare_idle_tasks(void)
         if (!stack)
             return -ENOMEM;
         refcount_set(&idle->refcount, 1);
-        INIT_LIST_HEAD(&idle->rq_node);
         idle->kstack = (void *)__va(page_to_phys(move(stack)));
         idle->preempt_count = INIT_PREEMPT_COUNT;
         sched_init_idle(cpu_id, idle);
@@ -91,7 +90,7 @@ int smp_init(void)
         if (cpu_boot_failed())
             return -EIO;
         cpu_state_set(&cpus[cpu_id], CPU_STARTING);
-        error = arch_start_cpu(cpu_id, cpu_rq(cpu_id)->idle);
+        error = arch_start_cpu(cpu_id, &idle_tasks[cpu_id]);
         if (error) {
             cpu_state_set(&cpus[cpu_id], CPU_FAILED);
             cpu_boot_fail();

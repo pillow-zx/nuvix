@@ -114,8 +114,7 @@ static int futex_wait(uint32_t *addr, uint32_t val, const uint64_t *deadline)
     struct futex_waiter waiter;
     struct futex_timeout timeout;
     struct futex_bucket *bucket, *source;
-    struct rq *rq;
-    unsigned long flags, rq_flags;
+    unsigned long flags;
     uint32_t word;
     bool woken;
     int ret;
@@ -160,10 +159,7 @@ static int futex_wait(uint32_t *addr, uint32_t val, const uint64_t *deadline)
             break;
         }
         list_add_tail(&waiter.node, &bucket->waiters);
-        rq = this_rq();
-        spin_lock_irqsave(&rq->lock, rq_flags);
-        sched_set_sleep_locked(rq, TASK_INTERRUPTIBLE);
-        spin_unlock_irqrestore(&rq->lock, rq_flags);
+        sched_set_sleep(TASK_INTERRUPTIBLE);
         spin_unlock_irqrestore(&bucket->lock, flags);
         sched_park();
 

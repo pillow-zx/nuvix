@@ -262,20 +262,16 @@ static void dequeue_signal_locked(struct sigpending *pending, int sig,
 static void wait_for_signal(void)
 {
     struct task *task = current;
-    struct rq *rq = this_rq();
-    unsigned long flags;
 
     might_sleep();
     for (;;) {
         preempt_disable();
-        spin_lock_irqsave(&rq->lock, flags);
+        sched_set_sleep(TASK_INTERRUPTIBLE);
         if (signal_pending(task)) {
-            spin_unlock_irqrestore(&rq->lock, flags);
+            sched_wake_interruptible(task);
             preempt_enable();
             return;
         }
-        sched_set_sleep_locked(rq, TASK_INTERRUPTIBLE);
-        spin_unlock_irqrestore(&rq->lock, flags);
         sched_park();
     }
 }

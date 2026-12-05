@@ -9,7 +9,6 @@ obj-y += kernel/cpu.c
 obj-y += kernel/pid.c
 obj-y += kernel/proc.c
 obj-y += kernel/task.c
-obj-y += kernel/sched.c
 obj-y += kernel/wait.c
 obj-y += kernel/mutex.c
 obj-y += kernel/completion.c
@@ -24,7 +23,9 @@ obj-y += kernel/time/time.c
 obj-y += kernel/time/tick.c
 obj-y += kernel/time/timer.c
 obj-y += kernel/time/sleep.c
+obj-y += kernel/sched/core.c
 
 obj-$(CONFIG_SMP) += kernel/smp.c
 obj-$(CONFIG_FUTEX) += kernel/futex.c
 obj-$(CONFIG_TRACE) += kernel/trace.c
+obj-$(CONFIG_SCHED_RR) += kernel/sched/rr.c

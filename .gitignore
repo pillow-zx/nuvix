@@ -4,6 +4,7 @@
 !*/
 !*.mk
 !Makefile
+!Doxyfile
 !LICENSE
 !Kconfig
 !README.md
@@ -37,6 +38,7 @@
 !include/*/*.[chsSl]
 !include/*/*/*.[chsSl]
 !kernel/*.[chsSl]
+!kernel/sched/*.[chsSl]
 !kernel/time/*.[chsSl]
 !lib/*/
 !lib/*.[chsSl]

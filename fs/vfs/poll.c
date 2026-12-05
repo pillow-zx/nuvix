@@ -81,14 +81,8 @@ static int poll_initwait(struct poll_sleep *sleep, unsigned int count,
 
 static void poll_prepare(void)
 {
-    struct rq *rq;
-    unsigned long flags;
-
     preempt_disable();
-    rq = this_rq();
-    spin_lock_irqsave(&rq->lock, flags);
-    sched_set_sleep_locked(rq, TASK_INTERRUPTIBLE);
-    spin_unlock_irqrestore(&rq->lock, flags);
+    sched_set_sleep(TASK_INTERRUPTIBLE);
 }
 
 static bool poll_sched(struct poll_sleep *sleep, int *result)

@@ -3,58 +3,17 @@
 
 #include <nuvix/cpu.h>
 #include <nuvix/task.h>
-#include <nuvix/spinlock.h>
 
-/* Kernel continuation only; the returned task is the one just switched out. */
-static __always_inline struct task *switch_to(struct task *prev,
-                                              struct task *next)
-{
-    struct task *last = arch_switch_to(prev, next);
-
-    barrier();
-    return last;
-}
-
-struct rq {
-    spinlock_t lock;
-    struct task *curr;
-    struct task *idle;
-    /* CPU root reference; NULL denotes the permanent kernel root. */
-    struct mm_struct *active_mm;
-    /* Old CPU reference transferred to switch finish for release after unlock. */
-    struct mm_struct *prev_mm;
-    struct list_head ready_list;
-    /* Includes the ordinary current task, but never idle. */
-    atomic_t nr_runnable;
-    IFDEF(CONFIG_PROC_FS, uint64_t nr_switches);
-    uint64_t quantum_deadline;
-} __aligned(SMP_CACHE_BYTES);
-
-extern struct rq runqueues[CONFIG_NR_CPUS];
-
-static inline struct rq *cpu_rq(unsigned int cpu_id)
-{
-    return &runqueues[cpu_id];
-}
-
-/* Requires a published task held alive by the caller. */
-static inline struct rq *task_rq(const struct task *task)
-{
-    return cpu_rq(task->cpu_id);
-}
-
-/* Requires current to be bound and the execution context to stay on this CPU. */
-static inline struct rq *this_rq(void)
-{
-    return cpu_rq(current_cpu_id());
-}
+#ifdef CONFIG_DEBUG_CONTEXT
+bool sched_is_idle(void);
+#endif
 
 /* Ordinary sleepable thread context; diagnostic only. */
 #define might_sleep()                                                          \
     do {                                                                       \
         IFDEF(CONFIG_DEBUG_CONTEXT,                                            \
               Assert(preemptible() && !cpus[current_cpu_id()].irq_depth &&     \
-                         current != this_rq()->idle,                           \
+                         !sched_is_idle(),                                     \
                      "invalid sleep context\n"));                              \
     } while (0)
 
@@ -93,8 +52,7 @@ bool sched_resume(struct task *task);
 
 void sched_stop_unlock(void);
 
-/* Local ordinary current, IRQ off and rq.lock held; no load change yet. */
-void sched_set_sleep_locked(struct rq *rq, unsigned int state);
+void sched_set_sleep(unsigned int state);
 
 /*
  * Caller hands over exactly one scheduler-owned preempt-disable level, with

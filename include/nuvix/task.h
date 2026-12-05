@@ -14,6 +14,12 @@
 #include <nuvix/futex.h>
 #include <asm/task.h>
 
+#if defined(CONFIG_SCHED_RR)
+#include <nuvix/sched/rr.h>
+#else
+#error "No scheduler policy configured"
+#endif
+
 struct fdtable;
 struct fs_struct;
 struct completion;
@@ -56,7 +62,7 @@ struct task {
     unsigned int cpu_id;
     unsigned int state;
 
-    struct list_head rq_node;
+    struct sched_node node;
     unsigned int preempt_count;
     int pagefault_disabled;
 

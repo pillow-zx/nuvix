@@ -89,20 +89,3 @@ out:
     mutex_unlock(&src->mmap_lock);
     return ret;
 }
-
-void switch_mm(struct mm_struct *mm)
-{
-    struct rq *rq = this_rq();
-    struct mm_struct *old __free(mm_put) = NULL;
-    struct mm_struct *active __free(mm_drop) = NULL;
-    unsigned long flags;
-
-    spin_lock_irqsave(&rq->lock, flags);
-    old = current->mm;
-    active = rq->active_mm;
-    current->mm = mm;
-    mm_grab(mm);
-    pgtable_switch(active, mm);
-    rq->active_mm = mm;
-    spin_unlock_irqrestore(&rq->lock, flags);
-}

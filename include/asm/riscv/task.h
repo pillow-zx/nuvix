@@ -21,7 +21,7 @@ struct trap_frame;
 struct mm_struct;
 
 struct task *__switch_to(struct task *prev, struct task *next);
-struct task *arch_switch_to(struct task *prev, struct task *next);
+struct task *switch_to(struct task *prev, struct task *next);
 
 void __fstate_save(struct task *task);
 void __fstate_restore(struct task *task);

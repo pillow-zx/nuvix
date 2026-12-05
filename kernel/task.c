@@ -41,7 +41,6 @@ struct task boot_task = {
     .refcount = REFCOUNT_INIT(1),
     .cpu_id = 0,
     .state = TASK_NEW,
-    .rq_node = LIST_INIT_HEAD(boot_task.rq_node),
     .thread = LIST_INIT_HEAD(boot_task.thread),
     .preempt_count = INIT_PREEMPT_COUNT,
     .flags = ATOMIC_INIT(0),
@@ -65,7 +64,6 @@ static struct task *task_new(void)
     task->cpu_id = TASK_CPU_NONE;
     task->state = TASK_NEW;
     spin_lock_init(&task->lock);
-    INIT_LIST_HEAD(&task->rq_node);
     INIT_LIST_HEAD(&task->thread);
     task->preempt_count = INIT_PREEMPT_COUNT;
     task->kstack = (void *)__va(page_to_phys(move(page)));
@@ -323,7 +321,6 @@ int exec_mm_release(void)
 
 void task_finish_exit(struct task *task)
 {
-    Assert(list_empty(&task->rq_node), "exiting task must not be queued\n");
     free_page(phys_to_page(__pa((vaddr_t)task->kstack)));
     if (task->proc) {
         unsigned long flags;

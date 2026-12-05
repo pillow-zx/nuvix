@@ -61,13 +61,17 @@ void fstate_restore(struct task *task, struct trap_frame *frame)
     }
 }
 
-struct task *arch_switch_to(struct task *prev, struct task *next)
+struct task *switch_to(struct task *prev, struct task *next)
 {
+    struct task *last;
+
     if (prev->mm)
         fstate_save(prev, task_uframe(prev));
     if (next->mm)
         fstate_restore(next, task_uframe(next));
-    return __switch_to(prev, next);
+    last = __switch_to(prev, next);
+    barrier();
+    return last;
 }
 
 void arch_utask_init(struct task *task, vaddr_t entry, vaddr_t sp)

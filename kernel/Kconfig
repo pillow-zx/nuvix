@@ -12,8 +12,18 @@ config NR_CPUS
 	  Enabled harts beyond this capacity are not started and are reported.
 	  UP uses only the boot hart. Hart IDs need not be contiguous.
 
+choice
+	prompt "Scheduler policy"
+	default SCHED_RR
+
+config SCHED_RR
+	bool "Round-Robin scheduler"
+
+endchoice
+
 config SCHED_QUANTUM_MS
 	int "Round-robin time slice (ms)"
+	depends on SCHED_RR
 	range 1 1000
 	default 10
 
