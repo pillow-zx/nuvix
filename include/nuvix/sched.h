@@ -55,13 +55,6 @@ void sched_stop_unlock(void);
 void sched_set_sleep(unsigned int state);
 
 /*
- * Caller hands over exactly one scheduler-owned preempt-disable level, with
- * no ordinary spinlock held or hard IRQ context. Saves/restores local IRQs and
- * consumes that level on return. rotate requests yield.
- */
-void sched_switch(bool rotate);
-
-/*
  * Last switch after exit cleanup. Ordinary current, IRQs enabled, no caller
  * locks, exactly one scheduler-owned preempt-disable level; never returns.
  */

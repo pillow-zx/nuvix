@@ -149,15 +149,11 @@ static inline bool task_proc_sigpending(const struct task *task)
            (READ_ONCE(task->proc->pending.signal) & ~READ_ONCE(task->blocked));
 }
 
-// clang-format off
-#define task_need_resched(t)        task_test_flag((t), TF_NEED_RESCHED)
+#define task_need_resched(t)     task_test_flag((t), TF_NEED_RESCHED)
 
-#define task_set_need_resched(t, v)                                            \
-    do {                                                                       \
-        if (v) task_set_flag((t), TF_NEED_RESCHED);                            \
-        else task_clear_flag((t), TF_NEED_RESCHED);                            \
-    } while (0)
-// clang-format on
+#define task_set_need_resched(t) task_set_flag((t), TF_NEED_RESCHED)
+
+#define task_clr_need_resched(t) task_clear_flag((t), TF_NEED_RESCHED)
 
 static inline bool signal_pending(const struct task *task)
 {

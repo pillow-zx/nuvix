@@ -88,6 +88,15 @@ void sched_policy_requeue(struct rq *rq, struct task *prev);
 struct task *sched_policy_dequeue(struct rq *rq, uint64_t now);
 
 /**
+ * Remove and return a waiting task from @p rq for cross-CPU migration without
+ * updating @p rq's running slice or deadline.
+ * @return Stolen waiting task (never rq->curr or rq->idle), or NULL if none
+ *         is queued.
+ * @pre rq->lock held with local IRQs disabled.
+ */
+struct task *sched_policy_steal(struct rq *rq);
+
+/**
  * Query when @p rq next needs a scheduling tick.
  * @return Next absolute tick deadline, or UINT64_MAX if no timer is needed.
  * @pre rq->lock held with local IRQs disabled.
@@ -101,5 +110,12 @@ uint64_t sched_policy_deadline(const struct rq *rq);
  * @pre rq->lock held with local IRQs disabled.
  */
 uint64_t sched_policy_tick(struct rq *rq, uint64_t now);
+
+/**
+ * Handle a voluntary yield by rq->curr on @p rq and mark it for resched if
+ * another runnable task should run next.
+ * @pre rq->lock held with local IRQs disabled; rq->curr != rq->idle.
+ */
+void sched_policy_yield(struct rq *rq);
 
 #endif /* _KERNEL_SCHED_H */

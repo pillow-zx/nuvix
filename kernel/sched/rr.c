@@ -39,7 +39,7 @@ void sched_policy_enqueue(struct rq *rq, struct task *task, uint64_t now)
     /* Catch up if rq->curr already outran its slice while running alone. */
     if (rq->curr != rq->idle && list_empty(&rq->sched.list) &&
         now >= rq->sched.deadline)
-        task_set_need_resched(rq->curr, true);
+        task_set_need_resched(rq->curr);
     list_add_tail(&task->node.link, &rq->sched.list);
 }
 
@@ -62,6 +62,17 @@ struct task *sched_policy_dequeue(struct rq *rq, uint64_t now)
     return task;
 }
 
+struct task *sched_policy_steal(struct rq *rq)
+{
+    struct task *task;
+
+    if (list_empty(&rq->sched.list))
+        return NULL;
+    task = list_first_entry(&rq->sched.list, struct task, node.link);
+    list_del_init(&task->node.link);
+    return task;
+}
+
 uint64_t sched_policy_deadline(const struct rq *rq)
 {
     if (rq->curr != rq->idle && !list_empty(&rq->sched.list) &&
@@ -74,11 +85,17 @@ uint64_t sched_policy_tick(struct rq *rq, uint64_t now)
 {
     if (rq->curr != rq->idle && !list_empty(&rq->sched.list)) {
         if (now >= rq->sched.deadline) {
-            task_set_need_resched(rq->curr, true);
+            task_set_need_resched(rq->curr);
             return UINT64_MAX;
         }
         if (!task_need_resched(rq->curr))
             return rq->sched.deadline;
     }
     return UINT64_MAX;
+}
+
+void sched_policy_yield(struct rq *rq)
+{
+    if (!list_empty(&rq->sched.list))
+        task_set_need_resched(rq->curr);
 }

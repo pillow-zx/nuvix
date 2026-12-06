@@ -49,6 +49,7 @@
     X(nanosleep)                                                               \
     X(clock_gettime)                                                           \
     X(clock_nanosleep)                                                         \
+    X(sched_yield)                                                             \
     X(uname)                                                                   \
     X(getresuid)                                                               \
     X(getresgid)                                                               \
