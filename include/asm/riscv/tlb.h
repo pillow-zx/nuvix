@@ -11,11 +11,11 @@
 
 struct mm_struct;
 
-typedef struct {
+struct mm_context {
 #ifdef CONFIG_RISCV_ASID
     atomic64_t asid;
 #endif
-} mm_context_t;
+};
 
 #ifdef CONFIG_RISCV_ASID
 bool asid_enabled(void);

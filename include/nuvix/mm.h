@@ -46,7 +46,7 @@ struct mm_struct {
     /* Physical root address; high-half entries share permanent kernel tables. */
     paddr_t pgd;
     atomic64_t cpus;
-    mm_context_t context;
+    struct mm_context context;
 };
 
 struct vm_struct {
