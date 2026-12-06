@@ -11,18 +11,18 @@ static __always_inline uint64_t arch_read_time(void)
 }
 
 
-static __always_inline long arch_set_timer(uint64_t deadline)
-{
-    csr_write(CSR_STIMECMP, deadline);
-    return 0;
-}
-
 #ifndef CONFIG_RISCV_ISA_SSTC
 #include <asm/riscv/sbi.h>
 
 static inline long arch_set_timer(uint64_t deadline)
 {
     return sbi_set_timer(deadline).error;
+}
+#else
+static __always_inline long arch_set_timer(uint64_t deadline)
+{
+    csr_write(CSR_STIMECMP, deadline);
+    return 0;
 }
 #endif
 
