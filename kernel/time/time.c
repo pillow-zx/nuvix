@@ -66,6 +66,15 @@ void time_timespec_from_ticks(uint64_t ticks, struct timespec64 *ts)
         tick_to_ns_shift;
 }
 
+void time_timeval_from_ticks(uint64_t ticks, struct timeval *tv)
+{
+    struct timespec64 ts;
+
+    time_timespec_from_ticks(ticks, &ts);
+    tv->tv_sec = ts.tv_sec;
+    tv->tv_usec = ts.tv_nsec / (int64_t)NSEC_PER_USEC;
+}
+
 int time_ticks_from_ns(uint64_t ns, uint64_t *ticks)
 {
     unsigned __int128 bias =

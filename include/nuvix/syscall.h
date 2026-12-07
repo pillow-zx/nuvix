@@ -47,6 +47,7 @@
     X(rt_sigreturn)                                                            \
     X(clone)                                                                   \
     X(wait4)                                                                   \
+    X(getrusage)                                                               \
     X(execve)                                                                  \
     X(nanosleep)                                                               \
     X(clock_gettime)                                                           \

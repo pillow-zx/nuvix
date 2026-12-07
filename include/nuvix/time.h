@@ -5,6 +5,7 @@
 #include <asm/time.h>
 
 #define MSEC_PER_SEC          1000UL
+#define NSEC_PER_USEC         1000UL
 #define NSEC_PER_SEC          1000000000UL
 
 #define CLOCK_REALTIME        0
@@ -19,6 +20,11 @@ struct timespec64 {
     int64_t tv_nsec;
 };
 
+struct timeval {
+    int64_t tv_sec;
+    int64_t tv_usec;
+};
+
 uint64_t time_ticks_from_ms(unsigned int ms);
 
 static __always_inline uint64_t time_read(void)
@@ -27,6 +33,7 @@ static __always_inline uint64_t time_read(void)
 }
 
 void time_timespec_from_ticks(uint64_t ticks, struct timespec64 *ts);
+void time_timeval_from_ticks(uint64_t ticks, struct timeval *tv);
 int time_ns_from_ticks(uint64_t ticks, uint64_t *ns);
 int time_ticks_from_timespec(const struct timespec64 *ts, uint64_t *ticks);
 int time_ticks_from_ns(uint64_t ns, uint64_t *ticks);

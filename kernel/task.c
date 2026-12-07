@@ -17,6 +17,7 @@
 #include <nuvix/path.h>
 #include <nuvix/completion.h>
 #include <nuvix/futex.h>
+#include <nuvix/resource.h>
 #include <asm/trap.h>
 
 static_assert(KSTACK_ORDER < CONFIG_MAX_ORDER,
@@ -529,7 +530,16 @@ long sys_clone(struct trap_frame *frame)
 struct wait_event {
     pid_t pid;
     int status;
+    uint64_t utime;
+    uint64_t stime;
 };
+
+static void rusage_from_ticks(struct rusage *ru, uint64_t utime, uint64_t stime)
+{
+    memset(ru, 0, sizeof(*ru));
+    time_timeval_from_ticks(utime, &ru->ru_utime);
+    time_timeval_from_ticks(stime, &ru->ru_stime);
+}
 
 enum wait_mode {
     WAIT_ALL,
@@ -570,10 +580,12 @@ static long wait_child(enum wait_mode mode, pid_t id, int options,
                 continue;
             ret = 0;
             exited = proc_waitable(child);
-            if (exited)
+            if (exited) {
                 event->status = child->status;
-            else if (!(options & WUNTRACED) ||
-                     !wait_stopped(child, &event->status))
+                event->utime = child->utime + child->cutime;
+                event->stime = child->stime + child->cstime;
+            } else if (!(options & WUNTRACED) ||
+                       !wait_stopped(child, &event->status))
                 continue;
             event->pid = task_pid_nr(leader, PIDTYPE_TGID);
             ret = event->pid;
@@ -597,8 +609,13 @@ static long wait_child(enum wait_mode mode, pid_t id, int options,
     }
     spin_unlock_irqrestore(&child_wait.lock, flags);
     preempt_enable();
-    if (dead)
+    if (dead) {
+        spin_lock(&current->proc->lock);
+        current->proc->cutime += event->utime;
+        current->proc->cstime += event->stime;
+        spin_unlock(&current->proc->lock);
         task_put(dead);
+    }
     return ret;
 }
 
@@ -607,19 +624,25 @@ long sys_wait4(struct trap_frame *frame)
     pid_t pid = (pid_t)syscallarg(frame, 0);
     int *status = (int *)syscallarg(frame, 1);
     int options = (int)syscallarg(frame, 2);
-    void *rusage = (void *)syscallarg(frame, 3);
+    struct rusage *urusage = (struct rusage *)syscallarg(frame, 3);
     struct wait_event event = {0};
     long ret;
 
     if ((pid != -1 && pid <= 0) || (options & ~(WNOHANG | WUNTRACED)))
         return -EINVAL;
-    if (rusage)
-        return -EOPNOTSUPP;
 
     ret = wait_child(pid == -1 ? WAIT_ALL : WAIT_PID, pid, options, &event);
-    if (ret > 0 && status &&
-        copy_to_user(status, &event.status, sizeof(event.status)))
+    if (ret <= 0)
+        return ret;
+    if (status && copy_to_user(status, &event.status, sizeof(event.status)))
         return -EFAULT;
+    if (urusage) {
+        struct rusage ru;
+
+        rusage_from_ticks(&ru, event.utime, event.stime);
+        if (copy_to_user(urusage, &ru, sizeof(ru)))
+            return -EFAULT;
+    }
     return ret;
 }
 
@@ -629,7 +652,7 @@ long sys_waitid(struct trap_frame *frame)
     pid_t id = (pid_t)syscallarg(frame, 1);
     siginfo_t *infop = (siginfo_t *)syscallarg(frame, 2);
     int options = (int)syscallarg(frame, 3);
-    void *rusage = (void *)syscallarg(frame, 4);
+    struct rusage *urusage = (struct rusage *)syscallarg(frame, 4);
     enum wait_mode mode;
     struct wait_event event = {0};
     siginfo_t info = {0};
@@ -641,8 +664,6 @@ long sys_waitid(struct trap_frame *frame)
         return -ENOTSUPP;
     if (!(options & WEXITED))
         return -EINVAL;
-    if (rusage)
-        return -EOPNOTSUPP;
     switch (which) {
     case P_PID:
         mode = WAIT_PID;
@@ -673,5 +694,56 @@ long sys_waitid(struct trap_frame *frame)
     }
     if (infop && copy_to_user(infop, &info, sizeof(info)))
         return -EFAULT;
+    if (ret > 0 && urusage) {
+        struct rusage ru;
+
+        rusage_from_ticks(&ru, event.utime, event.stime);
+        if (copy_to_user(urusage, &ru, sizeof(ru)))
+            return -EFAULT;
+    }
     return ret > 0 ? 0 : ret;
+}
+
+long sys_getrusage(struct trap_frame *frame)
+{
+    int who = (int)syscallarg(frame, 0);
+    struct rusage *urusage = (struct rusage *)syscallarg(frame, 1);
+    struct proc *proc = current->proc;
+    struct rusage ru;
+    uint64_t utime = 0, stime = 0;
+
+    switch (who) {
+    case RUSAGE_SELF: {
+        struct task *t;
+
+        task_acct_flush();
+        spin_lock(&proc->lock);
+        utime = proc->utime;
+        stime = proc->stime;
+        for_each_thread (proc, t) {
+            utime += READ_ONCE(t->utime);
+            stime += READ_ONCE(t->stime);
+        }
+        spin_unlock(&proc->lock);
+        break;
+    }
+    case RUSAGE_CHILDREN:
+        spin_lock(&proc->lock);
+        utime = proc->cutime;
+        stime = proc->cstime;
+        spin_unlock(&proc->lock);
+        break;
+    case RUSAGE_THREAD:
+        task_acct_flush();
+        utime = READ_ONCE(current->utime);
+        stime = READ_ONCE(current->stime);
+        break;
+    default:
+        return -EINVAL;
+    }
+
+    rusage_from_ticks(&ru, utime, stime);
+    if (copy_to_user(urusage, &ru, sizeof(ru)))
+        return -EFAULT;
+    return 0;
 }

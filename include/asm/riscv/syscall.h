@@ -88,6 +88,7 @@
 #define __NR_getgroups       158
 #define __NR_setgroups       159
 #define __NR_uname           160
+#define __NR_getrusage       165
 #define __NR_umask           166
 #define __NR_getpid          172
 #define __NR_getppid         173

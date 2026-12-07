@@ -419,6 +419,10 @@ static struct task *sched_prepare_switch_locked(struct rq *rq)
     if (next == prev)
         return prev;
 
+    if (prev != rq->idle)
+        WRITE_ONCE(prev->stime, prev->stime + (now - prev->acct_stamp));
+    next->acct_stamp = now;
+
     mm = next->mm;
     if (mm != rq->active_mm) {
         if (mm)

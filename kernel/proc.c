@@ -1,6 +1,7 @@
 #include <nuvix/proc.h>
 #include <nuvix/completion.h>
 #include <nuvix/errno.h>
+#include <nuvix/sched.h>
 #include <nuvix/slab.h>
 #include <nuvix/task.h>
 
@@ -73,7 +74,11 @@ bool proc_remove_thread(struct task *task)
     struct proc *proc = task->proc;
     bool empty;
 
+    if (task == current)
+        task_acct_flush();
     spin_lock(&proc->lock);
+    proc->utime += READ_ONCE(task->utime);
+    proc->stime += READ_ONCE(task->stime);
     list_del_init(&task->thread);
     empty = list_empty(&proc->threads);
     if (empty && atomic_read(&proc->state) != PROC_EXITING)

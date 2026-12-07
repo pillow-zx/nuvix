@@ -2,7 +2,9 @@
 #define _NUVIX_SCHED_H
 
 #include <nuvix/cpu.h>
+#include <nuvix/irq.h>
 #include <nuvix/task.h>
+#include <nuvix/time.h>
 
 #ifdef CONFIG_DEBUG_CONTEXT
 bool sched_is_idle(void);
@@ -68,6 +70,32 @@ __noreturn void sched_exit(void);
 void sched_park(void);
 
 void sched_finish_switch(struct task *prev);
+
+static inline void task_acct_uexit(void)
+{
+    uint64_t now = time_read();
+
+    WRITE_ONCE(current->utime, current->utime + (now - current->acct_stamp));
+    current->acct_stamp = now;
+}
+
+static inline void task_acct_uenter(void)
+{
+    uint64_t now = time_read();
+
+    WRITE_ONCE(current->stime, current->stime + (now - current->acct_stamp));
+    current->acct_stamp = now;
+}
+
+static inline void task_acct_flush(void)
+{
+    unsigned long flags = local_irq_save();
+    uint64_t now = time_read();
+
+    WRITE_ONCE(current->stime, current->stime + (now - current->acct_stamp));
+    current->acct_stamp = now;
+    local_irq_restore(flags);
+}
 
 uint64_t sched_next_deadline(void);
 uint64_t sched_tick(uint64_t now);

@@ -102,6 +102,7 @@ void utask_entry(struct task *prev, struct trap_frame *frame)
     local_irq_enable();
     arch_do_signal(frame, NULL);
     local_irq_disable();
+    task_acct_uenter();
 }
 
 void arch_task_clone(struct task *task)

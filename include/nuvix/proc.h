@@ -31,6 +31,11 @@ struct proc {
     struct proc *parent;
     struct list_head children;
     struct list_head sibling;
+
+    uint64_t utime;
+    uint64_t stime;
+    uint64_t cutime;
+    uint64_t cstime;
 };
 
 struct proc *proc_alloc(struct task *leader);

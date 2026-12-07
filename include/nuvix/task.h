@@ -58,7 +58,6 @@ struct completion;
 struct task {
     refcount_t refcount;
 
-    /* Owned by rq once published; CPU is assigned at first publication. */
     unsigned int cpu_id;
     unsigned int state;
 
@@ -83,6 +82,10 @@ struct task {
     struct fs_struct *fs;
 
     int exit;
+
+    uint64_t utime;
+    uint64_t stime;
+    uint64_t acct_stamp;
 
     struct robust_list_head *robust;
     uint32_t *clear_child_tid;

@@ -174,6 +174,9 @@ void trap_handler(struct trap_frame *frame)
 {
     siginfo_t fault = {0};
 
+    if (!SUPERVISOR(frame))
+        task_acct_uexit();
+
     if (frame->scause & SCAUSE_INTERRUPT)
         do_interrupt(frame);
     else
@@ -183,5 +186,6 @@ void trap_handler(struct trap_frame *frame)
         local_irq_enable();
         arch_do_signal(frame, fault.si_signo ? &fault : NULL);
         local_irq_disable();
+        task_acct_uenter();
     }
 }
