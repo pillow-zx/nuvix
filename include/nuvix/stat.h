@@ -65,4 +65,28 @@ struct stat {
 
 static_assert(sizeof(struct stat) == 128, "invalid stat layout");
 
+#define ST_RDONLY 0x0001
+#define ST_VALID  0x0020
+
+typedef struct {
+    int val[2];
+} fsid_t;
+
+struct statfs {
+    long f_type;
+    long f_bsize;
+    long f_blocks;
+    long f_bfree;
+    long f_bavail;
+    long f_files;
+    long f_ffree;
+    fsid_t f_fsid;
+    long f_namelen;
+    long f_frsize;
+    long f_flags;
+    long f_spare[4];
+};
+
+static_assert(sizeof(struct statfs) == 120, "invalid statfs layout");
+
 #endif /* ifndef _NUVIX_STAT_H */

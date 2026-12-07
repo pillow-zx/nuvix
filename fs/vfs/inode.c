@@ -14,7 +14,9 @@ struct inode *i_alloc(struct super_block *sb)
 {
     struct inode *inode;
 
-    inode = sb ? sb->s_ops->alloc_inode(sb) : kzalloc(sizeof(*inode));
+    inode = (sb && sb->s_ops && sb->s_ops->alloc_inode)
+                ? sb->s_ops->alloc_inode(sb)
+                : kzalloc(sizeof(*inode));
     if (!inode)
         return NULL;
     refcount_set(&inode->i_count, 1);
@@ -51,7 +53,7 @@ void iput(struct inode *inode)
         wake_up_all(&icache_wait);
         spin_unlock(&icache_lock);
     }
-    if (inode->i_sb)
+    if (inode->i_sb && inode->i_sb->s_ops && inode->i_sb->s_ops->destroy_inode)
         inode->i_sb->s_ops->destroy_inode(inode);
     else
         kfree(inode);

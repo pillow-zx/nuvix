@@ -9,6 +9,7 @@
 #include "proc.h"
 
 #define PROC_FIRST_FILE_INO 2
+#define PROC_SUPER_MAGIC    0x9fa0
 
 static const struct inode_operations proc_file_iops;
 
@@ -142,6 +143,7 @@ static void proc_destroy_inode(struct inode *inode)
 static const struct super_operations proc_sops = {
     .alloc_inode = proc_alloc_inode,
     .destroy_inode = proc_destroy_inode,
+    .statfs = simple_statfs,
 };
 
 static int procfs_open(struct super_block *sb, unsigned int flags)
@@ -150,6 +152,7 @@ static int procfs_open(struct super_block *sb, unsigned int flags)
     struct dentry *root;
 
     (void)flags;
+    sb->s_magic = PROC_SUPER_MAGIC;
     sb->s_ops = &proc_sops;
     sb->s_flags |= SB_RDONLY;
     dir = i_alloc(sb);

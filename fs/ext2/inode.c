@@ -279,10 +279,34 @@ static void ext2_destroy_inode(struct inode *inode)
     kfree(ext2_i(inode));
 }
 
+static int ext2_statfs(struct super_block *sb, struct statfs *buf)
+{
+    struct ext2_sb_info *sbi = ext2_sb_info(sb);
+    struct ext2_super_block *es = sbi->s_es;
+    uint32_t bfree;
+    uint32_t rblocks;
+
+    mutex_lock(&sbi->s_sbh->mutex);
+    bfree = es->s_free_blocks_count;
+    rblocks = es->s_r_blocks_count;
+    buf->f_type = sb->s_magic;
+    buf->f_bsize = sbi->block_size;
+    buf->f_blocks = es->s_blocks_count;
+    buf->f_bfree = bfree;
+    buf->f_bavail = bfree > rblocks ? bfree - rblocks : 0;
+    buf->f_files = es->s_inodes_count;
+    buf->f_ffree = es->s_free_inodes_count;
+    buf->f_namelen = VFS_NAME_MAX;
+    buf->f_frsize = sbi->block_size;
+    mutex_unlock(&sbi->s_sbh->mutex);
+    return 0;
+}
+
 const struct super_operations ext2_super_operations = {
     .alloc_inode = ext2_alloc_inode_info,
     .evict_inode = ext2_evict_inode,
     .destroy_inode = ext2_destroy_inode,
+    .statfs = ext2_statfs,
 };
 
 struct inode *ext2_iget(struct super_block *sb, uint32_t ino)

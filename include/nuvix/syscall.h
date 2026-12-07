@@ -68,6 +68,8 @@
     X(getcwd)                                                                  \
     X(newfstatat)                                                              \
     X(fstat)                                                                   \
+    X(statfs)                                                                  \
+    X(fstatfs)                                                                 \
     X(getdents64)                                                              \
     X(ioctl)                                                                   \
     X(lseek)                                                                   \

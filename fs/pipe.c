@@ -239,6 +239,17 @@ static const struct inode_operations pipe_inode_ops = {
     .getattr = pipe_getattr,
 };
 
+#define PIPEFS_MAGIC 0x50495045
+
+static const struct super_operations pipe_sops = {
+    .statfs = simple_statfs,
+};
+
+static struct super_block pipe_sb = {
+    .s_magic = PIPEFS_MAGIC,
+    .s_ops = &pipe_sops,
+};
+
 static struct file *pipe_file(unsigned int flags, struct pipe *pipe)
 {
     struct file *file = kzalloc(sizeof(*file));
@@ -263,7 +274,7 @@ static int pipe_alloc(struct file **rfile, struct file **wfile,
 
     if (!pipe)
         return -ENOMEM;
-    pipe->inode = i_alloc(NULL);
+    pipe->inode = i_alloc(&pipe_sb);
     pipe->buffer = kmalloc(PIPE_BUF_SIZE);
     pipe->inode->i_nlink = 1;
     if (!pipe->inode || !pipe->buffer)

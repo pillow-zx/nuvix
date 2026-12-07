@@ -181,6 +181,7 @@ struct super_operations {
     struct inode *(*alloc_inode)(struct super_block *);
     void (*evict_inode)(struct inode *);
     void (*destroy_inode)(struct inode *);
+    int (*statfs)(struct super_block *, struct statfs *);
 };
 
 #define SB_RDONLY        (1U << 0)
@@ -189,6 +190,7 @@ struct super_operations {
 struct super_block {
     struct blkdev *s_bdev;
     struct dentry *s_root;
+    unsigned long s_magic;
     unsigned int s_flags;
     const struct super_operations *s_ops;
     const struct file_system_type *s_type;
@@ -208,6 +210,8 @@ struct dentry {
     unsigned int d_nlen;
     struct hlist_node d_hash;
 };
+
+int simple_statfs(struct super_block *sb, struct statfs *buf);
 
 struct file *fget(struct file *file);
 

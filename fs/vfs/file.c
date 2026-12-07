@@ -16,7 +16,7 @@
 #include <asm/trap.h>
 
 #define VFS_SUPPORTED_OPEN_FLAGS                                               \
-    (O_ACCMODE | O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | O_APPEND |             \
+    (O_ACCMODE | O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | O_APPEND |            \
      O_NONBLOCK | O_LARGEFILE | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
 
 struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
@@ -80,7 +80,8 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
 
     refcount_set(&file->f_count, 1);
     mutex_init(&file->f_pos_lock);
-    file->f_flags = flags & ~(O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | O_CLOEXEC);
+    file->f_flags =
+        flags & ~(O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | O_CLOEXEC);
     file->f_pos = 0;
     file->f_inode = inode;
     file->f_ops = fops;
@@ -274,7 +275,8 @@ long sys_mknodat(struct trap_frame *frame)
     if (IS_ERR(dentry))
         return PTR_ERR(dentry);
     dir = parent.dentry->d_inode;
-    ret = dir->i_ops->mknod ? dir->i_ops->mknod(dir, dentry, mode, dev) : -EPERM;
+    ret =
+        dir->i_ops->mknod ? dir->i_ops->mknod(dir, dentry, mode, dev) : -EPERM;
     end_creating(&parent, dentry);
     return ret;
 }
@@ -897,6 +899,65 @@ long sys_fstat(struct trap_frame *frame)
     if (!inode)
         return -ENOENT;
     return fill_stat(inode, ustat);
+}
+
+static int fill_statfs(struct inode *inode, void *ubuf)
+{
+    struct super_block *sb = inode->i_sb;
+    struct statfs st = {0};
+    int ret;
+
+    if (!sb || !sb->s_ops || !sb->s_ops->statfs)
+        return -ENOSYS;
+    ret = sb->s_ops->statfs(sb, &st);
+    if (ret)
+        return ret;
+    if (!st.f_frsize)
+        st.f_frsize = st.f_bsize;
+    if (SB_IS_RDONLY(sb))
+        st.f_flags |= ST_RDONLY;
+    st.f_flags |= ST_VALID;
+
+    if (copy_to_user(ubuf, &st, sizeof(st)))
+        return -EFAULT;
+    return 0;
+}
+
+long sys_statfs(struct trap_frame *frame)
+{
+    const char *upath = (const char *)syscallarg(frame, 0);
+    void *ubuf = (void *)syscallarg(frame, 1);
+    struct path resolved = {0};
+    char *path __free(kfree) = NULL;
+    int ret;
+
+    path = get_pathname(upath);
+    if (IS_ERR(path))
+        return PTR_ERR(move(path));
+
+    ret = vfs_lookup(AT_FDCWD, path, PATH_FOLLOW, &resolved);
+    if (ret)
+        return ret;
+
+    ret = fill_statfs(resolved.dentry->d_inode, ubuf);
+    path_put(&resolved);
+    return ret;
+}
+
+long sys_fstatfs(struct trap_frame *frame)
+{
+    unsigned int fd = syscallarg(frame, 0);
+    void *ubuf = (void *)syscallarg(frame, 1);
+    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+    struct inode *inode;
+
+    if (!file)
+        return -EBADF;
+
+    inode = file->f_inode;
+    if (!inode)
+        return -ENOENT;
+    return fill_statfs(inode, ubuf);
 }
 
 long sys_ftruncate(struct trap_frame *frame)
