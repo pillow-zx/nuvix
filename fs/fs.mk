@@ -26,3 +26,8 @@ obj-$(CONFIG_PROC_FS) += fs/proc/base.c
 obj-$(CONFIG_PROC_FS) += fs/proc/fs.c
 obj-$(CONFIG_PROC_FS) += fs/proc/pid.c
 
+obj-$(CONFIG_TMPFS) += fs/tmpfs/super.c
+obj-$(CONFIG_TMPFS) += fs/tmpfs/inode.c
+obj-$(CONFIG_TMPFS) += fs/tmpfs/dir.c
+obj-$(CONFIG_TMPFS) += fs/tmpfs/file.c
+

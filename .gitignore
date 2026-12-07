@@ -33,6 +33,7 @@
 !fs/vfs/*.[chsSl]
 !fs/ext2/*.[chsSl]
 !fs/proc/*.[chsSl]
+!fs/tmpfs/*.[chsSl]
 !include/*/
 !include/*/*/
 !include/*/*.[chsSl]

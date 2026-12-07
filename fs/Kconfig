@@ -8,6 +8,10 @@ config PROC_FS
 	bool "The /proc filesystem"
 	default y
 
+config TMPFS
+	bool "Virtual memory file system support (tmpfs)"
+	default y
+
 endmenu
 
 
