@@ -74,9 +74,14 @@ static inline void cache_page_destroy(struct cache_page *cp)
     kfree(cp);
 }
 
+static inline bool mapping_unevictable(const struct mapping *m)
+{
+    return !!(m->flags & MAPPING_UNEVICTABLE);
+}
+
 static inline void mapping_link(struct cache_page *cp)
 {
-    if (cp->state)
+    if (cp->state || mapping_unevictable(cp->mapping))
         return;
     list_del_init(&cp->list);
     if (hash_hashed(&cp->hash) && refcount_read(&cp->refs) == 1)
@@ -158,7 +163,7 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
         cache_page_destroy(cp);
         return cached;
     }
-    if (!mapping_make_room()) {
+    if (!mapping_unevictable(m) && !mapping_make_room()) {
         bool dirty = cache.nr_dirty != 0;
 
         mutex_unlock(&cache.mutex);
@@ -171,7 +176,8 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
     refcount_inc(&cp->refs);
     hlist_add_head(&cp->hash, mapping_bucket(m, index));
     hlist_add_head(&cp->mnode, &m->pages);
-    cache.nr_cache++;
+    if (!mapping_unevictable(m))
+        cache.nr_cache++;
     mutex_unlock(&cache.mutex);
 
     *missing = cp;
@@ -187,6 +193,26 @@ static struct cache_page *mapping_result(struct cache_page *cp)
         return cp;
     mapping_put(cp);
     return ERR_PTR(ret);
+}
+
+struct cache_page *mapping_find_get(struct mapping *m, uint64_t index)
+{
+    struct cache_page *cp;
+
+    might_sleep();
+    mapping_assert_locked(m);
+    mutex_lock(&cache.mutex);
+    cp = mapping_find(m, index);
+    if (cp) {
+        refcount_inc(&cp->refs);
+        mapping_link(cp);
+    }
+    mutex_unlock(&cache.mutex);
+    if (!cp)
+        return NULL;
+    /* Wait for any concurrent read() on a newly inserted page to complete. */
+    mutex_lock(&cp->mutex);
+    return mapping_result(cp);
 }
 
 void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
@@ -205,7 +231,7 @@ void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
     }
 
     if (nr_missing)
-        m->m_ops->read_pages(missing, nr_missing);
+        m->m_ops->read(missing, nr_missing);
     for (unsigned int i = 0; i < nr_missing; ++i) {
         struct cache_page *cp = missing[i];
 
@@ -213,7 +239,8 @@ void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
             mutex_lock(&cache.mutex);
             hash_del(&cp->hash);
             hlist_del(&cp->mnode);
-            cache.nr_cache--;
+            if (!mapping_unevictable(m))
+                cache.nr_cache--;
             refcount_dec(&cp->refs);
             mutex_unlock(&cache.mutex);
         }
@@ -239,7 +266,9 @@ void mapping_dirty(struct cache_page *cp)
 
     mapping_assert_locked(m);
     assert_mutex_locked(&cp->mutex);
-    Assert(m->m_ops->write_pages, "dirty page without a write backend\n");
+    if (mapping_unevictable(m))
+        return;
+    Assert(m->m_ops->write, "dirty page without a write backend\n");
     mutex_lock(&cache.mutex);
     Assert(hash_hashed(&cp->hash), "dirtying a detached cache page\n");
     if (!(cp->state & CACHE_PAGE_DIRTY)) {
@@ -311,7 +340,7 @@ static int mapping_write(struct cache_page **pages, unsigned int nr)
     if (!nr_dirty)
         return 0;
 
-    m->m_ops->write_pages(dirty, nr_dirty, errors);
+    m->m_ops->write(dirty, nr_dirty, errors);
 
     mutex_lock(&cache.mutex);
     for (unsigned int i = 0; i < nr_dirty; ++i) {
@@ -389,8 +418,10 @@ int mapping_flush(struct mapping *m)
     return ret;
 }
 
-void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
+size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
 {
+    size_t purged = 0;
+
     mapping_assert_locked(m);
     for (;;) {
         struct cache_page *victim = NULL;
@@ -425,8 +456,10 @@ void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
             hash_del(&victim->hash);
             hlist_del(&victim->mnode);
             list_del_init(&victim->list);
-            cache.nr_cache--;
+            if (!mapping_unevictable(m))
+                cache.nr_cache--;
             refcount_dec(&victim->refs);
+            purged++;
         }
         mutex_unlock(&cache.mutex);
         mutex_unlock(&victim->mutex);
@@ -434,6 +467,7 @@ void mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
         if (dirty)
             mapping_release(m);
     }
+    return purged;
 }
 
 void mapping_reset(struct mapping *m)

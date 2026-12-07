@@ -93,8 +93,8 @@ static void ext2_mapping_put(struct mapping *m)
 const struct mapping_ops ext2_file_mapping_operations = {
     .get = ext2_mapping_get,
     .put = ext2_mapping_put,
-    .read_pages = ext2_read_pages,
-    .write_pages = ext2_write_pages,
+    .read = ext2_read_pages,
+    .write = ext2_write_pages,
 };
 
 static ssize_t ext2_file_read(struct kiocb *iocb, struct kiov *iov)

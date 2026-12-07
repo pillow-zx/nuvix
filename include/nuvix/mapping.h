@@ -21,15 +21,18 @@ struct page;
 struct mapping_ops {
     void (*get)(struct mapping *m);
     void (*put)(struct mapping *m);
-    void (*read_pages)(struct cache_page *const *pages, unsigned int nr);
-    void (*write_pages)(struct cache_page *const *pages, unsigned int nr,
-                        int *errors);
+    void (*read)(struct cache_page *const *pages, unsigned int nr);
+    void (*write)(struct cache_page *const *pages, unsigned int nr,
+                  int *errors);
 };
+
+#define MAPPING_UNEVICTABLE BIT(0)
 
 struct mapping {
     const struct mapping_ops *m_ops;
     struct mutex *mutex;
     struct hlist_head pages;
+    unsigned int flags;
     int m_error;
 };
 
@@ -53,6 +56,8 @@ static inline void *mapping_data(const struct cache_page *cp)
     return (void *)__va(page_to_phys(cp->page));
 }
 
+struct cache_page *mapping_find_get(struct mapping *m, uint64_t index);
+
 void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
                  struct cache_page **pages);
 
@@ -67,7 +72,7 @@ void mapping_wbunlock(void);
 
 void mapping_sync(void);
 
-void mapping_purge(struct mapping *m, uint64_t start, uint64_t end);
+size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end);
 
 void mapping_reset(struct mapping *m);
 

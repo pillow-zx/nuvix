@@ -55,8 +55,8 @@ static void blk_write_pages(struct cache_page *const *pages, unsigned int nr,
 }
 
 static const struct mapping_ops blk_mapping_ops = {
-    .read_pages = blk_read_pages,
-    .write_pages = blk_write_pages,
+    .read = blk_read_pages,
+    .write = blk_write_pages,
 };
 
 struct blkdev *blkdev_first(void)
