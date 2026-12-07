@@ -531,7 +531,7 @@ void mapping_sync(void)
 
 static int mapping_flusher(void *arg)
 {
-    uint64_t period = time_ticks_from_ms(MSEC_PER_SEC);
+    uint64_t period = time_ticks_from_ms(30 * MSEC_PER_SEC);
 
     (void)arg;
     for (;;) {
