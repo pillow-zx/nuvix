@@ -1,5 +1,7 @@
 #include <nuvix/assert.h>
+#include <nuvix/bitmap.h>
 #include <nuvix/errno.h>
+#include <nuvix/pid.h>
 #include <nuvix/tick.h>
 #include <nuvix/time.h>
 #include <nuvix/mm.h>
@@ -7,6 +9,8 @@
 #include <nuvix/proc.h>
 #include <nuvix/syscall.h>
 #include <nuvix/trace.h>
+#include <nuvix/uaccess.h>
+#include <asm/trap.h>
 
 #include "sched.h"
 
@@ -640,6 +644,31 @@ __noreturn void sched_task(void)
         arch_cpu_idle();
         local_irq_enable();
     }
+}
+
+long sys_sched_getaffinity(struct trap_frame *frame)
+{
+    pid_t pid = (pid_t)syscallarg(frame, 0);
+    unsigned int len = (unsigned int)syscallarg(frame, 1);
+    unsigned long *umask = (unsigned long *)syscallarg(frame, 2);
+    unsigned long mask;
+
+    static_assert(CONFIG_NR_CPUS <= BITS_PER_LONG,
+                  "affinity mask requires CONFIG_NR_CPUS <= BITS_PER_LONG");
+
+    if (len < sizeof(mask) || (len & (sizeof(mask) - 1)))
+        return -EINVAL;
+
+    if (pid != 0) {
+        struct task *task __free(task_put) = pid_lookup_task(pid, PIDTYPE_TID);
+        if (!task)
+            return -ESRCH;
+    }
+
+    mask = nr_cpus >= BITS_PER_LONG ? ~0UL : ((1UL << nr_cpus) - 1);
+    if (copy_to_user(umask, &mask, sizeof(mask)))
+        return -EFAULT;
+    return sizeof(mask);
 }
 
 long sys_sched_yield(struct trap_frame *frame)

@@ -60,6 +60,7 @@
 #define __NR_syslog          116
 #endif
 
+#define __NR_sched_getaffinity 123
 #define __NR_sched_yield     124
 #define __NR_kill            129
 #define __NR_tkill           130
