@@ -104,22 +104,13 @@ static const struct file_operations proc_dir_fops = {
     .readdir = proc_readdir,
 };
 
-int proc_getattr(struct inode *inode, struct kstat *stat)
-{
-    stat->ino = inode->i_ino;
-    stat->mode = inode->i_mode;
-    stat->nlink = inode->i_nlink;
-    stat->blksize = PAGE_SIZE;
-    return 0;
-}
-
 static const struct inode_operations proc_dir_iops = {
     .lookup = proc_lookup,
-    .getattr = proc_getattr,
+    .getattr = simple_getattr,
 };
 
 static const struct inode_operations proc_file_iops = {
-    .getattr = proc_getattr,
+    .getattr = simple_getattr,
 };
 
 static struct inode *proc_alloc_inode(struct super_block *sb)

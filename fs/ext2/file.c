@@ -291,40 +291,6 @@ out:
     return done ? (ssize_t)done : ret;
 }
 
-loff_t ext2_llseek(struct file *file, loff_t off, int whence)
-{
-    struct inode *inode = file->f_path.dentry->d_inode;
-    loff_t pos = 0;
-    int ret = 0;
-
-    mutex_lock(&file->f_pos_lock);
-    mutex_lock(&inode->mutex);
-    switch (whence) {
-    case SEEK_SET:
-        pos = off;
-        break;
-    case SEEK_CUR:
-        if (check_add_overflow(file->f_pos, off, &pos))
-            ret = -EOVERFLOW;
-        break;
-    case SEEK_END:
-        if (check_add_overflow(inode->i_size, off, &pos))
-            ret = -EOVERFLOW;
-        break;
-    default:
-        ret = -EINVAL;
-        break;
-    }
-    if (!ret && pos < 0)
-        ret = -EINVAL;
-    if (!ret)
-        file->f_pos = pos;
-    mutex_unlock(&inode->mutex);
-    mutex_unlock(&file->f_pos_lock);
-
-    return ret ? ret : pos;
-}
-
 static int ext2_file_fsync(struct file *file)
 {
     struct inode *inode = file->f_path.dentry->d_inode;
@@ -345,7 +311,7 @@ out:
 }
 
 const struct file_operations ext2_file_operations = {
-    .llseek = ext2_llseek,
+    .llseek = generic_llseek,
     .read = ext2_file_read,
     .write = ext2_file_write,
     .fsync = ext2_file_fsync,

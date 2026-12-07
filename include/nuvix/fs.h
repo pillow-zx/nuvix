@@ -212,6 +212,9 @@ struct dentry {
 };
 
 int simple_statfs(struct super_block *sb, struct statfs *buf);
+int simple_getattr(struct inode *inode, struct kstat *stat);
+loff_t generic_llseek(struct file *file, loff_t off, int whence);
+int noop_fsync(struct file *file);
 
 struct file *fget(struct file *file);
 

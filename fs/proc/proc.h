@@ -36,7 +36,6 @@ extern const struct file_operations buddyinfo_fops;
 extern const struct file_operations filesystems_fops;
 extern const struct inode_operations proc_self_iops;
 
-int proc_getattr(struct inode *inode, struct kstat *stat);
 struct dentry *proc_lookup_pid(struct inode *dir, struct dentry *dentry);
 void proc_emit_pids(struct dirctx *ctx, loff_t base);
 

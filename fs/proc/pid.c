@@ -128,7 +128,7 @@ static const struct file_operations status_fops = {
 };
 
 static const struct inode_operations status_iops = {
-    .getattr = proc_getattr,
+    .getattr = simple_getattr,
 };
 
 static struct dentry *proc_pid_lookup(struct inode *dir, struct dentry *dentry)
@@ -182,7 +182,7 @@ static const struct file_operations proc_pid_fops = {
 
 static const struct inode_operations proc_pid_iops = {
     .lookup = proc_pid_lookup,
-    .getattr = proc_getattr,
+    .getattr = simple_getattr,
 };
 
 struct dentry *proc_lookup_pid(struct inode *dir, struct dentry *dentry)
@@ -244,6 +244,6 @@ static ssize_t proc_self_readlink(struct inode *inode, char *buf, size_t size)
 }
 
 const struct inode_operations proc_self_iops = {
-    .getattr = proc_getattr,
+    .getattr = simple_getattr,
     .readlink = proc_self_readlink,
 };

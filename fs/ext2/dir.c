@@ -471,7 +471,7 @@ static int ext2_dir_readdir(struct file *file, struct dirctx *ctx)
 }
 
 const struct file_operations ext2_dir_operations = {
-    .llseek = ext2_llseek,
+    .llseek = generic_llseek,
     .read = ext2_dir_read,
     .readdir = ext2_dir_readdir,
 };

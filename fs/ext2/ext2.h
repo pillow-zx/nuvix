@@ -163,7 +163,6 @@ int ext2_symlink(struct inode *dir, struct dentry *dentry, const char *target);
 ssize_t ext2_readlink(struct inode *inode, char *buf, size_t len);
 int ext2_link(struct dentry *old_dentry, struct inode *dir, struct dentry *dentry);
 int ext2_rename(struct inode *old_dir, struct dentry *old_dentry, struct inode *new_dir, struct dentry *new_dentry, unsigned int flags);
-loff_t ext2_llseek(struct file *file, loff_t off, int whence);
 
 struct inode *ext2_iget(struct super_block *sb, uint32_t ino);
 struct cache_page *ext2_get_inode_page(struct inode *inode, uint32_t *off);
