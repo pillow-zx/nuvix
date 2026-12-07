@@ -1275,6 +1275,41 @@ long sys_fchmodat(struct trap_frame *frame)
     return 0;
 }
 
+long sys_fchownat(struct trap_frame *frame)
+{
+    int dirfd = (int)syscallarg(frame, 0);
+    const char *upath = (const char *)syscallarg(frame, 1);
+    int flags = (int)syscallarg(frame, 4);
+    unsigned int lookup = flags & AT_SYMLINK_NOFOLLOW ? 0 : PATH_FOLLOW;
+    struct path resolved = {0};
+    char *path __free(kfree) = NULL;
+    int ret;
+
+    if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
+        return -EINVAL;
+    if (flags & AT_EMPTY_PATH)
+        lookup |= PATH_EMPTY;
+
+    path = get_pathname(upath);
+    if (IS_ERR(path))
+        return PTR_ERR(move(path));
+
+    ret = vfs_lookup(dirfd, path, lookup, &resolved);
+    if (ret)
+        return ret;
+
+    path_put(&resolved);
+    return 0;
+}
+
+long sys_fchown(struct trap_frame *frame)
+{
+    int fd = (int)syscallarg(frame, 0);
+    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+
+    return file ? 0 : -EBADF;
+}
+
 long sys_utimensat(struct trap_frame *frame)
 {
     int dirfd = (int)syscallarg(frame, 0);

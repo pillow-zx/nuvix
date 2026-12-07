@@ -18,6 +18,8 @@
 #define __NR_chdir           49
 #define __NR_fchdir          50
 #define __NR_fchmodat        53
+#define __NR_fchownat        54
+#define __NR_fchown          55
 #define __NR_openat          56
 #define __NR_close           57
 #define __NR_pipe2           59

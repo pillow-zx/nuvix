@@ -27,6 +27,8 @@
     X(dup3)                                                                    \
     X(fcntl)                                                                   \
     X(fchmodat)                                                                \
+    X(fchownat)                                                                \
+    X(fchown)                                                                  \
     X(faccessat)                                                               \
     X(exit)                                                                    \
     X(exit_group)                                                              \
