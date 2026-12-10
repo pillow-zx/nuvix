@@ -10,7 +10,7 @@
 #include <nuvix/assert.h>
 
 #define KMALLOC_SHIFT_LOW  3
-#define KMALLOC_SHIFT_HIGH 12
+#define KMALLOC_SHIFT_HIGH 11
 #define KMALLOC_MAX_SIZE   (1UL << KMALLOC_SHIFT_HIGH)
 #define SLAB_POISON        0x6b
 
@@ -79,7 +79,7 @@ static struct page *new_slab(struct kmem_cache *cache)
     if (!page)
         return NULL;
     base = page_to_virt(page);
-    page->flags |= PG_SLAB;
+    page->type = PAGE_SLAB;
     page->slab.cache = cache;
     page->slab.freelist = base;
     page->slab.inuse = 0;
@@ -142,7 +142,7 @@ void *kmalloc(size_t size)
     page = alloc_pages(order);
     if (!page)
         return NULL;
-    page->flags |= PG_KMALLOC;
+    page->type = PAGE_KMALLOC;
     return page_to_virt(page);
 }
 
@@ -165,16 +165,16 @@ void kfree(const void *ptr)
     if (!ptr)
         return;
     page = phys_to_page(__pa((uintptr_t)ptr));
-    if (!page || !(page->flags & (PG_SLAB | PG_KMALLOC))) {
+    if (!page || (page->type != PAGE_SLAB && page->type != PAGE_KMALLOC)) {
         pr_warn("reject free object=%p\n", (void *)ptr);
         return;
     }
-    if (page->flags & PG_KMALLOC) {
+    if (page->type == PAGE_KMALLOC) {
         if ((uintptr_t)ptr != __va(page_to_phys(page))) {
             pr_warn("reject large free object=%p\n", (void *)ptr);
             return;
         }
-        page->flags &= ~PG_KMALLOC;
+        page->type = PAGE_ALLOC;
         free_page(page);
         return;
     }
@@ -196,7 +196,7 @@ void kfree(const void *ptr)
     spin_unlock_irqrestore(&cache->lock, flags);
 
     if (empty) {
-        page->flags &= ~PG_SLAB;
+        page->type = PAGE_ALLOC;
         page->slab.cache = NULL;
         page->slab.freelist = NULL;
         free_page(page);

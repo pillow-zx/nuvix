@@ -31,7 +31,6 @@ static int boot_alloc_pgtable(paddr_t *paddr)
         return ret;
     memset((pte_t *)(*paddr), 0, PAGE_SIZE);
     refcount_set(&phys_to_page(*paddr)->refcount, 1);
-    phys_to_page(*paddr)->flags |= PG_PGTABLE;
     return 0;
 }
 

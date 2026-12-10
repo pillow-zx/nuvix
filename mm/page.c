@@ -14,7 +14,6 @@ int page_init(void)
     size_t nr_pages, bytes;
     int ret;
 
-    /* Round the start up without overflowing the physical address. */
     first_pfn = memblock.memory.base >> PAGE_SHIFT;
     if (memblock.memory.base & (PAGE_SIZE - 1))
         ++first_pfn;
@@ -32,7 +31,8 @@ int page_init(void)
 
     for (size_t i = 0; i < nr_pages; ++i) {
         pages[i] = (struct page){
-            .flags = PG_RESERVED,
+            .type = PAGE_RESERVED,
+            .flags = ATOMIC_INIT(0),
             .refcount = REFCOUNT_INIT(0),
             .order = PAGE_ORDER_NONE,
         };

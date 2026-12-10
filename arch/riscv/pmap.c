@@ -49,7 +49,7 @@ static inline struct page *anon_page(paddr_t paddr)
 {
     struct page *page = phys_to_page(paddr);
 
-    return (page && (page->flags & PG_ANON)) ? page : NULL;
+    return (page && page->type == PAGE_ANON) ? page : NULL;
 }
 
 struct pte_iter {
@@ -118,7 +118,7 @@ static int alloc_pmap(paddr_t *paddr)
         return -ENOMEM;
     *paddr = page_to_phys(page);
     memset(pmap_ptr(*paddr), 0, PAGE_SIZE);
-    page->flags |= PG_PGTABLE;
+    page->type = PAGE_PGTABLE;
     return 0;
 }
 
@@ -126,10 +126,10 @@ static void free_pmap(paddr_t paddr)
 {
     struct page *page = phys_to_page(paddr);
 
-    Assert(page->flags == (PG_ALLOCATED | PG_PGTABLE) && page->order == 0 &&
-               refcount_read(&page->refcount) == 1,
+    Assert(page->type == PAGE_PGTABLE && !atomic_read(&page->flags) &&
+               page->order == 0 && refcount_read(&page->refcount) == 1,
            "page table free requires exclusive ownership of a buddy page\n");
-    page->flags &= ~PG_PGTABLE;
+    page->type = PAGE_ALLOC;
     free_page(page);
 }
 
@@ -248,15 +248,15 @@ int pmap_map(struct pmap *pmap, vaddr_t addr, paddr_t paddr, unsigned long prot)
     int ret;
 
     if (prot & PMAP_W) {
-        if (page && (load_relaxed(&page->flags) & PG_ICACHE_CLEAN))
-            (void)fetch_and_relaxed(&page->flags, ~PG_ICACHE_CLEAN);
+        if (page)
+            page_icache_clear(page);
         if (prot & PMAP_X)
             flush_icache_all();
     } else if (prot & PMAP_X) {
-        if (!page || !(load_acquire(&page->flags) & PG_ICACHE_CLEAN)) {
+        if (!page || !page_icache_clean(page)) {
             flush_icache_all();
             if (page)
-                (void)fetch_or_release(&page->flags, PG_ICACHE_CLEAN);
+                page_icache_set(page);
         }
     }
 

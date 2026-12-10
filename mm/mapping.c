@@ -308,8 +308,7 @@ void mapping_dirty(struct cache_page *cp)
 
     mapping_assert_locked(m);
     assert_mutex_locked(&cp->mutex);
-    if (load_relaxed(&cp->page->flags) & PG_ICACHE_CLEAN)
-        (void)fetch_and_relaxed(&cp->page->flags, ~PG_ICACHE_CLEAN);
+    page_icache_clear(cp->page);
     if (mapping_unevictable(m))
         return;
     Assert(m->m_ops->write, "dirty page without a write backend\n");

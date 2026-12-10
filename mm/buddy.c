@@ -19,7 +19,7 @@ static unsigned long nr_managed;
 
 static void add_block(struct page *page, unsigned int order)
 {
-    page->flags |= PG_BUDDY;
+    page->type = PAGE_BUDDY;
     page->order = order;
     list_add(&page->node, &free_area[order].list);
     ++free_area[order].nr_free;
@@ -29,7 +29,7 @@ static void del_block(struct page *page)
 {
     --free_area[page->order].nr_free;
     list_del(&page->node);
-    page->flags &= ~PG_BUDDY;
+    page->type = PAGE_TAIL;
     page->order = PAGE_ORDER_NONE;
 }
 
@@ -39,7 +39,7 @@ static void merge_block(unsigned long pfn, unsigned int order)
         unsigned long buddy_pfn = pfn ^ (1UL << order);
         struct page *buddy = pfn_to_page(buddy_pfn);
 
-        if (!buddy || !(buddy->flags & PG_BUDDY) || buddy->order != order)
+        if (!buddy || buddy->type != PAGE_BUDDY || buddy->order != order)
             break;
         del_block(buddy);
         pfn = MIN(pfn, buddy_pfn);
@@ -51,7 +51,7 @@ static void merge_block(unsigned long pfn, unsigned int order)
 static void release_range(unsigned long start, unsigned long end)
 {
     for (unsigned long pfn = start; pfn < end; ++pfn)
-        pfn_to_page(pfn)->flags &= ~PG_RESERVED;
+        pfn_to_page(pfn)->type = PAGE_TAIL;
     nr_managed += end - start;
 
     while (start < end) {
@@ -133,7 +133,7 @@ struct page *alloc_pages(int order)
             --split_order;
             add_block(page + (1UL << split_order), split_order);
         }
-        page->flags |= PG_ALLOCATED;
+        page->type = PAGE_ALLOC;
         page->order = order;
         refcount_set(&page->refcount, 1);
         break;
@@ -152,7 +152,7 @@ static bool allocated_block(const struct page *page)
         (addr - start) % sizeof(*page))
         return false;
     if (page->order >= CONFIG_MAX_ORDER ||
-        (page->flags & ~PG_STATE_MASK) != PG_ALLOCATED ||
+        (page->type != PAGE_ALLOC && page->type != PAGE_ANON) ||
         !refcount_read(&page->refcount))
         return false;
 
@@ -179,11 +179,13 @@ void free_page(struct page *page)
 
 #ifdef CONFIG_DEBUG_ALLOC
         for (unsigned long i = 1; i < (1UL << order); ++i)
-            Assert(!page[i].flags && page[i].order == PAGE_ORDER_NONE &&
+            Assert(page[i].type == PAGE_TAIL && !atomic_read(&page[i].flags) &&
+                       page[i].order == PAGE_ORDER_NONE &&
                        !refcount_read(&page[i].refcount),
                    "invalid interior page=%p\n", (void *)&page[i]);
 #endif
-        page->flags &= ~PG_FREE_MASK;
+        page->type = PAGE_TAIL;
+        atomic_set(&page->flags, 0);
         page->order = PAGE_ORDER_NONE;
         merge_block(page_to_pfn(page), order);
     }

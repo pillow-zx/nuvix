@@ -200,7 +200,7 @@ static int load_partial_page(struct vm_struct *vma, struct file *file,
     ret = read_exact(file, data + (addr - start), size, offset);
     if (ret)
         return ret;
-    page->flags |= PG_ANON;
+    page->type = PAGE_ANON;
     ret = pmap_map(&vma->mm->pmap, start, page_to_phys(page),
                    vma->flags & VM_ACCESS);
     if (!ret)
@@ -353,7 +353,7 @@ static int stack_copy(struct mm_struct *mm, vaddr_t addr, const void *src,
                 return -ENOMEM;
             paddr = page_to_phys(fresh);
             memset((void *)__va(paddr), 0, PAGE_SIZE);
-            fresh->flags |= PG_ANON;
+            fresh->type = PAGE_ANON;
             ret = pmap_map(&mm->pmap, va, paddr, vma->flags & VM_ACCESS);
             if (ret)
                 return ret;

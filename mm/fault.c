@@ -47,7 +47,7 @@ static int fault_anon_existing(struct vm_struct *vma, vaddr_t addr,
     if (!copy)
         return -ENOMEM;
     memcpy(page_to_virt(copy), page_to_virt(page), PAGE_SIZE);
-    copy->flags |= PG_ANON;
+    copy->type = PAGE_ANON;
     ret = pmap_map(&mm->pmap, addr, page_to_phys(copy), prot);
     if (!ret)
         keep(copy);
@@ -63,7 +63,7 @@ static bool fault_anon_try(struct vm_struct *vma, vaddr_t addr,
     if (!pmap_lookup(&vma->mm->pmap, addr, &paddr, NULL))
         return false;
     page = phys_to_page(paddr);
-    if (!page || !(page->flags & PG_ANON))
+    if (!page || page->type != PAGE_ANON)
         return false;
     *ret = fault_anon_existing(vma, addr, access, page);
     return true;
@@ -82,7 +82,7 @@ static int fault_anon(struct vm_struct *vma, vaddr_t addr, unsigned long access)
     if (!page)
         return -ENOMEM;
     memset(page_to_virt(page), 0, PAGE_SIZE);
-    page->flags |= PG_ANON;
+    page->type = PAGE_ANON;
     ret = pmap_map(&vma->mm->pmap, addr, page_to_phys(page), prot);
     if (!ret)
         keep(page);
@@ -244,7 +244,7 @@ static int fault_file(struct mm_struct *mm, struct vm_struct *vma, vaddr_t addr,
                             ? &(*filep)->f_inode->i_mapping
                             : NULL;
 
-    page->flags |= PG_ANON;
+    page->type = PAGE_ANON;
     if (m)
         mutex_lock(&m->map_lock);
     ret = pmap_map(&mm->pmap, addr, page_to_phys(page), prot);
