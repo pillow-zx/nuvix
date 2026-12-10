@@ -1,13 +1,25 @@
 #define pr_fmt(fmt) "buddy: " fmt
 
 #include <nuvix/assert.h>
-#include <nuvix/page.h>
+#include <nuvix/bitops.h>
+#include <nuvix/cpu.h>
+#include <nuvix/errno.h>
+#include <nuvix/irq.h>
+#include <nuvix/math.h>
 #include <nuvix/memblock.h>
 #include <nuvix/module.h>
-#include <nuvix/spinlock.h>
+#include <nuvix/page.h>
 #include <nuvix/printk.h>
-#include <nuvix/errno.h>
-#include <nuvix/math.h>
+#include <nuvix/range.h>
+#include <nuvix/spinlock.h>
+
+#define PCPU_HIGH  32U
+#define PCPU_BATCH 8U
+
+struct buddy_pcpu {
+    struct list_head list;
+    unsigned int count;
+} __aligned(SMP_CACHE_BYTES);
 
 static struct free_area {
     struct list_head list;
@@ -15,25 +27,32 @@ static struct free_area {
 } free_area[CONFIG_MAX_ORDER];
 
 static DEFINE_SPINLOCK(buddy_lock);
+static struct buddy_pcpu pcpus[CONFIG_NR_CPUS];
+static unsigned long free_mask;
 static unsigned long nr_managed;
 
-static void add_block(struct page *page, unsigned int order)
+static_assert(CONFIG_MAX_ORDER <= BITS_PER_LONG,
+              "free_mask must cover all buddy orders");
+
+static void buddy_add(struct page *page, unsigned int order)
 {
     page->type = PAGE_BUDDY;
     page->order = order;
     list_add(&page->node, &free_area[order].list);
     ++free_area[order].nr_free;
+    BIT_SET(free_mask, order);
 }
 
-static void del_block(struct page *page)
+static void buddy_del(struct page *page)
 {
-    --free_area[page->order].nr_free;
+    if (!--free_area[page->order].nr_free)
+        BIT_CLEAR(free_mask, page->order);
     list_del(&page->node);
     page->type = PAGE_TAIL;
     page->order = PAGE_ORDER_NONE;
 }
 
-static void merge_block(unsigned long pfn, unsigned int order)
+static void buddy_merge(unsigned long pfn, unsigned int order)
 {
     while (order + 1 < CONFIG_MAX_ORDER) {
         unsigned long buddy_pfn = pfn ^ (1UL << order);
@@ -41,30 +60,197 @@ static void merge_block(unsigned long pfn, unsigned int order)
 
         if (!buddy || buddy->type != PAGE_BUDDY || buddy->order != order)
             break;
-        del_block(buddy);
+        buddy_del(buddy);
         pfn = MIN(pfn, buddy_pfn);
         ++order;
     }
-    add_block(pfn_to_page(pfn), order);
+    buddy_add(pfn_to_page(pfn), order);
 }
 
-static void release_range(unsigned long start, unsigned long end)
+static struct page *buddy_alloc(unsigned int order)
 {
-    for (unsigned long pfn = start; pfn < end; ++pfn)
-        pfn_to_page(pfn)->type = PAGE_TAIL;
-    nr_managed += end - start;
+    unsigned long avail = free_mask & (~0UL << order);
+    unsigned int index;
+    struct page *page;
 
-    while (start < end) {
-        unsigned int order = CONFIG_MAX_ORDER - 1;
-
-        while ((start & ((1UL << order) - 1)) || (1UL << order) > end - start)
-            --order;
-        add_block(pfn_to_page(start), order);
-        start += 1UL << order;
+    if (!avail)
+        return NULL;
+    index = (unsigned int)__ffs(avail);
+    page = list_first_entry(&free_area[index].list, struct page, node);
+    buddy_del(page);
+    while (index > order) {
+        --index;
+        buddy_add(page + BIT(index), index);
     }
+    return page;
 }
 
-static unsigned long snapshot(unsigned long *counts)
+static inline void pcpu_push(struct buddy_pcpu *local, struct page *page)
+{
+    page->type = PAGE_PERCPU;
+    list_add(&page->node, &local->list);
+    store_relaxed(&local->count, local->count + 1);
+}
+
+static inline struct page *pcpu_pop(struct buddy_pcpu *local)
+{
+    struct page *page = list_first_entry(&local->list, struct page, node);
+
+    list_del(&page->node);
+    store_relaxed(&local->count, local->count - 1);
+    return page;
+}
+
+static void pcpu_drain(struct buddy_pcpu *local, unsigned int count)
+{
+    for (unsigned int i = 0; i < count; ++i) {
+        struct page *page = list_entry(local->list.prev, struct page, node);
+
+        list_del(&page->node);
+        page->type = PAGE_TAIL;
+        buddy_merge(page_to_pfn(page), 0);
+    }
+    store_relaxed(&local->count, local->count - count);
+}
+
+static struct page *pcpu_refill(struct buddy_pcpu *local)
+{
+    struct page *page = buddy_alloc(0);
+    struct page *p;
+    unsigned int added = 0;
+
+    if (!page)
+        return NULL;
+    while (added + 1 < PCPU_BATCH && (p = buddy_alloc(0)) != NULL) {
+        p->type = PAGE_PERCPU;
+        list_add(&p->node, &local->list);
+        ++added;
+    }
+    store_relaxed(&local->count, added);
+    return page;
+}
+
+static struct page *pcpu_alloc(void)
+{
+    unsigned long flags = local_irq_save();
+    struct buddy_pcpu *local = &pcpus[current_cpu_id()];
+    struct page *page;
+
+    if (likely(!list_empty(&local->list))) {
+        page = pcpu_pop(local);
+    } else {
+        __spin_lock(&buddy_lock);
+        page = pcpu_refill(local);
+        __spin_unlock(&buddy_lock);
+    }
+    local_irq_restore(flags);
+    return page;
+}
+
+static void pcpu_free(struct page *page)
+{
+    unsigned long flags = local_irq_save();
+    struct buddy_pcpu *local = &pcpus[current_cpu_id()];
+
+    pcpu_push(local, page);
+    if (local->count > PCPU_HIGH) {
+        __spin_lock(&buddy_lock);
+        pcpu_drain(local, PCPU_BATCH);
+        __spin_unlock(&buddy_lock);
+    }
+    local_irq_restore(flags);
+}
+
+struct page *alloc_pages(int order)
+{
+    struct buddy_pcpu *local;
+    struct page *page;
+    unsigned long flags;
+
+    if (order < 0 || order >= CONFIG_MAX_ORDER)
+        return NULL;
+
+    if (order == 0) {
+        page = pcpu_alloc();
+        goto out;
+    }
+    spin_lock_irqsave(&buddy_lock, flags);
+    page = buddy_alloc(order);
+    local = &pcpus[current_cpu_id()];
+    if (!page && local->count) {
+        pcpu_drain(local, local->count);
+        page = buddy_alloc(order);
+    }
+    spin_unlock_irqrestore(&buddy_lock, flags);
+out:
+    if (page) {
+        page->type = PAGE_ALLOC;
+        page->order = order;
+        refcount_set(&page->refcount, 1);
+    }
+    return page;
+}
+
+#ifdef CONFIG_DEBUG_ALLOC
+static bool allocated_block(const struct page *page)
+{
+    uintptr_t addr = (uintptr_t)page;
+    uintptr_t start = (uintptr_t)mem_map;
+    unsigned long pfn, nr;
+
+    if (addr < start || addr >= (uintptr_t)(mem_map + (max_pfn - min_pfn)) ||
+        (addr - start) % sizeof(*page))
+        return false;
+    if (page->order >= CONFIG_MAX_ORDER ||
+        (page->type != PAGE_ALLOC && page->type != PAGE_ANON) ||
+        !refcount_read(&page->refcount))
+        return false;
+
+    pfn = page_to_pfn(page);
+    nr = 1UL << page->order;
+    return !(pfn & (nr - 1)) && nr <= max_pfn - pfn;
+}
+#endif
+
+void free_page(struct page *page)
+{
+    unsigned long flags;
+    unsigned int order;
+
+    if (!page)
+        return;
+
+#ifdef CONFIG_DEBUG_ALLOC
+    Assert(allocated_block(page), "invalid free page=%p\n", (void *)page);
+#endif
+
+    if (!refcount_dec_and_test(&page->refcount))
+        return;
+
+    order = page->order;
+
+#ifdef CONFIG_DEBUG_ALLOC
+    for (unsigned long i = 1; i < (1UL << order); ++i)
+        Assert(page[i].type == PAGE_TAIL && !atomic_read(&page[i].flags) &&
+                   page[i].order == PAGE_ORDER_NONE &&
+                   !refcount_read(&page[i].refcount),
+               "invalid interior page=%p\n", (void *)&page[i]);
+#endif
+
+    atomic_set(&page->flags, 0);
+    page->order = PAGE_ORDER_NONE;
+    if (order == 0) {
+        pcpu_free(page);
+        return;
+    }
+
+    page->type = PAGE_TAIL;
+    spin_lock_irqsave(&buddy_lock, flags);
+    buddy_merge(page_to_pfn(page), order);
+    spin_unlock_irqrestore(&buddy_lock, flags);
+}
+
+static unsigned long buddy_snapshot(unsigned long *counts)
 {
     unsigned long total = 0;
     unsigned long flags;
@@ -87,109 +273,55 @@ unsigned long managed_pages(void)
 }
 
 #ifdef CONFIG_PROC_FS
+static unsigned long pcpu_free_pages(void)
+{
+    unsigned long total = 0;
+
+    for (unsigned int cpu = 0; cpu < nr_cpus; ++cpu)
+        total += load_relaxed(&pcpus[cpu].count);
+    return total;
+}
+
 void buddy_meminfo(unsigned long *total, unsigned long *free)
 {
     *total = nr_managed;
-    *free = snapshot(NULL);
+    *free = buddy_snapshot(NULL) + pcpu_free_pages();
 }
 
 void buddy_free_areas(unsigned long counts[CONFIG_MAX_ORDER])
 {
-    snapshot(counts);
+    buddy_snapshot(counts);
 }
 #endif
+
+static void buddy_release(struct range r)
+{
+    if (range_empty(r))
+        return;
+
+    for (unsigned long pfn = r.start; pfn < r.end; ++pfn)
+        pfn_to_page(pfn)->type = PAGE_TAIL;
+    nr_managed += range_len(r);
+
+    while (r.start < r.end) {
+        unsigned int order = MIN(ctz64(r.start), ilog2(r.end - r.start));
+
+        order = MIN(order, (unsigned int)(CONFIG_MAX_ORDER - 1));
+        buddy_add(pfn_to_page(r.start), order);
+        r.start += BIT(order);
+    }
+}
 
 static void buddy_dump(void)
 {
     unsigned long counts[CONFIG_MAX_ORDER];
-    unsigned long total = snapshot(counts);
+    unsigned long total = buddy_snapshot(counts);
 
-    pr_info("managed=%u reserved=%u free=%u pages\n", (unsigned int)nr_managed,
-            (unsigned int)(max_pfn - min_pfn - nr_managed),
-            (unsigned int)total);
+    pr_info("managed=%lu reserved=%lu free=%lu pages\n", nr_managed,
+            max_pfn - min_pfn - nr_managed, total);
     for (unsigned int order = 0; order < CONFIG_MAX_ORDER; ++order)
-        pr_info("order=%u blocks=%u pages=%u\n", order,
-                (unsigned int)counts[order],
-                (unsigned int)(counts[order] << order));
-}
-
-struct page *alloc_pages(int order)
-{
-    struct page *page = NULL;
-    unsigned long flags;
-
-    if (order < 0 || order >= CONFIG_MAX_ORDER)
-        return NULL;
-
-    spin_lock_irqsave(&buddy_lock, flags);
-    for (unsigned int split_order = order; split_order < CONFIG_MAX_ORDER;
-         ++split_order) {
-        if (list_empty(&free_area[split_order].list))
-            continue;
-        page =
-            list_first_entry(&free_area[split_order].list, struct page, node);
-        del_block(page);
-        while (split_order > (unsigned int)order) {
-            --split_order;
-            add_block(page + (1UL << split_order), split_order);
-        }
-        page->type = PAGE_ALLOC;
-        page->order = order;
-        refcount_set(&page->refcount, 1);
-        break;
-    }
-    spin_unlock_irqrestore(&buddy_lock, flags);
-    return page;
-}
-
-static bool allocated_block(const struct page *page)
-{
-    uintptr_t addr = (uintptr_t)page;
-    uintptr_t start = (uintptr_t)mem_map;
-    unsigned long pfn, nr;
-
-    if (addr < start || addr >= (uintptr_t)(mem_map + (max_pfn - min_pfn)) ||
-        (addr - start) % sizeof(*page))
-        return false;
-    if (page->order >= CONFIG_MAX_ORDER ||
-        (page->type != PAGE_ALLOC && page->type != PAGE_ANON) ||
-        !refcount_read(&page->refcount))
-        return false;
-
-    pfn = page_to_pfn(page);
-    nr = 1UL << page->order;
-    return !(pfn & (nr - 1)) && nr <= max_pfn - pfn;
-}
-
-void free_page(struct page *page)
-{
-    unsigned long flags;
-
-    if (!page)
-        return;
-
-    spin_lock_irqsave(&buddy_lock, flags);
-    if (!allocated_block(page)) {
-        spin_unlock_irqrestore(&buddy_lock, flags);
-        pr_warn("reject free page=%p\n", (void *)page);
-        return;
-    }
-    if (refcount_dec_and_test(&page->refcount)) {
-        unsigned int order = page->order;
-
-#ifdef CONFIG_DEBUG_ALLOC
-        for (unsigned long i = 1; i < (1UL << order); ++i)
-            Assert(page[i].type == PAGE_TAIL && !atomic_read(&page[i].flags) &&
-                       page[i].order == PAGE_ORDER_NONE &&
-                       !refcount_read(&page[i].refcount),
-                   "invalid interior page=%p\n", (void *)&page[i]);
-#endif
-        page->type = PAGE_TAIL;
-        atomic_set(&page->flags, 0);
-        page->order = PAGE_ORDER_NONE;
-        merge_block(page_to_pfn(page), order);
-    }
-    spin_unlock_irqrestore(&buddy_lock, flags);
+        pr_info("order=%u blocks=%lu pages=%lu\n", order, counts[order],
+                counts[order] << order);
 }
 
 static int buddy_init(void)
@@ -198,6 +330,8 @@ static int buddy_init(void)
 
     for (unsigned int order = 0; order < CONFIG_MAX_ORDER; ++order)
         INIT_LIST_HEAD(&free_area[order].list);
+    for (unsigned int cpu = 0; cpu < CONFIG_NR_CPUS; ++cpu)
+        INIT_LIST_HEAD(&pcpus[cpu].list);
 
     /* Reservations are sorted by base but can overlap and be unaligned. */
     for (unsigned int i = 0; i < memblock.nr_reserved; ++i) {
@@ -210,11 +344,10 @@ static int buddy_init(void)
             continue;
         if (first >= max_pfn)
             break;
-        if (start < first)
-            release_range(start, first);
+        buddy_release(RANGE_INIT(start, first));
         start = MIN(last, max_pfn);
     }
-    release_range(start, max_pfn);
+    buddy_release(RANGE_INIT(start, max_pfn));
 
     buddy_dump();
     return 0;

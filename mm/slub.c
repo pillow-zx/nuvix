@@ -1,13 +1,14 @@
 #define pr_fmt(fmt) "slub: " fmt
 
+#include <nuvix/assert.h>
+#include <nuvix/bitops.h>
 #include <nuvix/macro.h>
-#include <nuvix/slab.h>
 #include <nuvix/module.h>
 #include <nuvix/page.h>
+#include <nuvix/printk.h>
+#include <nuvix/slab.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/string.h>
-#include <nuvix/printk.h>
-#include <nuvix/assert.h>
 
 #define KMALLOC_SHIFT_LOW  3
 #define KMALLOC_SHIFT_HIGH 11
@@ -122,23 +123,22 @@ static void *cache_alloc(struct kmem_cache *cache)
 
 void *kmalloc(size_t size)
 {
-    unsigned int index = 0;
-    unsigned int order = 0;
-    size_t bytes = PAGE_SIZE;
+    unsigned int index;
+    unsigned int order;
     struct page *page;
 
     if (!size)
         return NULL;
     if (size <= KMALLOC_MAX_SIZE) {
-        while (size > (1UL << (KMALLOC_SHIFT_LOW + index)))
-            ++index;
+        if (size <= 1UL << KMALLOC_SHIFT_LOW)
+            index = 0;
+        else
+            index = fls((uint32_t)(size - 1)) - KMALLOC_SHIFT_LOW;
         return cache_alloc(&caches[index]);
     }
-    while (bytes < size) {
-        if (++order >= CONFIG_MAX_ORDER)
-            return NULL;
-        bytes <<= 1;
-    }
+    order = flsl((size - 1) >> PAGE_SHIFT);
+    if (order >= CONFIG_MAX_ORDER)
+        return NULL;
     page = alloc_pages(order);
     if (!page)
         return NULL;
@@ -222,7 +222,7 @@ unsigned long slab_pages(void)
 
 static int slub_init(void)
 {
-    for (unsigned int i = 0; i < sizeof(caches) / sizeof(caches[0]); ++i) {
+    for (int i = 0; i < ARRLEN(caches); ++i) {
         struct kmem_cache *cache = &caches[i];
 
         cache->size = 1U << (KMALLOC_SHIFT_LOW + i);

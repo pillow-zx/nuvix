@@ -112,12 +112,11 @@ static pte_t *pte_iter_next(struct pte_iter *it, vaddr_t *addrp)
 
 static int alloc_pmap(paddr_t *paddr)
 {
-    struct page *page = alloc_page();
+    struct page *page = alloc_zpage();
 
     if (!page)
         return -ENOMEM;
     *paddr = page_to_phys(page);
-    memset(pmap_ptr(*paddr), 0, PAGE_SIZE);
     page->type = PAGE_PGTABLE;
     return 0;
 }

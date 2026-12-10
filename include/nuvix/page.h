@@ -7,11 +7,13 @@
 #include <nuvix/list.h>
 #include <nuvix/refcount.h>
 #include <nuvix/cleanup.h>
+#include <nuvix/string.h>
 
 enum page_type {
     PAGE_TAIL = 0,
     PAGE_RESERVED,
     PAGE_BUDDY,
+    PAGE_PERCPU,
     PAGE_ALLOC,
     PAGE_ANON,
     PAGE_PGTABLE,
@@ -89,6 +91,15 @@ static __always_inline uint64_t page_to_phys(const struct page *page)
 static __always_inline void *page_to_virt(const struct page *page)
 {
     return (void *)__va(page_to_phys(page));
+}
+
+static __always_inline struct page *alloc_zpage(void)
+{
+    struct page *page = alloc_page();
+
+    if (page)
+        memset(page_to_virt(page), 0, PAGE_SIZE);
+    return page;
 }
 
 static __always_inline bool page_icache_clean(const struct page *page)

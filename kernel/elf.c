@@ -188,7 +188,7 @@ static int check_layout(struct exec_image *image)
 static int load_partial_page(struct vm_struct *vma, struct file *file,
                              vaddr_t addr, size_t size, uint64_t offset)
 {
-    struct page *page __free(page) = alloc_page();
+    struct page *page __free(page) = alloc_zpage();
     vaddr_t start = ALIGN_DOWN(addr, PAGE_SIZE);
     char *data;
     int ret;
@@ -196,7 +196,6 @@ static int load_partial_page(struct vm_struct *vma, struct file *file,
     if (!page)
         return -ENOMEM;
     data = page_to_virt(page);
-    memset(data, 0, PAGE_SIZE);
     ret = read_exact(file, data + (addr - start), size, offset);
     if (ret)
         return ret;
@@ -346,13 +345,12 @@ static int stack_copy(struct mm_struct *mm, vaddr_t addr, const void *src,
         paddr_t paddr;
 
         if (!pmap_lookup(&mm->pmap, va, &paddr, NULL)) {
-            struct page *fresh __free(page) = alloc_page();
+            struct page *fresh __free(page) = alloc_zpage();
             int ret;
 
             if (!fresh)
                 return -ENOMEM;
             paddr = page_to_phys(fresh);
-            memset((void *)__va(paddr), 0, PAGE_SIZE);
             fresh->type = PAGE_ANON;
             ret = pmap_map(&mm->pmap, va, paddr, vma->flags & VM_ACCESS);
             if (ret)

@@ -11,12 +11,11 @@ static paddr_t kzero;
 
 static int zero_page_init(void)
 {
-    struct page *page = alloc_page();
+    struct page *page = alloc_zpage();
 
     if (!page)
         return -ENOMEM;
     kzero = page_to_phys(page);
-    memset(page_to_virt(page), 0, PAGE_SIZE);
     return 0;
 }
 MODULE_INIT(zero_page_init, 30);
@@ -78,10 +77,9 @@ static int fault_anon(struct vm_struct *vma, vaddr_t addr, unsigned long access)
     if (!(access & VM_WRITE))
         return pmap_map(&vma->mm->pmap, addr, kzero, prot & ~PMAP_W);
 
-    page = alloc_page();
+    page = alloc_zpage();
     if (!page)
         return -ENOMEM;
-    memset(page_to_virt(page), 0, PAGE_SIZE);
     page->type = PAGE_ANON;
     ret = pmap_map(&vma->mm->pmap, addr, page_to_phys(page), prot);
     if (!ret)
@@ -163,11 +161,10 @@ static struct page *fault_file_copy(struct file *file, loff_t offset)
 
     if (file->f_inode->i_mapping.m_ops)
         return fault_cache_copy(file->f_inode, offset);
-    page = alloc_page();
+    page = alloc_zpage();
     if (!page)
         return ERR_PTR(-ENOMEM);
     data = page_to_virt(page);
-    memset(data, 0, PAGE_SIZE);
     ret = fault_file_read(file, offset, data);
     if (ret)
         return ERR_PTR(ret);

@@ -16,13 +16,12 @@ static paddr_t ksigret;
 
 static int sigret_init(void)
 {
-    struct page *page = alloc_page();
+    struct page *page = alloc_zpage();
     void *code;
 
     if (!page)
         return -ENOMEM;
     code = page_to_virt(page);
-    memset(code, 0, PAGE_SIZE);
     memcpy(code, __sigret_start, __sigret_end - __sigret_start);
     ksigret = page_to_phys(page);
     return 0;
