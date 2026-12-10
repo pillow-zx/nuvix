@@ -51,7 +51,7 @@ static ssize_t tmpfs_file_read(struct kiocb *iocb, struct kiov *iov)
             mutex_unlock(&inode->mutex);
             break;
         }
-        want = MIN((size_t)PAGE_SIZE - off,
+        want = MIN(PAGE_SIZE - off,
                    MIN(iov->count, (size_t)(inode->i_size - pos)));
         cp = mapping_find_get(&inode->i_mapping, (uint64_t)pos / PAGE_SIZE);
         mutex_unlock(&inode->mutex);
@@ -140,7 +140,7 @@ static ssize_t tmpfs_file_write(struct kiocb *iocb, struct kiov *iov)
     }
     while (iov->count) {
         size_t nr =
-            MIN((size_t)PAGE_SIZE - (size_t)(pos % PAGE_SIZE), iov->count);
+            MIN(PAGE_SIZE - (size_t)(pos % PAGE_SIZE), iov->count);
         ssize_t copied = tmpfs_file_write_page(inode, pos, iov, nr);
 
         if (copied < 0) {

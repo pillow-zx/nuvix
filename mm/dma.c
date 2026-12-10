@@ -14,7 +14,7 @@ void *dma_alloc_coherent(int order, dma_t *dma_addr)
         return NULL;
     paddr = page_to_phys(page);
     cpu_addr = (void *)__va(paddr);
-    memset(cpu_addr, 0, (size_t)PAGE_SIZE << order);
+    memset(cpu_addr, 0, PAGE_SIZE << order);
     *dma_addr = arch_phys_to_dma(paddr);
     return cpu_addr;
 }

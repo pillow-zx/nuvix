@@ -55,7 +55,7 @@ long sys_getrandom(struct trap_frame *frame)
     if ((flags & (GRND_RANDOM | GRND_INSECURE)) ==
         (GRND_RANDOM | GRND_INSECURE))
         return -EINVAL;
-    len = MIN(len, (size_t)INT32_MAX & ~((size_t)PAGE_SIZE - 1));
+    len = MIN(len, (size_t)INT32_MAX & ~(PAGE_SIZE - 1));
     while (done < len) {
         size_t count = MIN(len - done, sizeof(buffer));
         size_t uncopied;

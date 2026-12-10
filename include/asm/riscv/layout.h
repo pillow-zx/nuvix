@@ -2,7 +2,11 @@
 #define _ASM_RISCV_LAYOUT_H
 
 #define PAGE_SHIFT        12
+#ifdef __ASSEMBLER__
 #define PAGE_SIZE         (1 << PAGE_SHIFT)
+#else
+#define PAGE_SIZE         (1UL << PAGE_SHIFT)
+#endif
 
 #define UVADDR_START      0x10000
 #define UVADDR_END        0x0000004000000000

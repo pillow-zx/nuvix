@@ -58,8 +58,8 @@ int early_alloc(size_t size, size_t align, paddr_t *paddr)
 
     if (size > SIZE_MAX - (PAGE_SIZE - 1))
         return -EOVERFLOW;
-    size = ALIGN_UP(size, (size_t)PAGE_SIZE);
-    align = MAX(align, (size_t)PAGE_SIZE);
+    size = ALIGN_UP(size, PAGE_SIZE);
+    align = MAX(align, PAGE_SIZE);
     base = memblock.memory.base;
     limit = base + memblock.memory.size;
 

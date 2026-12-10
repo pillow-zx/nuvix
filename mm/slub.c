@@ -78,7 +78,7 @@ static struct page *new_slab(struct kmem_cache *cache)
 
     if (!page)
         return NULL;
-    base = (void *)__va(page_to_phys(page));
+    base = page_to_virt(page);
     page->flags |= PG_SLAB;
     page->slab.cache = cache;
     page->slab.freelist = base;
@@ -143,7 +143,7 @@ void *kmalloc(size_t size)
     if (!page)
         return NULL;
     page->flags |= PG_KMALLOC;
-    return (void *)__va(page_to_phys(page));
+    return page_to_virt(page);
 }
 
 void *kzalloc(size_t size)

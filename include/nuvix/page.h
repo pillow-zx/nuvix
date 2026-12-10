@@ -96,4 +96,9 @@ static inline uint64_t page_to_phys(const struct page *page)
     return (uint64_t)page_to_pfn(page) << PAGE_SHIFT;
 }
 
+static inline void *page_to_virt(const struct page *page)
+{
+    return (void *)__va(page_to_phys(page));
+}
+
 #endif /* _NUVIX_PAGE_H */

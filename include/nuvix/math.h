@@ -28,21 +28,21 @@
 #define ALIGN_UP(x, a)                                                         \
     ({                                                                         \
         __auto_type _x = (x);                                                  \
-        __auto_type _a = (a);                                                  \
+        __typeof__(_x) _a = (a);                                               \
         __ALIGN_MASK(_x, _a - 1);                                              \
     })
 
 #define ALIGN_DOWN(x, a)                                                       \
     ({                                                                         \
         __auto_type _x = (x);                                                  \
-        __auto_type _a = (a);                                                  \
+        __typeof__(_x) _a = (a);                                               \
         _x & ~(_a - 1);                                                        \
     })
 
 #define IS_ALIGNED(x, a)                                                       \
     ({                                                                         \
         __auto_type _x = (x);                                                  \
-        __auto_type _a = (a);                                                  \
+        __typeof__(_x) _a = (a);                                               \
         ((_x & (_a - 1)) == 0);                                                \
     })
 
