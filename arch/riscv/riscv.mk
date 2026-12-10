@@ -2,7 +2,12 @@
 
 # -mno-relax: early boot code runs with the PC below KERNEL_VBASE, so linker
 # relaxation rewriting auipc+addi pairs would break the address assumptions.
-ARCH_FLAGS := -march=rv64gc -mabi=lp64 -mno-relax -mcmodel=medany
+ARCH_ISA := rv64gc
+ifeq ($(CONFIG_RISCV_ISA_ZBB),y)
+ARCH_ISA := $(ARCH_ISA)_zbb
+endif
+
+ARCH_FLAGS := -march=$(ARCH_ISA) -mabi=lp64 -mno-relax -mcmodel=medany
 ARCH_FLAGS += -DNUVIX_ARCH_RISCV=1
 
 # MMU-off C must not use jump tables containing linked high code addresses.

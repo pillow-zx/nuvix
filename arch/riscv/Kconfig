@@ -16,6 +16,14 @@ config RISCV_ISA_SSTC
 	  instead of calling into SBI. Requires hardware and firmware support
 	  for the RISC-V Sstc extension.
 
+config RISCV_ISA_ZBB
+	bool "Zbb extension (basic bit-manipulation)"
+	default n
+	help
+	  Enable the RISC-V Zbb basic bit-manipulation ISA extension for
+	  hardware clz, ctz, cpop, and rotate instructions. Requires
+	  hardware and toolchain support for Zbb.
+
 config RISCV_ASID
 	bool "Use hardware ASIDs for address space switching"
 	default n

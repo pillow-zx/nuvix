@@ -1,9 +1,9 @@
 #ifndef _NUVIX_BITMAP_H
 #define _NUVIX_BITMAP_H
 
+#include <nuvix/bitops.h>
 #include <nuvix/ctypes.h>
 
-#define BITS_PER_LONG (__CHAR_BIT__ * sizeof(unsigned long))
 #define BITS_TO_LONGS(nbits)                                                   \
     ((nbits) / BITS_PER_LONG + !!((nbits) % BITS_PER_LONG))
 #define DECLARE_BITMAP(name, nbits) unsigned long name[BITS_TO_LONGS(nbits)]
