@@ -49,28 +49,28 @@ void mnt_put(struct mount *mnt)
 
 void vfs_follow_mount(struct path *path)
 {
-    struct mount *mnt;
-    struct path next;
-
     for (;;) {
+        struct mount *mnt;
+        struct path next;
+
         spin_lock(&mntlock);
         mnt = find_mount(path);
         if (!mnt) {
             spin_unlock(&mntlock);
             return;
         }
-        if (!mnt->unmounting)
-            break;
+        if (mnt->unmounting) {
+            spin_unlock(&mntlock);
+            mutex_lock(&mount_mutex);
+            mutex_unlock(&mount_mutex);
+            continue;
+        }
+        next = (struct path){.mnt = mnt, .dentry = mnt->sb->s_root};
+        path_get(&next);
         spin_unlock(&mntlock);
-        mutex_lock(&mount_mutex);
-        mutex_unlock(&mount_mutex);
+        path_put(path);
+        *path = next;
     }
-
-    next = (struct path){.mnt = mnt, .dentry = mnt->sb->s_root};
-    path_get(&next);
-    spin_unlock(&mntlock);
-    path_put(path);
-    *path = next;
 }
 
 static int mnt_get(struct blkdev *dev, const struct file_system_type *type,
@@ -131,6 +131,7 @@ int vfs_get_root(struct path *path)
     *path = (struct path){.mnt = rootmnt, .dentry = rootmnt->sb->s_root};
     path_get(path);
     spin_unlock(&mntlock);
+    vfs_follow_mount(path);
     return 0;
 }
 
@@ -198,6 +199,7 @@ long sys_mount(struct trap_frame *frame)
     ret = vfs_look(target, &dst);
     if (ret)
         goto out;
+    vfs_follow_mount(&dst);
     inode = dst.dentry->d_inode;
     if (!S_ISDIR(inode->i_mode)) {
         ret = -ENOTDIR;
@@ -208,10 +210,6 @@ long sys_mount(struct trap_frame *frame)
     mutex_unlock(&inode->mutex);
     if (ret)
         goto out;
-    if (dst.dentry == dst.mnt->sb->s_root || is_mntpoint(&dst)) {
-        ret = -EBUSY;
-        goto out;
-    }
     if (!(flags & MS_RDONLY))
         mntflags |= MNT_WRITE;
     ret = mnt_get(dev, fstype, &dst, mntflags);

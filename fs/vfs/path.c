@@ -220,9 +220,16 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
         }
         if (len == 2 && cursor[0] == '.' && cursor[1] == '.' &&
             cur.dentry == cur.mnt->sb->s_root && cur.mnt->parent) {
-            next.mnt = cur.mnt->parent;
+            struct mount *mnt = cur.mnt;
+            struct dentry *dentry = cur.dentry;
+
+            while (dentry == mnt->sb->s_root && mnt->parent) {
+                dentry = mnt->mntpoint;
+                mnt = mnt->parent;
+            }
+            next.mnt = mnt;
             refcount_inc(&next.mnt->refs);
-            next.dentry = dget_parent(cur.mnt->mntpoint);
+            next.dentry = dget_parent(dentry);
             ret = last && (flags & PATH_EXCL) ? -EEXIST : 0;
         } else {
             mutex_lock(&dir->mutex);

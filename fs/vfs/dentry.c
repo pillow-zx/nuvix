@@ -92,6 +92,7 @@ char *dentry_path(const struct path *path, char *buffer, size_t size)
                 break;
             dentry = mnt->mntpoint;
             mnt = mnt->parent;
+            continue;
         }
         len = dentry->d_nlen;
         if (!hash_hashed(&dentry->d_hash)) {
