@@ -1,12 +1,82 @@
 #include <nuvix/mm.h>
+#include <nuvix/mapping.h>
 #include <nuvix/math.h>
 #include <nuvix/layout.h>
 #include <nuvix/errno.h>
+#include <nuvix/slab.h>
+#include <nuvix/string.h>
 #include <nuvix/syscall.h>
 #include <nuvix/task.h>
 #include <nuvix/vfs.h>
 #include <nuvix/fdtable.h>
 #include <asm/trap.h>
+
+struct shmem {
+    struct mutex lock;
+    struct mapping mapping;
+};
+
+static void shmem_read(struct cache_page *const *pages, unsigned int nr)
+{
+    for (unsigned int i = 0; i < nr; ++i) {
+        memset(mapping_data(pages[i]), 0, PAGE_SIZE);
+        pages[i]->error = 0;
+    }
+}
+
+static const struct mapping_operations shmem_mapping_ops = {
+    .read = shmem_read,
+};
+
+static int shmem_fault(struct file *file, uint64_t offset, paddr_t *paddr)
+{
+    struct shmem *shm = file->f_private;
+    struct cache_page *cp __free(cache_page) = NULL;
+
+    mutex_lock(&shm->lock);
+    mapping_get(&shm->mapping, offset >> PAGE_SHIFT, 1, &cp);
+    mutex_unlock(&shm->lock);
+    if (IS_ERR(cp))
+        return PTR_ERR(move(cp));
+    *paddr = page_to_phys(cp->page);
+    return 0;
+}
+
+static int shmem_release(struct file *file)
+{
+    struct shmem *shm = file->f_private;
+
+    mutex_lock(&shm->lock);
+    mapping_purge(&shm->mapping, 0, UINT64_MAX);
+    mutex_unlock(&shm->lock);
+    kfree(shm);
+    return 0;
+}
+
+static const struct file_operations shmem_file_ops = {
+    .release = shmem_release,
+    .fault = shmem_fault,
+};
+
+static struct file *shmem_file(void)
+{
+    struct shmem *shm __free(kfree) = kzalloc(sizeof(*shm));
+    struct file *file;
+
+    if (!shm)
+        return NULL;
+    file = kzalloc(sizeof(*file));
+    if (!file)
+        return NULL;
+    mutex_init(&shm->lock);
+    mapping_init(&shm->mapping, &shmem_mapping_ops, &shm->lock,
+                 MAPPING_UNEVICTABLE);
+    refcount_set(&file->f_count, 1);
+    file->f_flags = O_RDWR;
+    file->f_ops = &shmem_file_ops;
+    file->f_private = move(shm);
+    return file;
+}
 
 static unsigned long vm_prot(unsigned long prot)
 {
@@ -88,8 +158,6 @@ long sys_mmap(struct trap_frame *frame)
     if (len > UVADDR_SIZE)
         return -ENOMEM;
     len = ALIGN_UP(len, PAGE_SIZE);
-    if ((flags & MAP_SHARED) && (flags & MAP_ANONYMOUS))
-        return -EINVAL;
 
     if (!(flags & MAP_ANONYMOUS)) {
         if (offset > INT64_MAX || len > INT64_MAX - offset)
@@ -103,7 +171,8 @@ long sys_mmap(struct trap_frame *frame)
             return -ENODEV;
         if (!FILE_READ(file))
             return -EACCES;
-        if ((flags & MAP_SHARED) && !file->f_ops->mmap)
+        if ((flags & MAP_SHARED) && !file->f_ops->mmap &&
+            !file->f_inode->i_mapping.m_ops)
             return -EINVAL;
         if ((flags & MAP_SHARED) && (prot & PROT_WRITE) && !FILE_WRITE(file))
             return -EACCES;
@@ -112,6 +181,12 @@ long sys_mmap(struct trap_frame *frame)
     vma = vma_alloc();
     if (!vma)
         return -ENOMEM;
+    if ((flags & MAP_SHARED) && (flags & MAP_ANONYMOUS)) {
+        file = shmem_file();
+        if (!file)
+            return -ENOMEM;
+        offset = 0;
+    }
     mutex_lock(&mm->mmap_lock);
     if (flags & MAP_FIXED) {
         ret = range_end(addr, len, &end);

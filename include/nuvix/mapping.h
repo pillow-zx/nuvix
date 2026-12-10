@@ -18,18 +18,19 @@ struct page;
 #define MAPPING_READ_MAX  4
 #define MAPPING_WRITE_MAX 32
 
-struct mapping_ops {
+struct mapping_operations {
     void (*get)(struct mapping *m);
     void (*put)(struct mapping *m);
     void (*read)(struct cache_page *const *pages, unsigned int nr);
     void (*write)(struct cache_page *const *pages, unsigned int nr,
                   int *errors);
+    int (*mkwrite)(struct mapping *m, uint64_t index);
 };
 
 #define MAPPING_UNEVICTABLE BIT(0)
 
 struct mapping {
-    const struct mapping_ops *m_ops;
+    const struct mapping_operations *m_ops;
     struct mutex *mutex;
     struct radix_tree pages;
     struct mutex map_lock;
@@ -57,7 +58,7 @@ static inline void *mapping_data(const struct cache_page *cp)
     return page_to_virt(cp->page);
 }
 
-void mapping_init(struct mapping *m, const struct mapping_ops *ops,
+void mapping_init(struct mapping *m, const struct mapping_operations *ops,
                   struct mutex *mutex, unsigned int flags);
 
 struct cache_page *mapping_find_get(struct mapping *m, uint64_t index);

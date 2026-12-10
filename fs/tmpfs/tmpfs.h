@@ -52,7 +52,7 @@ extern const struct inode_operations tmpfs_file_inode_operations;
 extern const struct inode_operations tmpfs_symlink_inode_operations;
 extern const struct file_operations tmpfs_dir_operations;
 extern const struct file_operations tmpfs_file_operations;
-extern const struct mapping_ops tmpfs_mapping_operations;
+extern const struct mapping_operations tmpfs_mapping_operations;
 
 struct inode *tmpfs_new_inode(struct super_block *sb, umode_t mode, dev_t dev);
 int tmpfs_setattr(struct inode *inode, const struct iattr *attr);

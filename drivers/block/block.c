@@ -54,7 +54,7 @@ static void blk_write_pages(struct cache_page *const *pages, unsigned int nr,
         errors[targets[i]] = ios[i].error;
 }
 
-static const struct mapping_ops blk_mapping_ops = {
+static const struct mapping_operations blk_mapping_ops = {
     .read = blk_read_pages,
     .write = blk_write_pages,
 };

@@ -27,7 +27,7 @@ static void tmpfs_mapping_read(struct cache_page *const *pages, unsigned int nr)
     }
 }
 
-const struct mapping_ops tmpfs_mapping_operations = {
+const struct mapping_operations tmpfs_mapping_operations = {
     .read = tmpfs_mapping_read,
 };
 

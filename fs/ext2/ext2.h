@@ -151,7 +151,7 @@ struct cache_page *ext2_get_grp_desc(struct super_block *sb, uint32_t grp,
 extern const struct super_operations ext2_super_operations;
 extern const struct file_operations ext2_dir_operations;
 extern const struct file_operations ext2_file_operations;
-extern const struct mapping_ops ext2_file_mapping_operations;
+extern const struct mapping_operations ext2_file_mapping_operations;
 
 struct dentry *ext2_lookup(struct inode *dir, struct dentry *dentry);
 int ext2_create(struct inode *dir, struct dentry *dentry);

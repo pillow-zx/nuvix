@@ -26,7 +26,7 @@ static struct mapping_cache cache;
 static DEFINE_MUTEX(wbmutex);
 static DEFINE_COMPLETION(completion);
 
-void mapping_init(struct mapping *m, const struct mapping_ops *ops,
+void mapping_init(struct mapping *m, const struct mapping_operations *ops,
                   struct mutex *mutex, unsigned int flags)
 {
     m->m_ops = ops;
@@ -54,6 +54,25 @@ static void mapping_unmap(struct mapping *m, const struct cache_page *cp)
         va = vma->start + (file_off - vma->f_off);
         if (pmap_lookup(&vma->mm->pmap, va, &cur, NULL) && cur == paddr)
             pmap_unmap(&vma->mm->pmap, RANGE_INIT(va, va + PAGE_SIZE));
+    }
+}
+
+static void mapping_mkclean(struct mapping *m, const struct cache_page *cp)
+{
+    uint64_t file_off = cp->index << PAGE_SHIFT;
+    struct vm_struct *vma;
+
+    list_for_each_entry (vma, &m->vmas, mnode) {
+        size_t len = vma->end - vma->start;
+        vaddr_t va;
+
+        if (!(vma->flags & VM_SHARED) || !(vma->flags & VM_WRITE))
+            continue;
+        if (file_off < vma->f_off || file_off - vma->f_off >= len)
+            continue;
+        va = vma->start + (file_off - vma->f_off);
+        pmap_protect(&vma->mm->pmap, RANGE_INIT(va, va + PAGE_SIZE),
+                     vma->flags & PMAP_RO);
     }
 }
 
@@ -359,6 +378,7 @@ static int mapping_write(struct cache_page **pages, unsigned int nr)
             continue;
         }
         mutex_lock(&m->map_lock);
+        mapping_mkclean(m, cp);
         cp->state &= ~CACHE_PAGE_DIRTY;
         mutex_unlock(&m->map_lock);
         list_del_init(&cp->list);

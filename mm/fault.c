@@ -107,10 +107,12 @@ static int fault_file_read(struct file *file, loff_t offset, void *data)
     return 0;
 }
 
-static struct cache_page *fault_cache_get(struct inode *inode, loff_t offset)
+static struct cache_page *fault_cache_get(struct inode *inode, loff_t offset,
+                                          bool write)
 {
     struct cache_page *cp __free(cache_page) = NULL;
     uint64_t idx = (uint64_t)offset / PAGE_SIZE;
+    int ret;
 
     mutex_lock(&inode->mutex);
     if (offset >= inode->i_size) {
@@ -118,6 +120,19 @@ static struct cache_page *fault_cache_get(struct inode *inode, loff_t offset)
         goto out;
     }
     mapping_get(&inode->i_mapping, idx, 1, &cp);
+    if (IS_ERR(cp) || !write)
+        goto out;
+    ret = inode->i_mapping.m_ops->mkwrite
+              ? inode->i_mapping.m_ops->mkwrite(&inode->i_mapping, idx)
+              : 0;
+    if (ret) {
+        mapping_put(move(cp));
+        cp = ERR_PTR(ret);
+        goto out;
+    }
+    mutex_lock(&cp->mutex);
+    mapping_dirty(cp);
+    mutex_unlock(&cp->mutex);
 out:
     mutex_unlock(&inode->mutex);
     return move(cp);
@@ -125,7 +140,8 @@ out:
 
 static struct page *fault_cache_copy(struct inode *inode, loff_t offset)
 {
-    struct cache_page *cp __free(cache_page) = fault_cache_get(inode, offset);
+    struct cache_page *cp __free(cache_page) =
+        fault_cache_get(inode, offset, false);
     struct page *page;
 
     if (IS_ERR(cp))
@@ -165,6 +181,7 @@ static int fault_file(struct mm_struct *mm, struct vm_struct *vma, vaddr_t addr,
     struct page *page __free(page) = NULL;
     unsigned long prot;
     loff_t offset = vma_file_off(vma, addr);
+    bool shared;
     bool direct;
     int ret;
 
@@ -176,14 +193,15 @@ static int fault_file(struct mm_struct *mm, struct vm_struct *vma, vaddr_t addr,
             return ret;
         return pmap_map(&mm->pmap, addr, paddr, vma->flags & VM_ACCESS);
     }
-    if (vma->flags & VM_SHARED)
-        return -EINVAL;
+    shared = !!(vma->flags & VM_SHARED);
     *filep = fget(vma->file);
-    direct = !(access & VM_WRITE) && (*filep)->f_inode->i_mapping.m_ops;
+    direct =
+        shared || (!(access & VM_WRITE) && (*filep)->f_inode->i_mapping.m_ops);
     mutex_unlock(&mm->mmap_lock);
 
     if (direct) {
-        cp = fault_cache_get((*filep)->f_inode, offset);
+        cp = fault_cache_get((*filep)->f_inode, offset,
+                             shared && (access & VM_WRITE));
         ret = IS_ERR(cp) ? PTR_ERR(move(cp)) : 0;
     } else {
         page = fault_file_copy(*filep, offset);
@@ -199,7 +217,7 @@ static int fault_file(struct mm_struct *mm, struct vm_struct *vma, vaddr_t addr,
         return -EFAULT;
     if (!(vma->flags & access))
         return -EACCES;
-    if ((vma->flags & VM_SHARED) || vma->file != *filep ||
+    if (!!(vma->flags & VM_SHARED) != shared || vma->file != *filep ||
         vma_file_off(vma, addr) != offset)
         return 0;
 
@@ -209,11 +227,15 @@ static int fault_file(struct mm_struct *mm, struct vm_struct *vma, vaddr_t addr,
     prot = vma->flags & VM_ACCESS;
     if (direct) {
         struct mapping *m = &(*filep)->f_inode->i_mapping;
+        unsigned int need = CACHE_PAGE_CACHED;
+        unsigned long map_prot =
+            (shared && (access & VM_WRITE)) ? prot : (prot & ~PMAP_W);
 
+        if (shared && (access & VM_WRITE) && !(m->flags & MAPPING_UNEVICTABLE))
+            need |= CACHE_PAGE_DIRTY;
         mutex_lock(&m->map_lock);
-        if (cp->state & CACHE_PAGE_CACHED)
-            ret = pmap_map(&mm->pmap, addr, page_to_phys(cp->page),
-                           prot & ~PMAP_W);
+        if ((cp->state & need) == need)
+            ret = pmap_map(&mm->pmap, addr, page_to_phys(cp->page), map_prot);
         mutex_unlock(&m->map_lock);
         return ret;
     }

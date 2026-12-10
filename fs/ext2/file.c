@@ -90,11 +90,35 @@ static void ext2_mapping_put(struct mapping *m)
     iput(container_of(m, struct inode, i_mapping));
 }
 
-const struct mapping_ops ext2_file_mapping_operations = {
+static int ext2_mapping_mkwrite(struct mapping *m, uint64_t index)
+{
+    struct inode *inode = container_of(m, struct inode, i_mapping);
+    struct cache_page *ip __free(cache_page) = NULL;
+    uint64_t old = inode->i_blocks;
+    uint32_t ioff;
+    uint32_t blk;
+    int ret;
+
+    ret = ext2_bmap(inode, (uint32_t)index, &blk);
+    if (ret || blk)
+        return ret;
+    ip = ext2_get_inode_page(inode, &ioff);
+    if (IS_ERR(ip))
+        return PTR_ERR(move(ip));
+    ret = ext2_bmap_create(inode, (uint32_t)index, &blk);
+    if (ret)
+        return ret;
+    if (inode->i_blocks != old)
+        ext2_write_inode(inode, ip, ioff);
+    return 0;
+}
+
+const struct mapping_operations ext2_file_mapping_operations = {
     .get = ext2_mapping_get,
     .put = ext2_mapping_put,
     .read = ext2_read_pages,
     .write = ext2_write_pages,
+    .mkwrite = ext2_mapping_mkwrite,
 };
 
 static ssize_t ext2_file_read(struct kiocb *iocb, struct kiov *iov)
