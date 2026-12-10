@@ -95,8 +95,11 @@ static inline void *radix_next(const struct radix_tree *tree, uint64_t *index,
  * @idx must be a uint64_t lvalue and @val a pointer lvalue. Safe against
  * radix_remove(@tree, @idx) inside the loop body.
  */
+#define radix_for_each_range(tree, idx, val, start, max)                       \
+    for ((idx) = (start), (val) = radix_find((tree), &(idx), (max)); (val);    \
+         (val) = radix_next((tree), &(idx), (max)))
+
 #define radix_for_each(tree, idx, val)                                         \
-    for ((idx) = 0, (val) = radix_find((tree), &(idx), UINT64_MAX); (val);     \
-         (val) = radix_next((tree), &(idx), UINT64_MAX))
+    radix_for_each_range ((tree), (idx), (val), 0, UINT64_MAX)
 
 #endif
