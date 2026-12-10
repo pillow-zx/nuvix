@@ -163,7 +163,7 @@ __NUVIX_ATOMIC_DEFINE(atomic64, atomic64_t, int64_t)
     ({                                                                         \
         __auto_type __atomic_ptr = (ptr);                                      \
         __nuvix_atomic_check(__atomic_ptr);                                    \
-        __auto_type __atomic_old = (__typeof__(*__atomic_ptr))(old);           \
+        __typeof__(*__atomic_ptr) __atomic_old = (old);                        \
         (void)__atomic_compare_exchange_n(__atomic_ptr, &__atomic_old,         \
                                           (value), false, order,               \
                                           __ATOMIC_RELAXED);                   \
@@ -199,31 +199,39 @@ __NUVIX_ATOMIC_DEFINE(atomic64, atomic64_t, int64_t)
 #define try_cmpxchg_release(ptr, old, value)                                   \
     __nuvix_try_cmpxchg(ptr, old, value, __ATOMIC_RELEASE)
 
-#define __nuvix_atomic_ptr_check(ptr)                                          \
-    static_assert(__builtin_classify_type(*(ptr)) == 5,                        \
-                  "pointer slot required");                                    \
+#define __nuvix_atomic_int_check(ptr)                                          \
+    static_assert(__builtin_classify_type(*(ptr)) == 1,                        \
+                  "integer slot required");                                    \
     __nuvix_atomic_check(ptr)
 
-#define __nuvix_atomic_ptr_read(ptr, order)                                    \
+#define __nuvix_fetch_and(ptr, value, order)                                   \
     ({                                                                         \
         __auto_type __atomic_ptr = (ptr);                                      \
-        __nuvix_atomic_ptr_check(__atomic_ptr);                                \
-        __atomic_load_n(__atomic_ptr, order);                                  \
+        __nuvix_atomic_int_check(__atomic_ptr);                                \
+        __atomic_fetch_and(__atomic_ptr, (value), order);                      \
     })
 
-#define __nuvix_atomic_ptr_set(ptr, value, order)                              \
-    do {                                                                       \
+#define __nuvix_fetch_or(ptr, value, order)                                    \
+    ({                                                                         \
         __auto_type __atomic_ptr = (ptr);                                      \
-        __nuvix_atomic_ptr_check(__atomic_ptr);                                \
-        __atomic_store_n(__atomic_ptr, (value), order);                        \
-    } while (0)
+        __nuvix_atomic_int_check(__atomic_ptr);                                \
+        __atomic_fetch_or(__atomic_ptr, (value), order);                       \
+    })
 
-#define atomic_ptr_read(ptr) __nuvix_atomic_ptr_read(ptr, __ATOMIC_RELAXED)
-#define atomic_ptr_read_acquire(ptr)                                           \
-    __nuvix_atomic_ptr_read(ptr, __ATOMIC_ACQUIRE)
-#define atomic_ptr_set(ptr, value)                                             \
-    __nuvix_atomic_ptr_set(ptr, value, __ATOMIC_RELAXED)
-#define atomic_ptr_set_release(ptr, value)                                     \
-    __nuvix_atomic_ptr_set(ptr, value, __ATOMIC_RELEASE)
+#define fetch_and(ptr, value)                                                  \
+    __nuvix_fetch_and(ptr, value, __ATOMIC_SEQ_CST)
+#define fetch_and_relaxed(ptr, value)                                          \
+    __nuvix_fetch_and(ptr, value, __ATOMIC_RELAXED)
+#define fetch_and_acquire(ptr, value)                                          \
+    __nuvix_fetch_and(ptr, value, __ATOMIC_ACQUIRE)
+#define fetch_and_release(ptr, value)                                          \
+    __nuvix_fetch_and(ptr, value, __ATOMIC_RELEASE)
+#define fetch_or(ptr, value) __nuvix_fetch_or(ptr, value, __ATOMIC_SEQ_CST)
+#define fetch_or_relaxed(ptr, value)                                           \
+    __nuvix_fetch_or(ptr, value, __ATOMIC_RELAXED)
+#define fetch_or_acquire(ptr, value)                                           \
+    __nuvix_fetch_or(ptr, value, __ATOMIC_ACQUIRE)
+#define fetch_or_release(ptr, value)                                           \
+    __nuvix_fetch_or(ptr, value, __ATOMIC_RELEASE)
 
 #endif /* _NUVIX_ATOMIC_H */

@@ -21,14 +21,14 @@ typedef struct {
 static inline void spin_lock_init(spinlock_t *lock)
 {
     atomic_set(&lock->locked, 0);
-    IFDEF(CONFIG_DEBUG_LOCK, atomic_ptr_set(&lock->owner, NULL));
+    IFDEF(CONFIG_DEBUG_LOCK, store_relaxed(&lock->owner, NULL));
 }
 
 static __always_inline void assert_spin_locked(const spinlock_t *lock)
 {
     IFDEF(CONFIG_DEBUG_LOCK,
           Assert(atomic_read(&lock->locked) &&
-                     atomic_ptr_read(&lock->owner) == current,
+                     load_relaxed(&lock->owner) == current,
                  "spinlock %p not held by current\n", (void *)lock));
     (void)lock;
 }
@@ -36,7 +36,7 @@ static __always_inline void assert_spin_locked(const spinlock_t *lock)
 /* Physical lock only; the caller keeps its context pinned and accounts IRQs. */
 static __always_inline void __spin_lock(spinlock_t *lock)
 {
-    IFDEF(CONFIG_DEBUG_LOCK, Assert(atomic_ptr_read(&lock->owner) != current,
+    IFDEF(CONFIG_DEBUG_LOCK, Assert(load_relaxed(&lock->owner) != current,
                                     "recursive spinlock %p\n", (void *)lock));
     for (;;) {
         while (atomic_read(&lock->locked))
@@ -44,7 +44,7 @@ static __always_inline void __spin_lock(spinlock_t *lock)
         if (!atomic_xchg_acquire(&lock->locked, 1))
             break;
     }
-    IFDEF(CONFIG_DEBUG_LOCK, atomic_ptr_set(&lock->owner, current));
+    IFDEF(CONFIG_DEBUG_LOCK, store_relaxed(&lock->owner, current));
 }
 
 static __always_inline bool __spin_trylock(spinlock_t *lock)
@@ -53,14 +53,14 @@ static __always_inline bool __spin_trylock(spinlock_t *lock)
 
     if (!atomic_try_cmpxchg_acquire(&lock->locked, &unlocked, 1))
         return false;
-    IFDEF(CONFIG_DEBUG_LOCK, atomic_ptr_set(&lock->owner, current));
+    IFDEF(CONFIG_DEBUG_LOCK, store_relaxed(&lock->owner, current));
     return true;
 }
 
 static __always_inline void __spin_unlock(spinlock_t *lock)
 {
     assert_spin_locked(lock);
-    IFDEF(CONFIG_DEBUG_LOCK, atomic_ptr_set(&lock->owner, NULL));
+    IFDEF(CONFIG_DEBUG_LOCK, store_relaxed(&lock->owner, NULL));
     atomic_set_release(&lock->locked, 0);
 }
 
@@ -68,7 +68,7 @@ static __always_inline void __spin_unlock(spinlock_t *lock)
 static __always_inline void __spin_handoff(spinlock_t *lock, struct task *next)
 {
     assert_spin_locked(lock);
-    IFDEF(CONFIG_DEBUG_LOCK, atomic_ptr_set(&lock->owner, next));
+    IFDEF(CONFIG_DEBUG_LOCK, store_relaxed(&lock->owner, next));
     (void)next;
 }
 

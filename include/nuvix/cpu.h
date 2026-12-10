@@ -48,12 +48,12 @@ bool cpu_handle_ipi(void);
 
 static inline enum cpu_state cpu_state_read(const struct cpu *cpu)
 {
-    return __atomic_load_n(&cpu->state, __ATOMIC_ACQUIRE);
+    return load_acquire(&cpu->state);
 }
 
 static inline void cpu_state_set(struct cpu *cpu, enum cpu_state state)
 {
-    __atomic_store_n(&cpu->state, state, __ATOMIC_RELEASE);
+    store_release(&cpu->state, state);
 }
 
 #endif /* CONFIG_SMP */
