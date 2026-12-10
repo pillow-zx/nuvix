@@ -1,4 +1,4 @@
-#include <nuvix/pgtable.h>
+#include <nuvix/pmap.h>
 #include <nuvix/layout.h>
 #include <nuvix/page.h>
 #include <nuvix/memblock.h>
@@ -94,7 +94,7 @@ static int boot_map_ram(pte_t *pgd)
     return 0;
 }
 
-int pgtable_init(paddr_t *paddr)
+int pmap_init(paddr_t *paddr)
 {
     paddr_t image_end = (uintptr_t)__end;
     paddr_t root, dtb_start, dtb_end;

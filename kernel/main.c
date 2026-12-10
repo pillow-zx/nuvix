@@ -5,7 +5,7 @@
 #include <nuvix/memblock.h>
 #include <nuvix/page.h>
 #include <nuvix/assert.h>
-#include <nuvix/pgtable.h>
+#include <nuvix/pmap.h>
 
 paddr_t start_kernel(unsigned long hart, paddr_t dtb_pa);
 
@@ -35,8 +35,8 @@ paddr_t start_kernel(unsigned long hart, paddr_t dtb_pa)
     ret = page_init();
     BOOTINFO(ret, page);
 
-    ret = pgtable_init(&root);
-    BOOTINFO(ret, pgtable);
+    ret = pmap_init(&root);
+    BOOTINFO(ret, pmap);
 
     /* All MMU-off accesses are complete; prepare pointers for the MMU switch. */
     mem_map = (struct page *)__va((uintptr_t)mem_map);

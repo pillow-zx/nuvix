@@ -133,7 +133,7 @@ static ssize_t ext2_file_read(struct kiocb *iocb, struct kiov *iov)
                 continue;
             }
             if (!ret) {
-                size_t want = MIN((size_t)PAGE_SIZE - off, len - copied);
+                size_t want = MIN(PAGE_SIZE - off, len - copied);
                 size_t count = copy_to_kiov(
                     (const char *)mapping_data(cp) + off, want, iov);
 
@@ -268,7 +268,7 @@ static ssize_t ext2_file_write(struct kiocb *iocb, struct kiov *iov)
     }
     while (iov->count) {
         size_t nr =
-            MIN((size_t)PAGE_SIZE - (size_t)(pos % PAGE_SIZE), iov->count);
+            MIN(PAGE_SIZE - (size_t)(pos % PAGE_SIZE), iov->count);
         ssize_t copied = ext2_file_write_page(inode, pos, iov, nr);
 
         if (copied < 0) {

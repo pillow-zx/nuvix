@@ -151,7 +151,8 @@ static bool allocated_block(const struct page *page)
     if (addr < start || addr >= (uintptr_t)(mem_map + (max_pfn - min_pfn)) ||
         (addr - start) % sizeof(*page))
         return false;
-    if (page->order >= CONFIG_MAX_ORDER || page->flags != PG_ALLOCATED ||
+    if (page->order >= CONFIG_MAX_ORDER ||
+        (page->flags & ~PG_STATE_MASK) != PG_ALLOCATED ||
         !refcount_read(&page->refcount))
         return false;
 
@@ -182,7 +183,7 @@ void free_page(struct page *page)
                        !refcount_read(&page[i].refcount),
                    "invalid interior page=%p\n", (void *)&page[i]);
 #endif
-        page->flags &= ~PG_ALLOCATED;
+        page->flags &= ~PG_FREE_MASK;
         page->order = PAGE_ORDER_NONE;
         merge_block(page_to_pfn(page), order);
     }

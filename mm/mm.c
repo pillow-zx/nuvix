@@ -1,26 +1,24 @@
 #include <nuvix/mm.h>
-#include <nuvix/pgtable.h>
+#include <nuvix/pmap.h>
 #include <nuvix/slab.h>
 #include <nuvix/vfs.h>
 #include <nuvix/errno.h>
+#include <asm/task.h>
 
 struct mm_struct *mm_alloc(void)
 {
     struct mm_struct *mm __free(kfree) = kzalloc(sizeof(*mm));
+    int ret;
+
     if (!mm)
         return NULL;
-
-    paddr_t pgd __free(pgd) = 0;
-    int ret = alloc_pgd(&pgd);
+    ret = pmap_create(&mm->pmap);
     if (ret)
         return NULL;
     refcount_set(&mm->urefs, 1);
     refcount_set(&mm->refs, 1);
     mutex_init(&mm->mmap_lock);
     mm->vma_tree = RB_ROOT;
-    spin_lock_init(&mm->pgtable_lock);
-    mm->pgd = move(pgd);
-    atomic64_set(&mm->cpus, 0);
     return move(mm);
 }
 
@@ -39,7 +37,9 @@ void mm_put(struct mm_struct *mm)
     for_each_vma_safe (pos, next, mm) {
         struct vm_struct *vma __free(vma) = pos;
 
+        vma_unlink(vma);
         vma_remove(vma);
+        pmap_unmap(&mm->pmap, RANGE_INIT(vma->start, vma->end));
     }
     mm_drop(mm);
 }
@@ -54,10 +54,38 @@ void mm_drop(struct mm_struct *mm)
     if (!refcount_dec_and_test(&mm->refs))
         return;
     Assert(!refcount_read(&mm->urefs), "freeing an mm with active urefs\n");
-    if (!arch_mm_asid_enabled())
-        Assert(!atomic64_read(&mm->cpus), "freeing an mm with active CPUs\n");
-    pgtable_free(mm->pgd);
+    pmap_destroy(&mm->pmap);
     kfree(mm);
+}
+
+static int mm_clone_vma(struct mm_struct *dst, struct mm_struct *src,
+                        struct vm_struct *old)
+{
+    struct vm_struct *vma __free(vma) = vma_alloc();
+    int ret;
+
+    if (!vma)
+        return -ENOMEM;
+    *vma = *old;
+    vma->mm = NULL;
+    RB_CLEAR_NODE(&vma->node);
+    INIT_LIST_HEAD(&vma->mnode);
+    vma->file = fget(old->file);
+    ret = vma_insert(dst, vma);
+    if (ret)
+        return ret;
+    if (!(old->flags & VM_SHARED)) {
+        ret = pmap_copy(&dst->pmap, &src->pmap,
+                        RANGE_INIT(old->start, old->end));
+        if (ret) {
+            vma_remove(vma);
+            pmap_unmap(&dst->pmap, RANGE_INIT(old->start, old->end));
+            return ret;
+        }
+    }
+    vma_link(vma);
+    keep(vma);
+    return 0;
 }
 
 int mm_clone(struct mm_struct *dst, struct mm_struct *src)
@@ -66,25 +94,14 @@ int mm_clone(struct mm_struct *dst, struct mm_struct *src)
     int ret = 0;
 
     mutex_lock(&src->mmap_lock);
-    dst->start_brk = src->start_brk;
+    dst->sbrk = src->sbrk;
     dst->brk = src->brk;
     for_each_vma (old, src) {
-        struct vm_struct *vma __free(vma) = vma_alloc();
-
-        if (!vma) {
-            ret = -ENOMEM;
-            goto out;
-        }
-        *vma = *old;
-        vma->vm_mm = NULL;
-        RB_CLEAR_NODE(&vma->vm_node);
-        vma->vm_file = fget(old->vm_file);
-        ret = vma_insert(dst, vma);
+        ret = mm_clone_vma(dst, src, old);
         if (ret)
             goto out;
-        keep(vma);
     }
-    ret = pgtable_clone(dst, src);
+    ret = arch_utask_prepare(dst);
 out:
     mutex_unlock(&src->mmap_lock);
     return ret;

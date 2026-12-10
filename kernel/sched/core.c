@@ -5,7 +5,7 @@
 #include <nuvix/tick.h>
 #include <nuvix/time.h>
 #include <nuvix/mm.h>
-#include <nuvix/pgtable.h>
+#include <nuvix/pmap.h>
 #include <nuvix/proc.h>
 #include <nuvix/syscall.h>
 #include <nuvix/trace.h>
@@ -383,7 +383,7 @@ void switch_mm(struct mm_struct *mm)
     active = rq->active_mm;
     current->mm = mm;
     mm_grab(mm);
-    pgtable_switch(active, mm);
+    pmap_switch(active ? &active->pmap : NULL, mm ? &mm->pmap : NULL);
     rq->active_mm = mm;
     __spin_unlock(&rq->lock);
     local_irq_restore(flags);
@@ -427,7 +427,8 @@ static struct task *sched_prepare_switch_locked(struct rq *rq)
     if (mm != rq->active_mm) {
         if (mm)
             mm_grab(mm);
-        pgtable_switch(rq->active_mm, mm);
+        pmap_switch(rq->active_mm ? &rq->active_mm->pmap : NULL,
+                    mm ? &mm->pmap : NULL);
         rq->prev_mm = rq->active_mm;
         rq->active_mm = mm;
     }

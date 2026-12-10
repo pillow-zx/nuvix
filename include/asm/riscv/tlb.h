@@ -9,20 +9,20 @@
 
 #define TLB_FLUSH_RANGE_MAX (64 * PAGE_SIZE)
 
-struct mm_struct;
+struct pmap;
 
-struct mm_context {
+struct pmap_context {
 #ifdef CONFIG_RISCV_ASID
-    atomic64_t asid;
+    uint64_t asid;
 #endif
 };
 
 #ifdef CONFIG_RISCV_ASID
 bool asid_enabled(void);
-uint16_t asid_of(struct mm_struct *mm);
+uint16_t asid_of(struct pmap *pmap);
 #endif
 
-static inline bool arch_mm_asid_enabled(void)
+static inline bool arch_pmap_asid_enabled(void)
 {
 #ifdef CONFIG_RISCV_ASID
     return asid_enabled();
@@ -31,12 +31,12 @@ static inline bool arch_mm_asid_enabled(void)
 #endif
 }
 
-static inline uint16_t arch_mm_asid(struct mm_struct *mm)
+static inline uint16_t arch_pmap_asid(struct pmap *pmap)
 {
 #ifdef CONFIG_RISCV_ASID
-    return asid_of(mm);
+    return asid_of(pmap);
 #else
-    (void)mm;
+    (void)pmap;
     return 0;
 #endif
 }
@@ -93,20 +93,10 @@ static inline void __local_flush_tlb_range_asid(struct range range,
         arch_local_flush_tlb_page_asid(addr, asid);
 }
 
-static inline void arch_local_flush_tlb_mm(struct mm_struct *mm)
-{
-    uint16_t asid = arch_mm_asid(mm);
-
-    if (asid)
-        arch_local_flush_tlb_asid(asid);
-    else
-        arch_local_flush_tlb_all();
-}
-
-static inline void arch_local_flush_tlb_range(struct mm_struct *mm,
+static inline void arch_local_flush_tlb_range(struct pmap *pmap,
                                               struct range range)
 {
-    uint16_t asid = arch_mm_asid(mm);
+    uint16_t asid = arch_pmap_asid(pmap);
 
     if (asid)
         __local_flush_tlb_range_asid(range, asid);
@@ -120,8 +110,7 @@ static __always_inline void arch_local_flush_icache_all(void)
 }
 
 #ifdef CONFIG_SMP
-void arch_remote_flush_tlb_mm(struct mm_struct *mm, uint64_t cpumask);
-void arch_remote_flush_tlb_range(struct mm_struct *mm, uint64_t cpumask,
+void arch_remote_flush_tlb_range(struct pmap *pmap, uint64_t cpumask,
                                  struct range range);
 void arch_remote_flush_icache_all(void);
 

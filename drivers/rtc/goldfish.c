@@ -3,7 +3,7 @@
 #include <nuvix/layout.h>
 #include <nuvix/libfdt.h>
 #include <nuvix/module.h>
-#include <nuvix/pgtable.h>
+#include <nuvix/pmap.h>
 #include <nuvix/rtc.h>
 #include <nuvix/spinlock.h>
 #include <asm/io.h>
@@ -64,7 +64,7 @@ static int goldfish_rtc_init(void)
             offset > PAGE_SIZE - (GOLDFISH_TIME_HIGH + sizeof(uint32_t)))
             return -EINVAL;
 
-        ret = pgtable_map_io(NULL, RTC_VBASE, reg.base - offset, PAGE_SIZE, 0);
+        ret = pmap_map_io(RTC_VBASE, reg.base - offset, PAGE_SIZE);
         if (ret)
             return ret;
         rtc_base = (const volatile uint8_t *)(RTC_VBASE + offset);

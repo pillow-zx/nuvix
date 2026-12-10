@@ -72,16 +72,11 @@ static void remote_flush(uint64_t cpumask, bool icache, vaddr_t start,
     } while (more);
 }
 
-void arch_remote_flush_tlb_mm(struct mm_struct *mm, uint64_t cpumask)
-{
-    remote_flush(cpumask, false, 0, 0, arch_mm_asid(mm));
-}
-
-void arch_remote_flush_tlb_range(struct mm_struct *mm, uint64_t cpumask,
+void arch_remote_flush_tlb_range(struct pmap *pmap, uint64_t cpumask,
                                  struct range range)
 {
     size_t size = range_len(range);
-    uint16_t asid = arch_mm_asid(mm);
+    uint16_t asid = arch_pmap_asid(pmap);
 
     if (!size || size > TLB_FLUSH_RANGE_MAX)
         remote_flush(cpumask, false, 0, 0, asid);

@@ -11,7 +11,7 @@
 #include <nuvix/mm.h>
 #include <nuvix/module.h>
 #include <nuvix/mutex.h>
-#include <nuvix/pgtable.h>
+#include <nuvix/pmap.h>
 #include <nuvix/printk.h>
 #include <nuvix/slab.h>
 #include <nuvix/string.h>
@@ -367,33 +367,36 @@ static int virtgpu_release(struct file *file)
 static int virtgpu_mmap(struct file *file, struct vm_struct *vma)
 {
     struct virtgpu *gpu = file->f_private;
-    size_t chunk_bytes = (size_t)PAGE_SIZE << gpu->chunk_order;
     size_t buffer_size = ALIGN_UP(gpu->info.length, (uint64_t)PAGE_SIZE);
-    size_t size = vma->vm_end - vma->vm_start;
-    vaddr_t addr = vma->vm_start;
-    unsigned int index;
-    int ret;
+    size_t size = vma->end - vma->start;
 
-    if (!(vma->vm_flags & VM_SHARED) || (vma->vm_flags & VM_EXEC) ||
+    if (!(vma->flags & VM_SHARED) || (vma->flags & VM_EXEC) ||
         size > buffer_size)
         return -EINVAL;
-    for (index = 0; index < VIRTGPU_BUFFERS; ++index)
-        if (vma->vm_offset == gpu->info.offsets[index])
-            break;
-    if (index == VIRTGPU_BUFFERS)
-        return -EINVAL;
+    for (unsigned int i = 0; i < VIRTGPU_BUFFERS; ++i)
+        if (vma->f_off == gpu->info.offsets[i])
+            return 0;
+    return -EINVAL;
+}
 
-    for (unsigned int i = 0; size; ++i) {
-        size_t length = MIN(chunk_bytes, size);
-        paddr_t phys = __pa((vaddr_t)gpu->buffers[index].chunks[i].cpu);
+static int virtgpu_fault(struct file *file, uint64_t off, paddr_t *paddr)
+{
+    struct virtgpu *gpu = file->f_private;
+    size_t chunk_bytes = (size_t)PAGE_SIZE << gpu->chunk_order;
+    size_t buffer_size = ALIGN_UP(gpu->info.length, (uint64_t)PAGE_SIZE);
 
-        ret = pgtable_map_io(vma->vm_mm, addr, phys, length, vma->vm_flags);
-        if (ret)
-            return ret;
-        addr += length;
-        size -= length;
+    for (unsigned int i = 0; i < VIRTGPU_BUFFERS; ++i) {
+        uint64_t base = gpu->info.offsets[i];
+        uint64_t rel;
+
+        if (off < base || off - base >= buffer_size)
+            continue;
+        rel = off - base;
+        *paddr = __pa((vaddr_t)gpu->buffers[i].chunks[rel / chunk_bytes].cpu) +
+                 (rel % chunk_bytes);
+        return 0;
     }
-    return 0;
+    return -EFAULT;
 }
 
 static long virtgpu_ioctl(struct file *file, unsigned int cmd,
@@ -430,6 +433,7 @@ static const struct file_operations virtgpu_fops = {
     .release = virtgpu_release,
     .ioctl = virtgpu_ioctl,
     .mmap = virtgpu_mmap,
+    .fault = virtgpu_fault,
 };
 
 static int virtgpu_probe(struct device *device)

@@ -79,7 +79,7 @@ struct blkdev *blkdev_find(dev_t dev)
 void blkdev_register(struct blkdev *dev)
 {
     Assert(!blkdev_find(dev->dev), "duplicate block device number\n");
-    dev->mapping = (struct mapping){.m_ops = &blk_mapping_ops};
+    mapping_init(&dev->mapping, &blk_mapping_ops, NULL, 0);
     list_add_tail(&dev->node, &blkdevs);
 }
 

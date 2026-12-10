@@ -35,9 +35,8 @@ struct inode *tmpfs_new_inode(struct super_block *sb, umode_t mode, dev_t dev)
     if (S_ISREG(mode)) {
         inode->i_ops = &tmpfs_file_inode_operations;
         inode->i_fops = &tmpfs_file_operations;
-        inode->i_mapping.m_ops = &tmpfs_mapping_operations;
-        inode->i_mapping.mutex = &inode->mutex;
-        inode->i_mapping.flags = MAPPING_UNEVICTABLE;
+        mapping_init(&inode->i_mapping, &tmpfs_mapping_operations,
+                     &inode->mutex, MAPPING_UNEVICTABLE);
     } else if (S_ISDIR(mode)) {
         INIT_LIST_HEAD(&tmpfs_i(inode)->dir.entries);
         inode->i_ops = &tmpfs_dir_inode_operations;

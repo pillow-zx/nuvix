@@ -1,4 +1,4 @@
-#include <asm/riscv/pgtable.h>
+#include <asm/riscv/pmap.h>
 #include <asm/riscv/irq.h>
 #ifdef CONFIG_SMP
 #include <generated/offsets.h>

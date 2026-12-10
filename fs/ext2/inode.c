@@ -225,10 +225,8 @@ static struct inode *ext2_alloc_inode_info(struct super_block *sb)
     mutex_init(&info->wlock);
     inode = &info->vfs_inode;
     inode->i_ops = &ext2_inode_ops;
-    inode->i_mapping = (struct mapping){
-        .m_ops = &ext2_file_mapping_operations,
-        .mutex = &inode->mutex,
-    };
+    mapping_init(&inode->i_mapping, &ext2_file_mapping_operations,
+                 &inode->mutex, 0);
     return inode;
 }
 

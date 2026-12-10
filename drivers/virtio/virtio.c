@@ -9,7 +9,7 @@
 #include <nuvix/math.h>
 #include <nuvix/module.h>
 #include <nuvix/page.h>
-#include <nuvix/pgtable.h>
+#include <nuvix/pmap.h>
 #include <nuvix/slab.h>
 #include <asm/io.h>
 
@@ -98,7 +98,7 @@ static int mmio_map(int node, struct virtio_dev *dev)
         return -ENOSPC;
     vaddr = next_mmio;
     next_mmio += bytes;
-    ret = pgtable_map_io(NULL, vaddr, reg.base - offset, bytes, 0);
+    ret = pmap_map_io(vaddr, reg.base - offset, bytes);
     if (ret)
         return ret;
     dev->base = (volatile void *)(vaddr + offset);

@@ -13,6 +13,11 @@
 #define PG_ALLOCATED    BIT(3)
 #define PG_SLAB         BIT(4)
 #define PG_KMALLOC      BIT(5)
+#define PG_ANON         BIT(6)
+#define PG_ICACHE_CLEAN BIT(7)
+
+#define PG_STATE_MASK   (PG_ICACHE_CLEAN | PG_ANON)
+#define PG_FREE_MASK    (PG_ALLOCATED | PG_STATE_MASK)
 #define PAGE_ORDER_NONE ((unsigned int)-1)
 
 struct kmem_cache;

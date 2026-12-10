@@ -4,9 +4,9 @@
 #include <nuvix/bitops.h>
 #include <nuvix/cleanup.h>
 #include <nuvix/ctypes.h>
-#include <nuvix/hlist.h>
 #include <nuvix/list.h>
 #include <nuvix/mutex.h>
+#include <nuvix/radix.h>
 #include <nuvix/refcount.h>
 #include <nuvix/layout.h>
 #include <nuvix/page.h>
@@ -31,16 +31,17 @@ struct mapping_ops {
 struct mapping {
     const struct mapping_ops *m_ops;
     struct mutex *mutex;
-    struct hlist_head pages;
+    struct radix_tree pages;
+    struct mutex map_lock;
+    struct list_head vmas;
     unsigned int flags;
     int m_error;
 };
 
-#define CACHE_PAGE_DIRTY BIT(0)
+#define CACHE_PAGE_CACHED BIT(0)
+#define CACHE_PAGE_DIRTY  BIT(1)
 
 struct cache_page {
-    struct hlist_node hash;
-    struct hlist_node mnode;
     struct list_head list;
     struct page *page;
     struct mapping *mapping;
@@ -53,8 +54,11 @@ struct cache_page {
 
 static inline void *mapping_data(const struct cache_page *cp)
 {
-    return (void *)__va(page_to_phys(cp->page));
+    return page_to_virt(cp->page);
 }
+
+void mapping_init(struct mapping *m, const struct mapping_ops *ops,
+                  struct mutex *mutex, unsigned int flags);
 
 struct cache_page *mapping_find_get(struct mapping *m, uint64_t index);
 

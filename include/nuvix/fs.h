@@ -125,6 +125,7 @@ struct file_operations {
     int (*fsync)(struct file *);
     int (*release)(struct file *);
     int (*mmap)(struct file *, struct vm_struct *);
+    int (*fault)(struct file *, uint64_t, paddr_t *);
 };
 
 struct file {

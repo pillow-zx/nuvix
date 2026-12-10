@@ -83,4 +83,5 @@ ForEachMacros:
   - 'for_each_vma_safe'
   - 'for_each_vma_range'
   - 'for_each_vma_range_safe'
+  - 'for_each_pte'
   - 'fdt_for_each_subnode'

@@ -3,12 +3,31 @@
 #include <nuvix/page.h>
 #include <nuvix/layout.h>
 #include <nuvix/string.h>
-#include <nuvix/pgtable.h>
+#include <nuvix/mm.h>
+#include <nuvix/pmap.h>
+#include <nuvix/module.h>
 #include <nuvix/errno.h>
 #include <asm/riscv/trap.h>
 #include <asm/riscv/signal.h>
 
 extern const char __sigret_start[], __sigret_end[];
+
+static paddr_t ksigret;
+
+static int sigret_init(void)
+{
+    struct page *page = alloc_page();
+    void *code;
+
+    if (!page)
+        return -ENOMEM;
+    code = page_to_virt(page);
+    memset(code, 0, PAGE_SIZE);
+    memcpy(code, __sigret_start, __sigret_end - __sigret_start);
+    ksigret = page_to_phys(page);
+    return 0;
+}
+MODULE_INIT(sigret_init, 30);
 
 void arch_ktask_init(struct task_context *ctx, int (*fn)(void *), void *arg)
 {
@@ -19,25 +38,7 @@ void arch_ktask_init(struct task_context *ctx, int (*fn)(void *), void *arg)
 
 int arch_utask_prepare(struct mm_struct *mm)
 {
-    struct page *page __free(page) = NULL;
-    void *code;
-    int ret;
-
-    page = alloc_page();
-    if (!page)
-        return -ENOMEM;
-
-    code = (void *)__va(page_to_phys(page));
-    memset(code, 0, PAGE_SIZE);
-    memcpy(code, __sigret_start, __sigret_end - __sigret_start);
-
-    mutex_lock(&mm->mmap_lock);
-    ret = pgtable_map_page(mm, USER_TRAMPOLINE, page, VM_READ | VM_EXEC);
-    mutex_unlock(&mm->mmap_lock);
-    if (ret)
-        return ret;
-    keep(page);
-    return 0;
+    return pmap_map(&mm->pmap, USER_TRAMPOLINE, ksigret, PMAP_R | PMAP_X);
 }
 
 static inline struct trap_frame *task_uframe(const struct task *task)
