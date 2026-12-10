@@ -3,7 +3,8 @@
 #include "proc.h"
 
 #define MEMINFO_FORMAT                                                         \
-    "MemTotal: %llu kB\nMemFree:  %llu kB\nSlab:     %llu kB\n"
+    "MemTotal:     %llu kB\nMemFree:      %llu kB\nMemAvailable: %llu kB\n"    \
+    "Slab:         %llu kB\n"
 
 static int meminfo_show(struct inode *inode, char *buf)
 {
@@ -13,16 +14,15 @@ static int meminfo_show(struct inode *inode, char *buf)
     buddy_meminfo(&total, &free);
 
 #define INFO(x) ((unsigned long long)x * (PAGE_SIZE / 1024))
-    return proc_format(buf, MEMINFO_FORMAT,
-            INFO(total), INFO(free), INFO(slab_pages()));
+    return proc_format(buf, MEMINFO_FORMAT, INFO(total), INFO(free), INFO(free),
+                       INFO(slab_pages()));
 #undef INFO
 }
 
 static int meminfo_open(struct file *file)
 {
-    return proc_open(file,
-            sizeof(MEMINFO_FORMAT) + 3 * PROC_U64_DIGITS,
-            meminfo_show);
+    return proc_open(file, sizeof(MEMINFO_FORMAT) + 4 * PROC_U64_DIGITS,
+                     meminfo_show);
 }
 
 const struct file_operations meminfo_fops = {
