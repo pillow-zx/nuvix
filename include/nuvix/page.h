@@ -36,6 +36,7 @@ struct page {
         struct kmem_cache *cache;
         void *freelist;
         unsigned int inuse;
+        bool frozen;
     } slab;
 };
 
