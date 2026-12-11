@@ -3,7 +3,7 @@
 #include <nuvix/fs.h>
 #include <nuvix/module.h>
 #include <nuvix/page.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/vfs.h>
 
 #include "ext2.h"
@@ -81,7 +81,8 @@ static struct dentry *ext2_get_root(struct super_block *sb)
 static int ext2_open(struct super_block *sb, unsigned int flags)
 {
     struct ext2_super_block *es;
-    struct ext2_sb_info *sbi __free(kfree) = kzalloc(sizeof(*sbi));
+    struct ext2_sb_info *sbi __free(kfree) =
+        kmalloc(sizeof(*sbi), ALLOC_WAIT | ALLOC_ZERO);
     struct dentry *root;
     int ret;
 

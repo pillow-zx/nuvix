@@ -7,6 +7,7 @@
 
 #define BITS_PER_LONG (__CHAR_BIT__ * sizeof(unsigned long))
 
+#define ZERO          (0UL)
 #define BIT(n)        (1UL << (n))
 #define BIT_ULL(n)    (1ULL << (n))
 

@@ -2,7 +2,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/mapping.h>
 #include <nuvix/printk.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/syscall.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/vfs.h>
@@ -86,7 +86,7 @@ static int mnt_get(struct blkdev *dev, const struct file_system_type *type,
                 return -EBUSY;
     }
 
-    mnt = kzalloc(sizeof(*mnt));
+    mnt = kmalloc(sizeof(*mnt), ALLOC_WAIT | ALLOC_ZERO);
     if (!mnt)
         return -ENOMEM;
     mnt->sb = vfs_open_super(dev, type, flags);

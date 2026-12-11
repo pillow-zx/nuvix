@@ -1,13 +1,14 @@
 #include <nuvix/mm.h>
 #include <nuvix/pmap.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/vfs.h>
 #include <nuvix/errno.h>
 #include <asm/task.h>
 
 struct mm_struct *mm_alloc(void)
 {
-    struct mm_struct *mm __free(kfree) = kzalloc(sizeof(*mm));
+    struct mm_struct *mm __free(kfree) =
+        kmalloc(sizeof(*mm), ALLOC_WAIT | ALLOC_ZERO);
     int ret;
 
     if (!mm)

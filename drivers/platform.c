@@ -4,7 +4,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/irq.h>
 #include <nuvix/libfdt.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 
 static bool platform_match(const struct device *dev, const struct driver *drv)
@@ -104,7 +104,7 @@ static int platform_init(void)
                 return -EINVAL;
             pos += length + 1;
         }
-        dev = kzalloc(sizeof(*dev));
+        dev = kmalloc(sizeof(*dev), ALLOC_NOWAIT | ALLOC_ZERO);
         if (!dev)
             return -ENOMEM;
         dev->dev.name = fdt_get_name(blob, node, NULL);

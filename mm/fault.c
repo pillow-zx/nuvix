@@ -1,3 +1,4 @@
+#include <nuvix/alloc.h>
 #include <nuvix/mm.h>
 #include <nuvix/pmap.h>
 #include <nuvix/page.h>
@@ -11,7 +12,7 @@ static paddr_t kzero;
 
 static int zero_page_init(void)
 {
-    struct page *page = alloc_zpage();
+    struct page *page = alloc_page(ALLOC_NOWAIT | ALLOC_ZERO);
 
     if (!page)
         return -ENOMEM;
@@ -42,7 +43,7 @@ static int fault_anon_existing(struct vm_struct *vma, vaddr_t addr,
     if (refcount_read(&page->refcount) == 1)
         return pmap_map(&mm->pmap, addr, page_to_phys(page), prot);
 
-    copy = alloc_page();
+    copy = alloc_page(ALLOC_WAIT);
     if (!copy)
         return -ENOMEM;
     memcpy(page_to_virt(copy), page_to_virt(page), PAGE_SIZE);
@@ -77,7 +78,7 @@ static int fault_anon(struct vm_struct *vma, vaddr_t addr, unsigned long access)
     if (!(access & VM_WRITE))
         return pmap_map(&vma->mm->pmap, addr, kzero, prot & ~PMAP_W);
 
-    page = alloc_zpage();
+    page = alloc_page(ALLOC_WAIT | ALLOC_ZERO);
     if (!page)
         return -ENOMEM;
     page->type = PAGE_ANON;
@@ -144,7 +145,7 @@ static struct page *fault_cache_copy(struct inode *inode, loff_t offset)
 
     if (IS_ERR(cp))
         return ERR_PTR(PTR_ERR(move(cp)));
-    page = alloc_page();
+    page = alloc_page(ALLOC_WAIT);
     if (!page)
         return ERR_PTR(-ENOMEM);
     mutex_lock(&cp->mutex);
@@ -161,7 +162,7 @@ static struct page *fault_file_copy(struct file *file, loff_t offset)
 
     if (file->f_inode->i_mapping.m_ops)
         return fault_cache_copy(file->f_inode, offset);
-    page = alloc_zpage();
+    page = alloc_page(ALLOC_WAIT | ALLOC_ZERO);
     if (!page)
         return ERR_PTR(-ENOMEM);
     data = page_to_virt(page);

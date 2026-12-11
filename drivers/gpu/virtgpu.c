@@ -13,7 +13,7 @@
 #include <nuvix/mutex.h>
 #include <nuvix/pmap.h>
 #include <nuvix/printk.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/time.h>
 #include <nuvix/uaccess.h>
@@ -231,7 +231,8 @@ static void virtgpu_backing_free(struct virtgpu *gpu, struct virtgpu_buf *buf)
 
 static int virtgpu_backing_alloc(struct virtgpu *gpu, struct virtgpu_buf *buf)
 {
-    buf->chunks = kzalloc(gpu->nr_chunks * sizeof(*buf->chunks));
+    buf->chunks = kmalloc(gpu->nr_chunks * sizeof(*buf->chunks),
+                          ALLOC_NOWAIT | ALLOC_ZERO);
     if (!buf->chunks)
         return -ENOMEM;
     for (unsigned int i = 0; i < gpu->nr_chunks; ++i) {
@@ -251,7 +252,8 @@ static int virtgpu_create_buffer(struct virtgpu *gpu, struct virtgpu_buf *buf)
     size_t chunk_bytes = (size_t)PAGE_SIZE << gpu->chunk_order;
     size_t reqsz = sizeof(struct virtgpu_attach) +
                    gpu->nr_chunks * sizeof(struct virtgpu_entry);
-    struct virtgpu_attach *attach __free(kfree) = kzalloc(reqsz);
+    struct virtgpu_attach *attach __free(kfree) =
+        kmalloc(reqsz, ALLOC_NOWAIT | ALLOC_ZERO);
     struct virtgpu_create create = {
         .resource_id = buf->id,
         .format = gpu->info.format,
@@ -443,7 +445,7 @@ static int virtgpu_probe(struct device *device)
     uint32_t scanouts;
     int ret;
 
-    gpu = kzalloc(sizeof(*gpu));
+    gpu = kmalloc(sizeof(*gpu), ALLOC_NOWAIT | ALLOC_ZERO);
     if (!gpu)
         return -ENOMEM;
     ret = virtio_config_read32(dev, VIRTIO_GPU_CONFIG_SCANOUTS, &scanouts);

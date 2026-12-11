@@ -1,6 +1,6 @@
 #include <nuvix/execve.h>
 #include <nuvix/errno.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/task.h>
 #include <nuvix/string.h>
 #include <nuvix/mm.h>
@@ -183,8 +183,8 @@ long sys_execve(struct trap_frame *frame)
 
     if (IS_ERR(path))
         return PTR_ERR(move(path));
-    strings = kmalloc(USTACK_SIZE);
-    pointers = kmalloc(USTACK_SIZE);
+    strings = kmalloc(USTACK_SIZE, ALLOC_WAIT);
+    pointers = kmalloc(USTACK_SIZE, ALLOC_WAIT);
     if (!strings || !pointers)
         return -ENOMEM;
     buf.strings = strings;

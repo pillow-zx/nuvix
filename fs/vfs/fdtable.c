@@ -1,5 +1,5 @@
 #include <nuvix/fdtable.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/bitmap.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/vfs.h>
@@ -11,11 +11,13 @@
 
 struct fdtable *fdtable_alloc(void)
 {
-    struct fdtable *fdt __free(kfree) = kzalloc(sizeof(*fdt));
+    struct fdtable *fdt __free(kfree) =
+        kmalloc(sizeof(*fdt), ALLOC_WAIT | ALLOC_ZERO);
 
     if (!fdt)
         return NULL;
-    fdt->files = kzalloc(BITS_PER_LONG * sizeof(*fdt->files));
+    fdt->files =
+        kmalloc(BITS_PER_LONG * sizeof(*fdt->files), ALLOC_WAIT | ALLOC_ZERO);
     if (!fdt->files)
         return NULL;
     refcount_set(&fdt->refs, 1);

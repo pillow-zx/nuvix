@@ -8,7 +8,7 @@
 #include <nuvix/mutex.h>
 #include <nuvix/pmap.h>
 #include <nuvix/platform.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/tty.h>
 #include <nuvix/module.h>
 #include <nuvix/wait.h>
@@ -266,7 +266,7 @@ static int ns16550a_probe(struct device *dev)
     if (mem->size > PAGE_SIZE - offset)
         return -EOPNOTSUPP;
 
-    port = kzalloc(sizeof(*port));
+    port = kmalloc(sizeof(*port), ALLOC_NOWAIT | ALLOC_ZERO);
     if (!port)
         return -ENOMEM;
     port->irq = irq_res->start;

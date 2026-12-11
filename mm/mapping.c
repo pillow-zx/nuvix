@@ -9,7 +9,7 @@
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
 #include <nuvix/sched.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/task.h>
 #include <nuvix/time.h>
 
@@ -19,10 +19,15 @@ struct mapping_cache {
     struct mutex mutex;
     unsigned int nr_cache;
     unsigned int nr_dirty;
-    size_t limit;
+    size_t min_clean;
+    size_t max_dirty;
 };
 
-static struct mapping_cache cache;
+static struct mapping_cache cache = {
+    .dirty = LIST_INIT_HEAD(cache.dirty),
+    .lru = LIST_INIT_HEAD(cache.lru),
+    .mutex = MUTEX_INITIALIZER(cache.mutex),
+};
 static DEFINE_MUTEX(wbmutex);
 static DEFINE_COMPLETION(completion);
 
@@ -101,7 +106,7 @@ static inline struct cache_page *mapping_find(struct mapping *m, uint64_t index)
 
 static inline void cache_page_destroy(struct cache_page *cp)
 {
-    free_page(cp->page);
+    free_pages(cp->page);
     kfree(cp);
 }
 
@@ -119,32 +124,6 @@ static inline void mapping_link(struct cache_page *cp)
         list_add_tail(&cp->list, &cache.lru);
 }
 
-static bool mapping_make_room(void)
-{
-    struct cache_page *victim;
-    struct mapping *m;
-
-    if (cache.nr_cache < cache.limit)
-        return true;
-    if (list_empty(&cache.lru))
-        return false;
-
-    victim = list_first_entry(&cache.lru, struct cache_page, list);
-    m = victim->mapping;
-    Assert(refcount_read(&victim->refs) == 1 &&
-               victim->state == CACHE_PAGE_CACHED,
-           "busy page on the mapping LRU\n");
-    list_del_init(&victim->list);
-    radix_remove(&m->pages, victim->index);
-    mutex_lock(&m->map_lock);
-    victim->state &= ~CACHE_PAGE_CACHED;
-    mapping_unmap(m, victim);
-    mutex_unlock(&m->map_lock);
-    cache.nr_cache--;
-    cache_page_destroy(victim);
-    return true;
-}
-
 static void mapping_kick_flusher(void)
 {
     unsigned long flags;
@@ -155,6 +134,52 @@ static void mapping_kick_flusher(void)
         wake_up_one_locked(&completion.wait);
     }
     spin_unlock_irqrestore(&completion.wait.lock, flags);
+}
+
+unsigned long mapping_reclaim(unsigned long target)
+{
+    LIST_HEAD(victims);
+    struct cache_page *victim, *next;
+    unsigned long reclaimed = 0;
+    bool kick = false;
+
+    if (!target || !mutex_trylock(&cache.mutex))
+        return 0;
+
+    if (cache.nr_cache > cache.nr_dirty + cache.min_clean) {
+        unsigned long limit =
+            MIN(target, (unsigned long)(cache.nr_cache - cache.nr_dirty -
+                                        cache.min_clean));
+
+        list_for_each_entry_safe (victim, next, &cache.lru, list) {
+            struct mapping *m = victim->mapping;
+
+            if (!mutex_trylock(&m->map_lock))
+                continue;
+            Assert(refcount_read(&victim->refs) == 1 &&
+                       victim->state == CACHE_PAGE_CACHED,
+                   "busy page on the mapping LRU\n");
+            radix_remove(&m->pages, victim->index);
+            victim->state &= ~CACHE_PAGE_CACHED;
+            mapping_unmap(m, victim);
+            mutex_unlock(&m->map_lock);
+            list_move_tail(&victim->list, &victims);
+            cache.nr_cache--;
+            if (++reclaimed == limit)
+                break;
+        }
+    }
+    if (!reclaimed && cache.nr_dirty)
+        kick = true;
+    mutex_unlock(&cache.mutex);
+
+    list_for_each_entry_safe (victim, next, &victims, list) {
+        list_del(&victim->list);
+        cache_page_destroy(victim);
+    }
+    if (kick)
+        mapping_kick_flusher();
+    return reclaimed;
 }
 
 static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
@@ -174,12 +199,12 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
     }
     mutex_unlock(&cache.mutex);
 
-    page = alloc_page();
+    page = alloc_page(ALLOC_WAIT);
     if (!page)
         return ERR_PTR(-ENOMEM);
-    cp = kzalloc(sizeof(*cp));
+    cp = kmalloc(sizeof(*cp), ALLOC_WAIT | ALLOC_ZERO);
     if (!cp) {
-        free_page(page);
+        free_pages(page);
         return ERR_PTR(-ENOMEM);
     }
     cp->page = page;
@@ -199,16 +224,6 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
         mutex_unlock(&cp->mutex);
         cache_page_destroy(cp);
         return cached;
-    }
-    if (!mapping_unevictable(m) && !mapping_make_room()) {
-        bool dirty = cache.nr_dirty != 0;
-
-        mutex_unlock(&cache.mutex);
-        mutex_unlock(&cp->mutex);
-        cache_page_destroy(cp);
-        if (dirty)
-            mapping_kick_flusher();
-        return ERR_PTR(-ENOMEM);
     }
     if (radix_insert(&m->pages, index, cp)) {
         mutex_unlock(&cache.mutex);
@@ -319,7 +334,7 @@ void mapping_dirty(struct cache_page *cp)
         cp->state |= CACHE_PAGE_DIRTY;
         cache.nr_dirty++;
         list_move_tail(&cp->list, &cache.dirty);
-        kick = cache.nr_dirty >= cache.limit * 3 / 4;
+        kick = cache.nr_dirty >= cache.max_dirty;
     }
     mutex_unlock(&cache.mutex);
     if (kick)
@@ -592,10 +607,8 @@ static int mapping_cache_init(void)
 {
     struct task *flusher __free(task_put) = NULL;
 
-    cache.limit = managed_pages() / 4;
-    INIT_LIST_HEAD(&cache.dirty);
-    INIT_LIST_HEAD(&cache.lru);
-    mutex_init(&cache.mutex);
+    cache.min_clean = CLAMP(managed_pages() / 16, 64UL, 512UL);
+    cache.max_dirty = MAX(managed_pages() / 8, 16UL);
 
     flusher = ktask_alloc(mapping_flusher, NULL);
     if (!flusher)

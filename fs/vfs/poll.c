@@ -9,7 +9,7 @@
 #include <nuvix/preempt.h>
 #include <nuvix/sched.h>
 #include <nuvix/signal.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/syscall.h>
 #include <nuvix/task.h>
@@ -66,7 +66,8 @@ static int poll_initwait(struct poll_sleep *sleep, unsigned int count,
     sleep->task = current;
     sleep->deadline = deadline;
     if (count) {
-        sleep->entries = kzalloc(count * sizeof(*sleep->entries));
+        sleep->entries =
+            kmalloc(count * sizeof(*sleep->entries), ALLOC_WAIT | ALLOC_ZERO);
         if (!sleep->entries)
             return -ENOMEM;
         for (unsigned int i = 0; i < count; ++i)

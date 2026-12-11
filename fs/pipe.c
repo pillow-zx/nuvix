@@ -2,7 +2,7 @@
 #include <nuvix/fs.h>
 #include <nuvix/math.h>
 #include <nuvix/signal.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/wait.h>
 #include <nuvix/fdtable.h>
 #include <nuvix/task.h>
@@ -252,7 +252,7 @@ static struct super_block pipe_sb = {
 
 static struct file *pipe_file(unsigned int flags, struct pipe *pipe)
 {
-    struct file *file = kzalloc(sizeof(*file));
+    struct file *file = kmalloc(sizeof(*file), ALLOC_WAIT | ALLOC_ZERO);
 
     if (!file)
         return NULL;
@@ -268,14 +268,14 @@ static struct file *pipe_file(unsigned int flags, struct pipe *pipe)
 static int pipe_alloc(struct file **rfile, struct file **wfile,
                       unsigned int flags)
 {
-    struct pipe *pipe = kzalloc(sizeof(*pipe));
+    struct pipe *pipe = kmalloc(sizeof(*pipe), ALLOC_WAIT | ALLOC_ZERO);
     struct file *r;
     struct file *w;
 
     if (!pipe)
         return -ENOMEM;
     pipe->inode = i_alloc(&pipe_sb);
-    pipe->buffer = kmalloc(PIPE_BUF_SIZE);
+    pipe->buffer = kmalloc(PIPE_BUF_SIZE, ALLOC_WAIT);
     pipe->inode->i_nlink = 1;
     if (!pipe->inode || !pipe->buffer)
         goto nomem;

@@ -4,7 +4,7 @@
 #include <nuvix/cleanup.h>
 #include <nuvix/hlist.h>
 #include <nuvix/refcount.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 
 typedef int pid_t;
 

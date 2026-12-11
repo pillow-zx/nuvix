@@ -3,7 +3,7 @@
 #include <nuvix/math.h>
 #include <nuvix/module.h>
 #include <nuvix/page.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/vfs.h>
 
 #include "tmpfs.h"
@@ -50,7 +50,7 @@ static int tmpfs_statfs(struct super_block *sb, struct statfs *buf)
 
 static struct inode *tmpfs_alloc_inode(struct super_block *sb)
 {
-    struct tmpfs_inode *ti = kzalloc(sizeof(*ti));
+    struct tmpfs_inode *ti = kmalloc(sizeof(*ti), ALLOC_WAIT | ALLOC_ZERO);
 
     (void)sb;
     if (!ti)
@@ -94,7 +94,8 @@ const struct super_operations tmpfs_super_operations = {
 
 static int tmpfs_open(struct super_block *sb, unsigned int flags)
 {
-    struct tmpfs_sb *tsb __free(kfree) = kzalloc(sizeof(*tsb));
+    struct tmpfs_sb *tsb __free(kfree) =
+        kmalloc(sizeof(*tsb), ALLOC_WAIT | ALLOC_ZERO);
     struct inode *root_inode __free(iput) = NULL;
     struct dentry *root;
     uint64_t half;

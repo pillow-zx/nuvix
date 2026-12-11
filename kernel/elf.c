@@ -5,7 +5,7 @@
 #include <nuvix/math.h>
 #include <nuvix/mm.h>
 #include <nuvix/page.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/vfs.h>
 #include <asm/elf.h>
@@ -140,7 +140,7 @@ static int read_image(struct file *file, struct exec_image *image)
 
     size_t phsize = (size_t)image->ehdr.e_phnum * sizeof(*phdrs);
 
-    phdrs = kmalloc(phsize);
+    phdrs = kmalloc(phsize, ALLOC_WAIT);
     if (!phdrs)
         return -ENOMEM;
     ret = read_exact(file, phdrs, phsize, image->ehdr.e_phoff);
@@ -188,7 +188,7 @@ static int check_layout(struct exec_image *image)
 static int load_partial_page(struct vm_struct *vma, struct file *file,
                              vaddr_t addr, size_t size, uint64_t offset)
 {
-    struct page *page __free(page) = alloc_zpage();
+    struct page *page __free(page) = alloc_page(ALLOC_WAIT | ALLOC_ZERO);
     vaddr_t start = ALIGN_DOWN(addr, PAGE_SIZE);
     char *data;
     int ret;
@@ -277,7 +277,7 @@ static int load_interp(struct mm_struct *mm, struct file *executable,
                        const struct elf64_phdr *phdr, vaddr_t *base,
                        vaddr_t *entry)
 {
-    char *path __free(kfree) = kmalloc(phdr->p_filesz);
+    char *path __free(kfree) = kmalloc(phdr->p_filesz, ALLOC_WAIT);
     struct file *file __free(fput) = NULL;
     struct elf64_phdr *phdrs __free(kfree) = NULL;
     struct exec_image image = {0};
@@ -345,7 +345,8 @@ static int stack_copy(struct mm_struct *mm, vaddr_t addr, const void *src,
         paddr_t paddr;
 
         if (!pmap_lookup(&mm->pmap, va, &paddr, NULL)) {
-            struct page *fresh __free(page) = alloc_zpage();
+            struct page *fresh __free(page) =
+                alloc_page(ALLOC_WAIT | ALLOC_ZERO);
             int ret;
 
             if (!fresh)
@@ -427,7 +428,8 @@ static int setup_stack(struct exec_params *params,
 
     if (words > USTACK_SIZE / sizeof(unsigned long))
         return -E2BIG;
-    unsigned long *table __free(kfree) = kzalloc(words * sizeof(*table));
+    unsigned long *table __free(kfree) =
+        kmalloc(words * sizeof(*table), ALLOC_WAIT | ALLOC_ZERO);
 
     if (!table)
         return -ENOMEM;

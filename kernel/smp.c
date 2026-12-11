@@ -1,5 +1,6 @@
 #define pr_fmt(fmt) "cpu: " fmt
 
+#include <nuvix/alloc.h>
 #include <nuvix/cpu.h>
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
@@ -40,7 +41,8 @@ static int prepare_idle_tasks(void)
 {
     for (unsigned int cpu_id = 1; cpu_id < nr_cpus; ++cpu_id) {
         struct task *idle = &idle_tasks[cpu_id];
-        struct page *stack __free(page) = alloc_pages(KSTACK_ORDER);
+        struct page *stack __free(page) =
+            alloc_pages(KSTACK_ORDER, ALLOC_NOWAIT);
 
         if (!stack)
             return -ENOMEM;

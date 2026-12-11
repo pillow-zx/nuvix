@@ -3,7 +3,7 @@
 #include <nuvix/fs.h>
 #include <nuvix/macro.h>
 #include <nuvix/path.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/task.h>
 #include <nuvix/vfs.h>
@@ -29,7 +29,7 @@ void path_put(struct path *path)
 
 struct fs_struct *fs_alloc(void)
 {
-    struct fs_struct *fs = kzalloc(sizeof(*fs));
+    struct fs_struct *fs = kmalloc(sizeof(*fs), ALLOC_WAIT | ALLOC_ZERO);
 
     if (!fs)
         return NULL;
@@ -270,7 +270,7 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
                 goto out;
             }
             if (!link) {
-                link = kmalloc(PATH_MAX);
+                link = kmalloc(PATH_MAX, ALLOC_WAIT);
                 if (!link) {
                     ret = -ENOMEM;
                     goto out;
@@ -286,7 +286,7 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
                 goto out;
             }
             if (!pending) {
-                pending = kmalloc(PATH_MAX);
+                pending = kmalloc(PATH_MAX, ALLOC_WAIT);
                 if (!pending) {
                     ret = -ENOMEM;
                     goto out;
@@ -346,7 +346,7 @@ int vfs_lookparent(int dirfd, const char *path, struct path *parent,
         return path_start(dirfd, path, parent);
 
     size = start - path;
-    prefix = kmalloc(size + 1);
+    prefix = kmalloc(size + 1, ALLOC_WAIT);
     if (!prefix)
         return -ENOMEM;
     memcpy(prefix, path, size);

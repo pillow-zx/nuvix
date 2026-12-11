@@ -1,7 +1,7 @@
 #include <nuvix/signal.h>
 #include <nuvix/task.h>
 #include <nuvix/spinlock.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/errno.h>
 #include <nuvix/cleanup.h>
 #include <nuvix/pid.h>
@@ -25,7 +25,7 @@
 
 struct sighand *sighand_alloc(void)
 {
-    struct sighand *sighand = kzalloc(sizeof(*sighand));
+    struct sighand *sighand = kmalloc(sizeof(*sighand), ALLOC_WAIT | ALLOC_ZERO);
 
     if (!sighand)
         return NULL;
@@ -220,7 +220,7 @@ int send_signal(struct proc *proc, struct task *task, const siginfo_t *info)
         proc_kill(proc);
         return 0;
     }
-    queue = kmalloc(sizeof(*queue));
+    queue = kmalloc(sizeof(*queue), ALLOC_NOWAIT);
     if (queue)
         queue->info = *info;
 

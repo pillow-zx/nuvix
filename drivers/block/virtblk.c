@@ -12,7 +12,7 @@
 #include <nuvix/printk.h>
 #include <nuvix/time.h>
 #include <nuvix/wait.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 
 #define VIRTIO_BLK_F_SIZE_MAX (1ULL << 1)
 #define VIRTIO_BLK_F_SEG_MAX  (1ULL << 2)
@@ -145,7 +145,7 @@ static void virtblk_submit(struct virtio_blk *blk, uint32_t type,
             ios[i].error = 0;
             if (len)
                 ios[i].error = dma_map_page(ios[i].page, 0, len, direction,
-                                           &reqs[i]->data_dma);
+                                            &reqs[i]->data_dma);
         }
         spin_lock_irqsave(&blk->available.lock, flags);
         for (unsigned int i = 0; i < count; ++i) {
@@ -184,7 +184,8 @@ static void virtblk_read(struct blkdev *dev, struct blkio *ios, unsigned int nr)
     virtblk_submit(blk, VIRTIO_BLK_T_IN, ios, nr);
 }
 
-static void virtblk_write(struct blkdev *dev, struct blkio *ios, unsigned int nr)
+static void virtblk_write(struct blkdev *dev, struct blkio *ios,
+                          unsigned int nr)
 {
     struct virtio_blk *blk = container_of(dev, struct virtio_blk, bdev);
 
@@ -252,7 +253,7 @@ static int virtblk_probe(struct device *device)
 
     if (dev->features & VIRTIO_BLK_F_RO)
         return -EROFS;
-    blk = kzalloc(sizeof(*blk));
+    blk = kmalloc(sizeof(*blk), ALLOC_NOWAIT | ALLOC_ZERO);
     if (!blk)
         return -ENOMEM;
     ret = virtio_config_read64(dev, VIRTIO_BLK_CAPACITY, &blk->bdev.sectors);

@@ -8,7 +8,8 @@
 #include <nuvix/module.h>
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
-#include <nuvix/slab.h>
+#include <nuvix/sched.h>
+#include <nuvix/alloc.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/string.h>
 
@@ -104,9 +105,10 @@ static void check_free(struct page *page, void *ptr)
 
 #endif
 
-static struct page *slab_alloc(struct kmem_cache *cache)
+static __noinline struct page *slab_alloc(struct kmem_cache *cache,
+                                          unsigned long flags)
 {
-    struct page *page = alloc_page();
+    struct page *page = alloc_page(flags);
     unsigned char *base;
 
     if (!page)
@@ -203,7 +205,7 @@ static bool pcpu_refill(struct kmem_cache *cache, struct slub_pcpu *local)
     return true;
 }
 
-static void *cache_alloc(struct kmem_cache *cache)
+static void *cache_alloc(struct kmem_cache *cache, unsigned long mode)
 {
     unsigned long flags = local_irq_save();
     struct slub_pcpu *local = &cache->pcpus[current_cpu_id()];
@@ -224,7 +226,7 @@ static void *cache_alloc(struct kmem_cache *cache)
     __spin_unlock(&cache->lock);
     local_irq_restore(flags);
 
-    page = slab_alloc(cache);
+    page = slab_alloc(cache, mode);
     if (!page)
         return NULL;
 
@@ -245,7 +247,7 @@ pop:
         page->type = PAGE_ALLOC;
         page->slab.cache = NULL;
         page->slab.freelist = NULL;
-        free_page(page);
+        free_pages(page);
     }
     return object;
 }
@@ -273,40 +275,38 @@ static void cache_free(struct kmem_cache *cache, struct page *page, void *ptr)
         page->type = PAGE_ALLOC;
         page->slab.cache = NULL;
         page->slab.freelist = NULL;
-        free_page(page);
+        free_pages(page);
     }
 }
 
-void *kmalloc(size_t size)
+void *kmalloc(size_t size, unsigned long flags)
 {
     unsigned int index;
     unsigned int order;
     struct page *page;
+    void *ptr;
 
-    if (!size)
+    if (flags & ALLOC_WAIT)
+        might_sleep();
+    if (unlikely(!size))
         return NULL;
-    if (size <= KMALLOC_MAX_SIZE) {
+    if (likely(size <= KMALLOC_MAX_SIZE)) {
         if (size <= BIT(KMALLOC_SHIFT_LOW))
             index = 0;
         else
             index = fls((uint32_t)(size - 1)) - KMALLOC_SHIFT_LOW;
-        return cache_alloc(&caches[index]);
+        ptr = cache_alloc(&caches[index], flags & ALLOC_WAIT);
+    } else {
+        order = flsl((size - 1) >> PAGE_SHIFT);
+        if (order >= CONFIG_MAX_ORDER)
+            return NULL;
+        page = alloc_pages(order, flags & ALLOC_WAIT);
+        if (!page)
+            return NULL;
+        page->type = PAGE_KMALLOC;
+        ptr = page_to_virt(page);
     }
-    order = flsl((size - 1) >> PAGE_SHIFT);
-    if (order >= CONFIG_MAX_ORDER)
-        return NULL;
-    page = alloc_pages(order);
-    if (!page)
-        return NULL;
-    page->type = PAGE_KMALLOC;
-    return page_to_virt(page);
-}
-
-void *kzalloc(size_t size)
-{
-    void *ptr = kmalloc(size);
-
-    if (ptr)
+    if (ptr && (flags & ALLOC_ZERO))
         memset(ptr, 0, size);
     return ptr;
 }
@@ -315,7 +315,7 @@ void kfree(const void *ptr)
 {
     struct page *page;
 
-    if (!ptr)
+    if (unlikely(!ptr))
         return;
     page = phys_to_page(__pa((uintptr_t)ptr));
     if (!page || (page->type != PAGE_SLAB && page->type != PAGE_KMALLOC)) {
@@ -328,7 +328,7 @@ void kfree(const void *ptr)
             return;
         }
         page->type = PAGE_ALLOC;
-        free_page(page);
+        free_pages(page);
         return;
     }
 

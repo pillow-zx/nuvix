@@ -2,7 +2,7 @@
 #include <nuvix/fdtable.h>
 #include <nuvix/mm.h>
 #include <nuvix/page.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/pid.h>
 #include <nuvix/proc.h>
 #include <nuvix/layout.h>
@@ -48,16 +48,16 @@ struct task boot_task = {
     .kstack = boot_stack,
 };
 
-static struct task *task_new(void)
+static struct task *task_new(unsigned long flags)
 {
     struct task *task __free(kfree) = NULL;
     struct page *page __free(page) = NULL;
 
-    task = kzalloc(sizeof(*task));
+    task = kmalloc(sizeof(*task), flags | ALLOC_ZERO);
     if (!task)
         return NULL;
 
-    page = alloc_pages(KSTACK_ORDER);
+    page = alloc_pages(KSTACK_ORDER, flags);
     if (!page)
         return NULL;
 
@@ -74,7 +74,7 @@ static struct task *task_new(void)
 
 struct task *ktask_alloc(int (*fn)(void *), void *arg)
 {
-    struct task *task = task_new();
+    struct task *task = task_new(ALLOC_NOWAIT);
 
     if (task)
         arch_ktask_init(&task->ctx, fn, arg);
@@ -83,7 +83,7 @@ struct task *ktask_alloc(int (*fn)(void *), void *arg)
 
 struct task *task_alloc(void)
 {
-    struct task *task = task_new();
+    struct task *task = task_new(ALLOC_WAIT);
 
     if (task) {
         signal_task_init(task);
@@ -114,7 +114,7 @@ void task_free(struct task *task)
     pid_discard(task);
     if (task->proc)
         free_resource(task);
-    free_page(phys_to_page(__pa((vaddr_t)task->kstack)));
+    free_pages(phys_to_page(__pa((vaddr_t)task->kstack)));
     task->kstack = NULL;
     task_put(task);
 }
@@ -322,7 +322,7 @@ int exec_mm_release(void)
 
 void task_finish_exit(struct task *task)
 {
-    free_page(phys_to_page(__pa((vaddr_t)task->kstack)));
+    free_pages(phys_to_page(__pa((vaddr_t)task->kstack)));
     if (task->proc) {
         unsigned long flags;
         bool leader;

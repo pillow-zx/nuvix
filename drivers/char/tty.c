@@ -6,7 +6,7 @@
 #include <nuvix/vfs.h>
 #include <nuvix/fdtable.h>
 #include <nuvix/bitops.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/errno.h>
 #include <nuvix/layout.h>
 #include <nuvix/math.h>
@@ -185,8 +185,8 @@ static ssize_t tty_write(struct kiocb *iocb, struct kiov *iov)
     size_t done = 0;
     ssize_t ret = 0;
 
-    in = kmalloc(TTY_WRITE_CHUNK);
-    out = kmalloc(2 * TTY_WRITE_CHUNK);
+    in = kmalloc(TTY_WRITE_CHUNK, ALLOC_WAIT);
+    out = kmalloc(2 * TTY_WRITE_CHUNK, ALLOC_WAIT);
     if (!in || !out)
         return -ENOMEM;
 

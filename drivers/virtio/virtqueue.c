@@ -2,7 +2,7 @@
 #include <nuvix/assert.h>
 #include <nuvix/errno.h>
 #include <nuvix/macro.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 
 void vq_destroy(struct virtqueue *vq)
 {

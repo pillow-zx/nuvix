@@ -1,7 +1,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/layout.h>
 #include <nuvix/math.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 
 #include "tmpfs.h"
@@ -26,7 +26,7 @@ static int tmpfs_add_dirent(struct inode *dir, const char *name,
     struct tmpfs_dirent *de;
 
     assert_mutex_locked(&dir->mutex);
-    de = kmalloc(sizeof(*de) + len + 1);
+    de = kmalloc(sizeof(*de) + len + 1, ALLOC_WAIT);
     if (!de)
         return -ENOMEM;
 
@@ -176,7 +176,7 @@ static int tmpfs_symlink(struct inode *dir, struct dentry *dentry,
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
 
-    copy = kmalloc(len + 1);
+    copy = kmalloc(len + 1, ALLOC_WAIT);
     if (!copy)
         return -ENOMEM;
     memcpy(copy, target, len + 1);

@@ -8,7 +8,7 @@
 #include <nuvix/mutex.h>
 #include <nuvix/mapping.h>
 #include <nuvix/page.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/macro.h>
 #include <nuvix/printk.h>
@@ -219,7 +219,7 @@ static struct inode *ext2_alloc_inode_info(struct super_block *sb)
     struct inode *inode;
 
     (void)sb;
-    info = kzalloc(sizeof(*info));
+    info = kmalloc(sizeof(*info), ALLOC_WAIT | ALLOC_ZERO);
     if (!info)
         return NULL;
     mutex_init(&info->wlock);

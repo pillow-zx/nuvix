@@ -3,7 +3,7 @@
 #include <nuvix/assert.h>
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/trace.h>
 
 struct irq_action {
@@ -29,7 +29,8 @@ static int irq_init(void)
     ret = arch_irq_init(&nr_irqs);
     if (ret)
         return ret;
-    actions = kzalloc(((size_t)nr_irqs + 1) * sizeof(*actions));
+    actions = kmalloc(((size_t)nr_irqs + 1) * sizeof(*actions),
+                      ALLOC_NOWAIT | ALLOC_ZERO);
     if (!actions)
         return -ENOMEM;
     irq_actions = move(actions);

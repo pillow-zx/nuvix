@@ -1,7 +1,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/kiov.h>
 #include <nuvix/printk.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include "proc.h"
 
 struct proc_text {
@@ -14,7 +14,8 @@ struct proc_text {
 int proc_open(struct file *file, size_t size,
                    int (*show)(struct inode *, char *))
 {
-    struct proc_text *text = kzalloc(sizeof(*text) + size);
+    struct proc_text *text =
+        kmalloc(sizeof(*text) + size, ALLOC_WAIT | ALLOC_ZERO);
 
     if (!text)
         return -ENOMEM;

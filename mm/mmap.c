@@ -3,7 +3,7 @@
 #include <nuvix/math.h>
 #include <nuvix/layout.h>
 #include <nuvix/errno.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/syscall.h>
 #include <nuvix/task.h>
@@ -60,12 +60,12 @@ static const struct file_operations shmem_file_ops = {
 
 static struct file *shmem_file(void)
 {
-    struct shmem *shm __free(kfree) = kzalloc(sizeof(*shm));
+    struct shmem *shm __free(kfree) = kmalloc(sizeof(*shm), ALLOC_WAIT | ALLOC_ZERO);
     struct file *file;
 
     if (!shm)
         return NULL;
-    file = kzalloc(sizeof(*file));
+    file = kmalloc(sizeof(*file), ALLOC_WAIT | ALLOC_ZERO);
     if (!file)
         return NULL;
     mutex_init(&shm->lock);

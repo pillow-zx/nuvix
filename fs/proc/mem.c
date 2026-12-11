@@ -1,5 +1,5 @@
 #include <nuvix/page.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include "proc.h"
 
 #define MEMINFO_FORMAT                                                         \

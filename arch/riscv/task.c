@@ -1,3 +1,4 @@
+#include <nuvix/alloc.h>
 #include <nuvix/task.h>
 #include <nuvix/sched.h>
 #include <nuvix/page.h>
@@ -16,7 +17,7 @@ static paddr_t ksigret;
 
 static int sigret_init(void)
 {
-    struct page *page = alloc_zpage();
+    struct page *page = alloc_page(ALLOC_NOWAIT | ALLOC_ZERO);
     void *code;
 
     if (!page)

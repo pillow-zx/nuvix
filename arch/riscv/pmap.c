@@ -1,3 +1,4 @@
+#include <nuvix/alloc.h>
 #include <nuvix/pmap.h>
 #include <nuvix/assert.h>
 #include <nuvix/cpu.h>
@@ -110,9 +111,9 @@ static pte_t *pte_iter_next(struct pte_iter *it, vaddr_t *addrp)
 #define for_each_pte(it, addr, slot)                                           \
     while (((slot) = pte_iter_next(&(it), &(addr))) != NULL)
 
-static int alloc_pmap(paddr_t *paddr)
+static int alloc_pmap(paddr_t *paddr, unsigned long flags)
 {
-    struct page *page = alloc_zpage();
+    struct page *page = alloc_page(flags | ALLOC_ZERO);
 
     if (!page)
         return -ENOMEM;
@@ -129,7 +130,7 @@ static void free_pmap(paddr_t paddr)
                page->order == 0 && refcount_read(&page->refcount) == 1,
            "page table free requires exclusive ownership of a buddy page\n");
     page->type = PAGE_ALLOC;
-    free_page(page);
+    free_pages(page);
 }
 
 static pte_t *walk_pte(pte_t *pgd, vaddr_t addr)
@@ -154,7 +155,7 @@ static int walk_pte_create(pte_t *pgd, vaddr_t addr, pte_t **pte)
     int ret;
 
     if (!(entry & PTE_V)) {
-        ret = alloc_pmap(&paddr);
+        ret = alloc_pmap(&paddr, ALLOC_NOWAIT);
         if (ret)
             return ret;
         entry = pte_make(paddr, PTE_TABLE);
@@ -163,7 +164,7 @@ static int walk_pte_create(pte_t *pgd, vaddr_t addr, pte_t **pte)
     pmd = pmap_ptr(pte_paddr(entry)) + PMD_INDEX(addr);
     entry = pte_read(pmd);
     if (!(entry & PTE_V)) {
-        ret = alloc_pmap(&paddr);
+        ret = alloc_pmap(&paddr, ALLOC_NOWAIT);
         if (ret)
             return ret;
         entry = pte_make(paddr, PTE_TABLE);
@@ -176,7 +177,7 @@ static int walk_pte_create(pte_t *pgd, vaddr_t addr, pte_t **pte)
 int pmap_create(struct pmap *pmap)
 {
     paddr_t root;
-    int ret = alloc_pmap(&root);
+    int ret = alloc_pmap(&root, ALLOC_WAIT);
 
     if (ret)
         return ret;
@@ -271,7 +272,7 @@ int pmap_map(struct pmap *pmap, vaddr_t addr, paddr_t paddr, unsigned long prot)
         return ret;
     flush_tlb_page(pmap, addr);
     if (pte_paddr(old) != paddr)
-        free_page(anon_page(pte_paddr(old)));
+        free_pages(anon_page(pte_paddr(old)));
     return 0;
 }
 
@@ -329,7 +330,7 @@ void pmap_unmap(struct pmap *pmap, struct range range)
         if (!range_empty(flush))
             flush_tlb_range(pmap, flush);
         for (unsigned int i = 0; i < nr; ++i)
-            free_page(batch[i]);
+            free_pages(batch[i]);
     }
 }
 

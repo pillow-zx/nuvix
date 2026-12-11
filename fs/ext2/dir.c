@@ -1,3 +1,4 @@
+#include <nuvix/alloc.h>
 #include <nuvix/errno.h>
 #include <nuvix/fs.h>
 #include <nuvix/math.h>
@@ -435,7 +436,7 @@ static int ext2_dir_readdir(struct file *file, struct dirctx *ctx)
 
     if (!S_ISDIR(inode->i_mode))
         return -ENOTDIR;
-    page = alloc_page();
+    page = alloc_page(ALLOC_WAIT);
     if (!page)
         return -ENOMEM;
     buf = (char *)__va(page_to_phys(page));

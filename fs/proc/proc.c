@@ -3,7 +3,7 @@
 #include <nuvix/macro.h>
 #include <nuvix/module.h>
 #include <nuvix/pid.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/vfs.h>
 #include "proc.h"
@@ -115,7 +115,7 @@ static const struct inode_operations proc_file_iops = {
 
 static struct inode *proc_alloc_inode(struct super_block *sb)
 {
-    struct proc_inode *pi = kzalloc(sizeof(*pi));
+    struct proc_inode *pi = kmalloc(sizeof(*pi), ALLOC_WAIT | ALLOC_ZERO);
 
     (void)sb;
     if (!pi)

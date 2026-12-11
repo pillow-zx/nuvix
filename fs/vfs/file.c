@@ -4,7 +4,7 @@
 #include <nuvix/vfs.h>
 #include <nuvix/errno.h>
 #include <nuvix/refcount.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/mutex.h>
 #include <nuvix/macro.h>
 #include <nuvix/math.h>
@@ -72,7 +72,7 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
         ret = -EROFS;
         goto fail;
     }
-    file = kzalloc(sizeof(*file));
+    file = kmalloc(sizeof(*file), ALLOC_WAIT | ALLOC_ZERO);
     if (!file) {
         ret = -ENOMEM;
         goto fail;
@@ -178,7 +178,7 @@ long sys_openat(struct trap_frame *frame)
 
 char *get_pathname(const char *upath)
 {
-    char *path __free(kfree) = kmalloc(PATH_MAX);
+    char *path __free(kfree) = kmalloc(PATH_MAX, ALLOC_WAIT);
     ssize_t len;
 
     if (!path)
@@ -624,7 +624,7 @@ long sys_renameat2(struct trap_frame *frame)
         goto dirs;
     }
 
-    newname = kmalloc(new.len + 1);
+    newname = kmalloc(new.len + 1, ALLOC_WAIT);
     if (!newname) {
         ret = -ENOMEM;
         goto dirs;
@@ -686,7 +686,7 @@ long sys_readlinkat(struct trap_frame *frame)
         goto out;
     }
     bufsiz = MIN(bufsiz, PATH_MAX);
-    buf = kmalloc(bufsiz);
+    buf = kmalloc(bufsiz, ALLOC_WAIT);
     if (!buf) {
         ret = -ENOMEM;
         goto out;
@@ -805,7 +805,7 @@ long sys_getcwd(struct trap_frame *frame)
     if (!size)
         return -EINVAL;
 
-    buffer = kmalloc(PATH_MAX);
+    buffer = kmalloc(PATH_MAX, ALLOC_WAIT);
     if (!buffer)
         return -ENOMEM;
 
@@ -1242,7 +1242,7 @@ static int import_iovec(const struct iovec *uvec, int nr, struct iovec **vec,
         return 0;
     }
     bytes = (size_t)nr * sizeof(*buffer);
-    buffer = kmalloc(bytes);
+    buffer = kmalloc(bytes, ALLOC_WAIT);
     if (!buffer)
         return -ENOMEM;
     if (copy_from_user(buffer, uvec, bytes))

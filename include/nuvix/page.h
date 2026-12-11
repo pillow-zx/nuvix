@@ -6,8 +6,6 @@
 #include <nuvix/layout.h>
 #include <nuvix/list.h>
 #include <nuvix/refcount.h>
-#include <nuvix/cleanup.h>
-#include <nuvix/string.h>
 
 enum page_type {
     PAGE_TAIL = 0,
@@ -22,7 +20,7 @@ enum page_type {
 };
 
 #define PG_ICACHE_CLEAN (1U << 0)
-#define PG_ORDER_NONE UINT8_MAX
+#define PG_ORDER_NONE   UINT8_MAX
 
 struct kmem_cache;
 
@@ -46,23 +44,6 @@ extern struct page *mem_map;
 extern unsigned long min_pfn, max_pfn;
 
 int page_init(void);
-
-unsigned long managed_pages(void);
-
-#ifdef CONFIG_PROC_FS
-void buddy_meminfo(unsigned long *total, unsigned long *free);
-void buddy_free_areas(unsigned long counts[CONFIG_MAX_ORDER]);
-#endif
-
-struct page *alloc_pages(int order);
-void free_page(struct page *page);
-
-static __always_inline struct page *alloc_page(void)
-{
-    return alloc_pages(0);
-}
-
-DECLARE_FREE(page, struct page *, if (_T) free_page(_T))
 
 static __always_inline bool pfn_valid(unsigned long pfn)
 {
@@ -94,15 +75,6 @@ static __always_inline uint64_t page_to_phys(const struct page *page)
 static __always_inline void *page_to_virt(const struct page *page)
 {
     return (void *)__va(page_to_phys(page));
-}
-
-static __always_inline struct page *alloc_zpage(void)
-{
-    struct page *page = alloc_page();
-
-    if (page)
-        memset(page_to_virt(page), 0, PAGE_SIZE);
-    return page;
 }
 
 static __always_inline bool page_icache_clean(const struct page *page)

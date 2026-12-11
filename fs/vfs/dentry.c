@@ -3,7 +3,7 @@
 #include <nuvix/fs.h>
 #include <nuvix/macro.h>
 #include <nuvix/mount.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/hashtable.h>
@@ -13,12 +13,13 @@ DEFINE_HASHTABLE(dcache, 8);
 
 struct dentry *d_alloc(struct dentry *parent, const char *name, size_t len)
 {
-    struct dentry *dentry __free(kfree) = kzalloc(sizeof(*dentry));
+    struct dentry *dentry __free(kfree) =
+        kmalloc(sizeof(*dentry), ALLOC_WAIT | ALLOC_ZERO);
     char *d_name __free(kfree) = NULL;
 
     if (!dentry)
         return ERR_PTR(-ENOMEM);
-    d_name = kmalloc(len + 1);
+    d_name = kmalloc(len + 1, ALLOC_WAIT);
     if (!d_name)
         return ERR_PTR(-ENOMEM);
 

@@ -2,7 +2,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/mapping.h>
 #include <nuvix/printk.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/vfs.h>
 
@@ -36,7 +36,8 @@ static struct super_block *open_super(struct blkdev *dev,
                                       const struct file_system_type *type,
                                       unsigned int flags)
 {
-    struct super_block *sb __free(kfree) = kzalloc(sizeof(*sb));
+    struct super_block *sb __free(kfree) =
+        kmalloc(sizeof(*sb), ALLOC_WAIT | ALLOC_ZERO);
     int ret;
 
     if (!sb)

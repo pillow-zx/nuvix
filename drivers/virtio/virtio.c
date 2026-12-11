@@ -10,7 +10,7 @@
 #include <nuvix/module.h>
 #include <nuvix/page.h>
 #include <nuvix/pmap.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <asm/io.h>
 
 #define MMIO_MAGIC                0x000
@@ -212,7 +212,8 @@ int vq_create(struct virtio_dev *dev, unsigned int num,
     mmio_write(dev, MMIO_QUEUE_SEL, dev->nvqs);
     if (num > mmio_read(dev, MMIO_QUEUE_NUM_MAX))
         return -ENOSPC;
-    vq = kzalloc(sizeof(*vq) + num * sizeof(vq->cookies[0]));
+    vq = kmalloc(sizeof(*vq) + num * sizeof(vq->cookies[0]),
+                 ALLOC_NOWAIT | ALLOC_ZERO);
     if (!vq)
         return -ENOMEM;
     avail_offset = num * sizeof(struct vring_desc);
@@ -319,7 +320,7 @@ static int virtio_mmio_init(void)
             return ret;
         if (!ret)
             continue;
-        dev = kzalloc(sizeof(*dev));
+        dev = kmalloc(sizeof(*dev), ALLOC_NOWAIT | ALLOC_ZERO);
         if (!dev)
             return -ENOMEM;
         ret = mmio_map(node, dev);

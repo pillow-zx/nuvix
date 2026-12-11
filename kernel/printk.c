@@ -4,7 +4,7 @@
 
 #ifdef CONFIG_TRACE_SYSRING
 #include <nuvix/math.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/syscall.h>
 #include <nuvix/uaccess.h>
@@ -64,7 +64,7 @@ long sys_syslog(struct trap_frame *frame)
         return -EFAULT;
 
     count = MIN((unsigned int)len, SYSRING_SIZE);
-    snapshot = kmalloc(count);
+    snapshot = kmalloc(count, ALLOC_WAIT);
     if (!snapshot)
         return -ENOMEM;
 

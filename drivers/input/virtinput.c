@@ -8,7 +8,7 @@
 #include <nuvix/math.h>
 #include <nuvix/module.h>
 #include <nuvix/printk.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/virtio.h>
 #include <nuvix/virtqueue.h>
 #include <nuvix/wait.h>
@@ -184,7 +184,7 @@ static int virtinput_probe(struct device *device)
     struct virtinput *source __free(kfree) = NULL;
     int ret;
 
-    source = kzalloc(sizeof(*source));
+    source = kmalloc(sizeof(*source), ALLOC_NOWAIT | ALLOC_ZERO);
     if (!source)
         return -ENOMEM;
     ret = vq_create(dev, VIRTINPUT_EVENTS, virtinput_done);

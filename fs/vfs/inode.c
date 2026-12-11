@@ -1,6 +1,6 @@
 #include <nuvix/fs.h>
 #include <nuvix/errno.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/assert.h>
 #include <nuvix/refcount.h>
 #include <nuvix/hashtable.h>
@@ -16,7 +16,7 @@ struct inode *i_alloc(struct super_block *sb)
 
     inode = (sb && sb->s_ops && sb->s_ops->alloc_inode)
                 ? sb->s_ops->alloc_inode(sb)
-                : kzalloc(sizeof(*inode));
+                : kmalloc(sizeof(*inode), ALLOC_WAIT | ALLOC_ZERO);
     if (!inode)
         return NULL;
     refcount_set(&inode->i_count, 1);

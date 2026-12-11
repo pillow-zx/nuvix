@@ -6,7 +6,7 @@
 #include <nuvix/spinlock.h>
 #include <nuvix/errno.h>
 #include <nuvix/hashtable.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/syscall.h>
 #include <asm/trap.h>
 
@@ -19,7 +19,8 @@ IFDEF(CONFIG_PROC_FS, static uint64_t procs_created);
 
 static struct pid *pid_alloc(void)
 {
-    struct pid *pid __free(kfree) = kzalloc(sizeof(*pid));
+    struct pid *pid __free(kfree) =
+        kmalloc(sizeof(*pid), ALLOC_WAIT | ALLOC_ZERO);
     unsigned long nr;
 
     if (!pid)
@@ -177,7 +178,7 @@ int broadcast_signal(const struct siginfo *info)
         ret = 0;
         goto out;
     }
-    tasks = kmalloc(count * sizeof(*tasks));
+    tasks = kmalloc(count * sizeof(*tasks), ALLOC_NOWAIT);
     if (!tasks) {
         ret = -ENOMEM;
         goto out;
@@ -234,7 +235,7 @@ static int signal_group(struct pid *pgrp, pid_t pgid,
         ret = 0;
         goto out;
     }
-    tasks = kmalloc(count * sizeof(*tasks));
+    tasks = kmalloc(count * sizeof(*tasks), ALLOC_NOWAIT);
     if (!tasks) {
         ret = -ENOMEM;
         goto out;

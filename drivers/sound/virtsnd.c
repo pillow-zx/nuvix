@@ -12,7 +12,7 @@
 #include <nuvix/mutex.h>
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/time.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/virtio.h>
@@ -463,7 +463,7 @@ static int virtsnd_probe(struct device *device)
     };
     int ret;
 
-    snd = kzalloc(sizeof(*snd));
+    snd = kmalloc(sizeof(*snd), ALLOC_NOWAIT | ALLOC_ZERO);
     if (!snd)
         return -ENOMEM;
     for (unsigned int i = 0; i < VIRTIO_SND_VQ_COUNT; ++i) {

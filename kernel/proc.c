@@ -2,12 +2,12 @@
 #include <nuvix/completion.h>
 #include <nuvix/errno.h>
 #include <nuvix/sched.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/task.h>
 
 struct proc *proc_alloc(struct task *leader)
 {
-    struct proc *proc = kzalloc(sizeof(*proc));
+    struct proc *proc = kmalloc(sizeof(*proc), ALLOC_WAIT | ALLOC_ZERO);
 
     if (!proc)
         return NULL;

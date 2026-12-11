@@ -1,29 +1,30 @@
+#include <nuvix/alloc.h>
 #include <nuvix/dma.h>
 #include <nuvix/errno.h>
 #include <nuvix/page.h>
-#include <nuvix/string.h>
 #include <asm/dma.h>
 
 void *dma_alloc_coherent(int order, dma_t *dma_addr)
 {
-    struct page *page = alloc_pages(order);
+    struct page *page;
     paddr_t paddr;
-    void *cpu_addr;
+
+    if (order < 0)
+        return NULL;
+    page = alloc_pages((unsigned int)order, ALLOC_NOWAIT | ALLOC_ZERO);
 
     if (!page)
         return NULL;
     paddr = page_to_phys(page);
-    cpu_addr = (void *)__va(paddr);
-    memset(cpu_addr, 0, PAGE_SIZE << order);
     *dma_addr = arch_phys_to_dma(paddr);
-    return cpu_addr;
+    return (void *)__va(paddr);
 }
 
 void dma_free_coherent(void *cpu_addr)
 {
     if (!cpu_addr)
         return;
-    free_page(phys_to_page(__pa((uintptr_t)cpu_addr)));
+    free_pages(phys_to_page(__pa((uintptr_t)cpu_addr)));
 }
 
 int dma_map_page(const struct page *page, size_t offset, size_t length,

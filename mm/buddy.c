@@ -1,20 +1,27 @@
 #define pr_fmt(fmt) "buddy: " fmt
 
+#include <nuvix/alloc.h>
 #include <nuvix/assert.h>
 #include <nuvix/bitops.h>
 #include <nuvix/cpu.h>
 #include <nuvix/errno.h>
 #include <nuvix/irq.h>
+#include <nuvix/mapping.h>
 #include <nuvix/math.h>
 #include <nuvix/memblock.h>
 #include <nuvix/module.h>
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
 #include <nuvix/range.h>
+#include <nuvix/sched.h>
 #include <nuvix/spinlock.h>
+#include <nuvix/string.h>
 
-#define PCPU_HIGH  32U
-#define PCPU_BATCH 8U
+#define PCPU_HIGH            32U
+#define PCPU_BATCH           8U
+#define RECLAIM_BATCH_SINGLE 8UL
+#define RECLAIM_BATCH_ORDER  16UL
+#define RECLAIM_ORDER_TRIES  4U
 
 struct buddy_pcpu {
     struct list_head list;
@@ -161,19 +168,15 @@ static void pcpu_free(struct page *page)
     local_irq_restore(flags);
 }
 
-struct page *alloc_pages(int order)
+static struct page *buddy_tryalloc(unsigned int order)
 {
     struct buddy_pcpu *local;
     struct page *page;
     unsigned long flags;
 
-    if (order < 0 || order >= CONFIG_MAX_ORDER)
-        return NULL;
+    if (order == 0)
+        return pcpu_alloc();
 
-    if (order == 0) {
-        page = pcpu_alloc();
-        goto out;
-    }
     spin_lock_irqsave(&buddy_lock, flags);
     page = buddy_alloc(order);
     local = &pcpus[current_cpu_id()];
@@ -182,12 +185,49 @@ struct page *alloc_pages(int order)
         page = buddy_alloc(order);
     }
     spin_unlock_irqrestore(&buddy_lock, flags);
-out:
-    if (page) {
-        page->type = PAGE_ALLOC;
-        page->order = order;
-        refcount_set(&page->refcount, 1);
+    return page;
+}
+
+static __noinline struct page *buddy_reclaim_alloc(unsigned int order)
+{
+    unsigned int tries = order ? RECLAIM_ORDER_TRIES : 1U;
+    unsigned long batch =
+        order ? MAX(BIT(order), RECLAIM_BATCH_ORDER) : RECLAIM_BATCH_SINGLE;
+
+    for (unsigned int i = 0; i < tries; ++i) {
+        struct page *page;
+
+        if (!mapping_reclaim(batch))
+            break;
+        page = buddy_tryalloc(order);
+        if (page)
+            return page;
     }
+    return NULL;
+}
+
+struct page *alloc_pages(unsigned int order, unsigned long flags)
+{
+    struct page *page;
+
+    if (flags & ALLOC_WAIT)
+        might_sleep();
+    if (unlikely(order >= CONFIG_MAX_ORDER))
+        return NULL;
+
+    page = buddy_tryalloc(order);
+    if (unlikely(!page)) {
+        if (!(flags & ALLOC_WAIT))
+            return NULL;
+        page = buddy_reclaim_alloc(order);
+        if (!page)
+            return NULL;
+    }
+    page->type = PAGE_ALLOC;
+    page->order = (uint8_t)order;
+    refcount_set(&page->refcount, 1);
+    if (flags & ALLOC_ZERO)
+        memset(page_to_virt(page), 0, (size_t)PAGE_SIZE << order);
     return page;
 }
 
@@ -212,7 +252,7 @@ static bool allocated_block(const struct page *page)
 }
 #endif
 
-void free_page(struct page *page)
+void free_pages(struct page *page)
 {
     unsigned long flags;
     unsigned int order;

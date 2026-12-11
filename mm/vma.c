@@ -1,7 +1,7 @@
 #include <nuvix/mm.h>
 #include <nuvix/pmap.h>
 #include <nuvix/layout.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 #include <nuvix/errno.h>
 #include <nuvix/assert.h>
 #include <nuvix/page.h>
@@ -41,7 +41,8 @@ void vma_unlink(struct vm_struct *vma)
 
 struct vm_struct *vma_alloc(void)
 {
-    struct vm_struct *vma __free(kfree) = kzalloc(sizeof(*vma));
+    struct vm_struct *vma __free(kfree) =
+        kmalloc(sizeof(*vma), ALLOC_WAIT | ALLOC_ZERO);
 
     if (!vma)
         return NULL;

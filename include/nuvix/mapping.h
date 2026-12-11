@@ -81,6 +81,8 @@ size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end);
 
 void mapping_reset(struct mapping *m);
 
+unsigned long mapping_reclaim(unsigned long target);
+
 DECLARE_FREE(cache_page, struct cache_page *, if (_T) mapping_put(_T))
 
 #endif /* ifndef _NUVIX_MAPPING_H */

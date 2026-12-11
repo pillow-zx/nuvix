@@ -1,7 +1,7 @@
 #include <nuvix/assert.h>
 #include <nuvix/errno.h>
 #include <nuvix/radix.h>
-#include <nuvix/slab.h>
+#include <nuvix/alloc.h>
 
 #define RADIX_MAX_HEIGHT ((64U - 1U) / RADIX_BITS)
 
@@ -25,7 +25,7 @@ static inline uint8_t radix_height_for(uint64_t index)
 
 static inline struct radix_node *radix_node_alloc(uint8_t height)
 {
-    struct radix_node *node = kzalloc(sizeof(*node));
+    struct radix_node *node = kmalloc(sizeof(*node), ALLOC_NOWAIT | ALLOC_ZERO);
 
     if (node)
         node->height = height;
