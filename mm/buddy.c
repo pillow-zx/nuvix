@@ -49,7 +49,7 @@ static void buddy_del(struct page *page)
         BIT_CLEAR(free_mask, page->order);
     list_del(&page->node);
     page->type = PAGE_TAIL;
-    page->order = PAGE_ORDER_NONE;
+    page->order = PG_ORDER_NONE;
 }
 
 static void buddy_merge(unsigned long pfn, unsigned int order)
@@ -232,13 +232,13 @@ void free_page(struct page *page)
 #ifdef CONFIG_DEBUG_ALLOC
     for (unsigned long i = 1; i < (1UL << order); ++i)
         Assert(page[i].type == PAGE_TAIL && !atomic_read(&page[i].flags) &&
-                   page[i].order == PAGE_ORDER_NONE &&
+                   page[i].order == PG_ORDER_NONE &&
                    !refcount_read(&page[i].refcount),
                "invalid interior page=%p\n", (void *)&page[i]);
 #endif
 
     atomic_set(&page->flags, 0);
-    page->order = PAGE_ORDER_NONE;
+    page->order = PG_ORDER_NONE;
     if (order == 0) {
         pcpu_free(page);
         return;

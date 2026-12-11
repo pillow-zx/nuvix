@@ -34,7 +34,7 @@ int page_init(void)
             .type = PAGE_RESERVED,
             .flags = ATOMIC_INIT(0),
             .refcount = REFCOUNT_INIT(0),
-            .order = PAGE_ORDER_NONE,
+            .order = PG_ORDER_NONE,
         };
     }
 

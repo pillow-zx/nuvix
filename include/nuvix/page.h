@@ -22,23 +22,25 @@ enum page_type {
 };
 
 #define PG_ICACHE_CLEAN (1U << 0)
-#define PAGE_ORDER_NONE ((unsigned int)-1)
+#define PG_ORDER_NONE UINT8_MAX
 
 struct kmem_cache;
 
 struct page {
     uint8_t type;
+    uint8_t order;
     atomic_t flags;
     refcount_t refcount;
-    unsigned int order;
     struct list_head node;
-    struct {
-        struct kmem_cache *cache;
-        void *freelist;
-        unsigned int inuse;
-        bool frozen;
-    } slab;
-};
+    union {
+        struct {
+            struct kmem_cache *cache;
+            void *freelist;
+            unsigned int inuse;
+            bool frozen;
+        } slab;
+    };
+} __aligned(64);
 
 extern struct page *mem_map;
 extern unsigned long min_pfn, max_pfn;
