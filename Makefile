@@ -145,7 +145,7 @@ OBJCOPY := $(CROSS_COMPILE)objcopy
 OBJDUMP := $(CROSS_COMPILE)objdump
 
 TOOLCHAIN_COMMON_FLAGS :=
-TOOLCHAIN_CFLAGS       := -no-pie
+TOOLCHAIN_CFLAGS       := -no-pie -fno-allow-store-data-races
 endif
 
 # Compile, assemble, and link flags.
@@ -173,6 +173,8 @@ CFLAGS += -ffreestanding -fno-common -nostdlib -nostdinc
 CFLAGS += -fno-stack-protector
 CFLAGS += -fno-delete-null-pointer-checks
 CFLAGS += -fno-strict-aliasing
+CFLAGS += -fno-strict-overflow
+CFLAGS += -fno-asynchronous-unwind-tables -fno-unwind-tables
 CFLAGS += -fno-pic -fno-pie
 CFLAGS += $(TOOLCHAIN_CFLAGS)
 CFLAGS += -MD
