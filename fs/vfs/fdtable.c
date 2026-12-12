@@ -47,7 +47,7 @@ int fd_alloc_from(struct fdtable *fdt, unsigned long min)
     unsigned long flags;
     unsigned long fd;
 
-    if (min >= BITS_PER_LONG)
+    if (WARN(min >= BITS_PER_LONG, "invalid fd lower bound %lu\n", min))
         return -EMFILE;
 
     spin_lock_irqsave(&fdt->lock, flags);

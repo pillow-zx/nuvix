@@ -56,7 +56,8 @@ int irq_register(unsigned int irq, irq_handler_t handler, void *data)
 {
     struct irq_action *action;
 
-    if (!irq || irq > nr_sources || !handler)
+    if (WARN(!irq || irq > nr_sources || !handler,
+             "invalid IRQ registration\n"))
         return -EINVAL;
     action = &irq_actions[irq];
     if (action->handler)
@@ -66,37 +67,33 @@ int irq_register(unsigned int irq, irq_handler_t handler, void *data)
     return 0;
 }
 
-int irq_unregister(unsigned int irq)
+void irq_unregister(unsigned int irq)
 {
     struct irq_action *action;
-    int ret;
 
-    if (!irq || irq > nr_sources)
-        return -EINVAL;
+    if (WARN(!irq || irq > nr_sources, "invalid IRQ %u\n", irq))
+        return;
     Assert(local_irqs_disabled(), "IRQ unregister requires local IRQs off\n");
     action = &irq_actions[irq];
-    if (!action->handler)
-        return -ENOENT;
-    ret = arch_irq_disable(irq);
-    if (ret)
-        return ret;
+    if (WARN(!action->handler, "unregistered IRQ %u\n", irq))
+        return;
+    arch_irq_disable(irq);
     action->handler = NULL;
     action->data = NULL;
-    return 0;
 }
 
-int irq_enable(unsigned int irq)
+void irq_enable(unsigned int irq)
 {
-    if (!irq || irq > nr_sources)
-        return -EINVAL;
-    return arch_irq_enable(irq);
+    if (WARN(!irq || irq > nr_sources, "invalid IRQ %u\n", irq))
+        return;
+    arch_irq_enable(irq);
 }
 
-int irq_disable(unsigned int irq)
+void irq_disable(unsigned int irq)
 {
-    if (!irq || irq > nr_sources)
-        return -EINVAL;
-    return arch_irq_disable(irq);
+    if (WARN(!irq || irq > nr_sources, "invalid IRQ %u\n", irq))
+        return;
+    arch_irq_disable(irq);
 }
 
 void irq_dispatch(unsigned int irq)

@@ -1,3 +1,4 @@
+#include <nuvix/assert.h>
 #include <nuvix/errno.h>
 #include <nuvix/layout.h>
 #include <nuvix/math.h>
@@ -132,7 +133,7 @@ static int tmpfs_unlink(struct inode *dir, struct dentry *dentry)
     assert_mutex_locked(&dir->mutex);
     assert_mutex_locked(&inode->mutex);
     de = tmpfs_find_dirent(dir, dentry->d_name, dentry->d_nlen);
-    if (!de)
+    if (WARN(!de, "missing tmpfs dirent on unlink\n"))
         return -ENOENT;
 
     inode->i_nlink--;
@@ -151,7 +152,7 @@ static int tmpfs_rmdir(struct inode *dir, struct dentry *dentry)
         return -ENOTEMPTY;
 
     de = tmpfs_find_dirent(dir, dentry->d_name, dentry->d_nlen);
-    if (!de)
+    if (WARN(!de, "missing tmpfs dirent on rmdir\n"))
         return -ENOENT;
 
     inode->i_nlink = 0;
@@ -235,20 +236,19 @@ static int tmpfs_rename(struct inode *old_dir, struct dentry *old_dentry,
     assert_mutex_locked(&inode->mutex);
     if (victim)
         assert_mutex_locked(&victim->mutex);
-    if (flags & ~RENAME_NOREPLACE)
-        return -EINVAL;
+    (void)flags;
 
     if (is_dir && victim && !list_empty(&tmpfs_i(victim)->dir.entries))
         return -ENOTEMPTY;
 
     old_de = tmpfs_find_dirent(old_dir, old_dentry->d_name, old_dentry->d_nlen);
-    if (!old_de)
+    if (WARN(!old_de, "missing tmpfs source dirent on rename\n"))
         return -ENOENT;
 
     if (victim) {
         new_de =
             tmpfs_find_dirent(new_dir, new_dentry->d_name, new_dentry->d_nlen);
-        if (!new_de)
+        if (WARN(!new_de, "missing tmpfs target dirent on rename\n"))
             return -ENOENT;
         ihold(inode);
         new_de->inode = inode;

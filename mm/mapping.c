@@ -143,7 +143,7 @@ unsigned long mapping_reclaim(unsigned long target)
     unsigned long reclaimed = 0;
     bool kick = false;
 
-    if (!target || !mutex_trylock(&cache.mutex))
+    if (!mutex_trylock(&cache.mutex))
         return 0;
 
     if (cache.nr_cache > cache.nr_dirty + cache.min_clean) {

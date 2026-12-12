@@ -5,15 +5,17 @@
 
 #define static_assert(expr, msg) _Static_assert(expr, msg)
 
-#define BUILD_BUG_ON(cond) static_assert(!(cond), "BUILD_BUG_ON(" #cond ")")
-
-__noreturn void __panic(const char *fmt, ...) __printf(1, 2);
+void __panic(const char *fmt, ...) __printf(1, 2) __noreturn;
+void __warn(const char *fmt, ...) __printf(1, 2);
 
 #define panic(format, ...)                                                     \
     __panic("%s:%u (%s): " format, __FILE__, (unsigned int)__LINE__,           \
             __func__, ##__VA_ARGS__)
 
-/* Both macros require literal formats; Assert always evaluates cond once. */
+/*
+ * Do not use the Assert macro unless absolutely necessary;
+ * in most cases, WARN should be used as a fallback instead.
+ */
 #define Assert(cond, format, ...)                                              \
     do {                                                                       \
         if (unlikely(!(cond)))                                                 \
@@ -21,6 +23,13 @@ __noreturn void __panic(const char *fmt, ...) __printf(1, 2);
                     (unsigned int)__LINE__, __func__, #cond, ##__VA_ARGS__);   \
     } while (0)
 
-#define TODO() panic("please implement me")
+#define WARN(cond, format, ...)                                                \
+    ({                                                                         \
+        int __warn_cond = !!(cond);                                            \
+        if (unlikely(__warn_cond))                                             \
+            __warn("%s:%u (%s): " format, __FILE__, (unsigned int)__LINE__,    \
+                   __func__, ##__VA_ARGS__);                                   \
+        __warn_cond;                                                           \
+    })
 
 #endif /* ifndef _NUVIX_ASSERT_H */

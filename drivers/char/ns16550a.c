@@ -276,12 +276,8 @@ static int ns16550a_probe(struct device *dev)
     wait_queue_init(&port->rx_wait);
     wait_queue_init(&port->tx_wait);
     mutex_init(&port->tx_lock);
-    Assert(
-        !kfifo_init(&port->rx_fifo, port->rx_buffer, sizeof(port->rx_buffer)),
-        "invalid NS16550A RX FIFO size\n");
-    Assert(
-        !kfifo_init(&port->tx_fifo, port->tx_buffer, sizeof(port->tx_buffer)),
-        "invalid NS16550A TX FIFO size\n");
+    kfifo_init(&port->rx_fifo, port->rx_buffer, sizeof(port->rx_buffer));
+    kfifo_init(&port->tx_fifo, port->tx_buffer, sizeof(port->tx_buffer));
     ret = pmap_map_io(UART_VBASE, mem->start - offset, PAGE_SIZE);
     if (ret)
         goto port;
@@ -291,17 +287,13 @@ static int ns16550a_probe(struct device *dev)
     ret = irq_register(port->irq, ns16550a_irq, port);
     if (ret)
         goto port;
-    ret = irq_enable(port->irq);
-    if (ret)
-        goto irq;
+    irq_enable(port->irq);
     ns16550a_write_reg(port, UART_IER, UART_IER_RX);
 
     dev->drvdata = port;
     ns16550a = port;
     return 0;
 
-irq:
-    Assert(!irq_unregister(port->irq), "NS16550A IRQ unregister failed\n");
 port:
     kfree(port);
     return ret;
@@ -314,8 +306,6 @@ ssize_t ns16550a_read(void *buffer, size_t count)
     unsigned int received;
     int ret;
 
-    if (!count)
-        return 0;
     ret = wait_event_interruptible(
         &port->rx_wait, (received = kfifo_out(&port->rx_fifo, buffer, len)));
     if (ret)
@@ -330,8 +320,6 @@ ssize_t ns16550a_write(const void *buffer, size_t count)
     size_t written = 0;
     int ret;
 
-    if (!count)
-        return 0;
     ret = mutex_lock_interruptible(&port->tx_lock);
     if (ret)
         return ret;

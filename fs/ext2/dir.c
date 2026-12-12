@@ -434,8 +434,6 @@ static int ext2_dir_readdir(struct file *file, struct dirctx *ctx)
     struct page *page __free(page) = NULL;
     char *buf;
 
-    if (!S_ISDIR(inode->i_mode))
-        return -ENOTDIR;
     page = alloc_page(ALLOC_WAIT);
     if (!page)
         return -ENOMEM;

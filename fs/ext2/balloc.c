@@ -6,19 +6,6 @@
 
 #include "ext2.h"
 
-static int ext2_check_params(struct ext2_sb_info *sbi)
-{
-    struct ext2_super_block *es = sbi->s_es;
-
-    if (es->s_first_data_block >= es->s_blocks_count ||
-        es->s_blocks_per_group > sbi->block_size * 8)
-        return -EUCLEAN;
-    if (!es->s_free_blocks_count)
-        return -ENOSPC;
-
-    return 0;
-}
-
 static void ext2_update_free(struct ext2_sb_info *sbi, struct cache_page *dp,
                              uint32_t off, int delta)
 {
@@ -73,9 +60,10 @@ int ext2_alloc_block(struct super_block *sb, uint32_t *blk)
     int ret = -ENOSPC;
 
     mutex_lock(&sbi->mutex);
-    ret = ext2_check_params(sbi);
-    if (ret)
+    if (!es->s_free_blocks_count) {
+        ret = -ENOSPC;
         goto out;
+    }
 
     for (grp = 0, first = es->s_first_data_block; first < es->s_blocks_count;
          grp++, first += es->s_blocks_per_group) {

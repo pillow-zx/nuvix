@@ -383,7 +383,7 @@ void switch_mm(struct mm_struct *mm)
     active = rq->active_mm;
     current->mm = mm;
     mm_grab(mm);
-    pmap_switch(active ? &active->pmap : NULL, mm ? &mm->pmap : NULL);
+    pmap_switch(active ? &active->pmap : NULL, &mm->pmap);
     rq->active_mm = mm;
     __spin_unlock(&rq->lock);
     local_irq_restore(flags);
@@ -526,7 +526,7 @@ void sched_park(void)
         spin_unlock(&task->proc->lock);
     }
     sched_switch();
-    if (preemptible() && task_need_resched(current))
+    if (task_need_resched(current))
         preempt_schedule();
 }
 

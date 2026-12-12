@@ -219,7 +219,7 @@ static int fault_file(struct mm_struct *mm, struct vm_struct *vma, vaddr_t addr,
         vma_file_off(vma, addr) != offset)
         return 0;
 
-    if (fault_anon_try(vma, addr, access, &ret))
+    if (!shared && fault_anon_try(vma, addr, access, &ret))
         return ret;
 
     prot = vma->flags & VM_ACCESS;
@@ -270,7 +270,7 @@ int handle_page_fault(struct mm_struct *mm, vaddr_t addr, unsigned long access)
         goto out;
     }
     addr = ALIGN_DOWN(addr, PAGE_SIZE);
-    if (fault_anon_try(vma, addr, access, &ret))
+    if (!(vma->flags & VM_SHARED) && fault_anon_try(vma, addr, access, &ret))
         goto out;
     if (vma->file)
         ret = fault_file(mm, vma, addr, access, &file);

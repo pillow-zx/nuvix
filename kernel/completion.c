@@ -131,9 +131,7 @@ int wait_for_completion_until(struct completion *completion, uint64_t deadline)
             break;
         }
         if (!armed) {
-            ret = timer_start(&timeout.timer, deadline);
-            if (ret)
-                break;
+            timer_start(&timeout.timer, deadline);
             armed = true;
         }
         prepare_to_wait_locked(&completion->wait, &wait,

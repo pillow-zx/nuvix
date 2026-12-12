@@ -16,14 +16,14 @@ int arch_irq_parse(int node, unsigned int *irq)
     return plic_irq_parse(node, irq);
 }
 
-int arch_irq_enable(unsigned int irq)
+void arch_irq_enable(unsigned int irq)
 {
-    return plic_enable(irq);
+    plic_enable(irq);
 }
 
-int arch_irq_disable(unsigned int irq)
+void arch_irq_disable(unsigned int irq)
 {
-    return plic_disable(irq);
+    plic_disable(irq);
 }
 
 void arch_handle_external_irq(void)

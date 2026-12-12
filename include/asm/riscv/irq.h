@@ -8,13 +8,38 @@
 #include <nuvix/compiler.h>
 #include <nuvix/ctypes.h>
 
-/* Boot-only; leaves sources disabled and returns the highest valid IRQ ID. */
+/**
+ * Initialize the architecture interrupt controller and store the highest valid
+ * IRQ ID in @p nr_irqs. Leaves all sources disabled.
+ * @return 0 on success, or a negative errno on failure.
+ * @pre Boot-only, called once during irq_init(); @p nr_irqs is non-NULL.
+ */
 int arch_irq_init(unsigned int *nr_irqs);
-int arch_irq_parse(int node, unsigned int *irq);
-int arch_irq_enable(unsigned int irq);
-int arch_irq_disable(unsigned int irq);
 
-/* CPU0, hard IRQ context with local IRQs off. */
+/**
+ * Parse one device-tree node's interrupt source into @p irq.
+ * @return 0 on success, or a negative errno on failure.
+ * @pre Boot-only, called after arch_irq_init(); @p irq is non-NULL.
+ */
+int arch_irq_parse(int node, unsigned int *irq);
+
+/**
+ * Unmask interrupt source @p irq in the architecture interrupt controller.
+ * @pre Called after arch_irq_init(); @p irq is within 1..plic_nr_irqs().
+ */
+void arch_irq_enable(unsigned int irq);
+
+/**
+ * Mask delivery of interrupt source @p irq in the architecture interrupt
+ * controller. Does not drain handlers or stop device activity.
+ * @pre Called after arch_irq_init(); @p irq is within 1..plic_nr_irqs().
+ */
+void arch_irq_disable(unsigned int irq);
+
+/**
+ * Claim, dispatch, and complete pending external interrupts from the PLIC.
+ * @pre Runs on CPU0 in hard IRQ context with local IRQs disabled.
+ */
 void arch_handle_external_irq(void);
 
 static __always_inline bool arch_local_irqs_disabled(void)
@@ -47,23 +72,53 @@ static __always_inline void arch_local_irq_restore(unsigned long flags)
         arch_local_irq_disable();
 }
 
-/* Boot-only after buddy_init(), before SMP; leaves all sources disabled. */
+/**
+ * Initialize the RISC-V PLIC and leave all interrupt sources disabled.
+ * @return 0 on success, or a negative errno on failure.
+ * @pre Boot-only, called after buddy_init() and before SMP.
+ */
 int plic_init(void);
 
-/* Boot-only after init; supports one source from this PLIC per device node. */
+/**
+ * Parse one PLIC interrupt source from device-tree node @p node into @p irq.
+ * @return 0 on success, or a negative errno on failure.
+ * @pre Boot-only, called after plic_init(); @p irq is non-NULL.
+ */
 int plic_irq_parse(int node, unsigned int *irq);
 
-/* After init; highest valid source ID, with sources numbered from one. */
+/**
+ * Return the highest valid PLIC interrupt source ID (sources are numbered from
+ * 1).
+ * @pre Called after plic_init().
+ */
 unsigned int plic_nr_irqs(void);
 
-/* After init; routes only to CPU0. Returns -EINVAL for an invalid source. */
-int plic_enable(unsigned int irq);
-/* Masks delivery; does not drain handlers or stop device activity. */
-int plic_disable(unsigned int irq);
+/**
+ * Enable PLIC interrupt source @p irq, routed to CPU0.
+ * @pre Called after plic_init(); @p irq is within 1..plic_nr_irqs().
+ */
+void plic_enable(unsigned int irq);
 
-/* CPU0, hard IRQ context with local IRQs off. Zero means no pending source. */
+/**
+ * Mask PLIC interrupt source @p irq.
+ * Does not drain handlers or stop device activity.
+ * @pre Called after plic_init(); @p irq is within 1..plic_nr_irqs().
+ */
+void plic_disable(unsigned int irq);
+
+/**
+ * Claim the highest-priority pending PLIC interrupt source for CPU0.
+ * @return Pending source ID, or 0 if no interrupt is pending.
+ * @pre Runs on CPU0 in hard IRQ context with local IRQs disabled.
+ */
 unsigned int plic_claim(void);
-/* Complete a nonzero source returned by claim, after handling device state. */
+
+/**
+ * Signal completion of interrupt source @p irq to the PLIC after handling
+ * device state.
+ * @pre Runs on CPU0 in hard IRQ context with local IRQs disabled; @p irq is a
+ *      nonzero source returned by plic_claim().
+ */
 void plic_complete(unsigned int irq);
 
 #endif /* __ASSEMBLER__ */

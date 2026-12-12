@@ -1,4 +1,5 @@
 #include <nuvix/timer.h>
+#include <nuvix/assert.h>
 #include <nuvix/cpu.h>
 #include <nuvix/errno.h>
 #include <nuvix/module.h>
@@ -23,7 +24,7 @@ void timer_init(struct timer *timer, unsigned int cpu_id,
     timer->state = TIMER_IDLE;
 }
 
-int timer_start(struct timer *timer, uint64_t deadline)
+void timer_start(struct timer *timer, uint64_t deadline)
 {
     unsigned int cpu_id = timer->cpu_id;
     struct timers *base = &timers[cpu_id];
@@ -33,9 +34,9 @@ int timer_start(struct timer *timer, uint64_t deadline)
     bool first = true;
 
     spin_lock_irqsave(&base->drain.lock, flags);
-    if (timer->state != TIMER_IDLE) {
+    if (WARN(timer->state != TIMER_IDLE, "timer already active\n")) {
         spin_unlock_irqrestore(&base->drain.lock, flags);
-        return -EBUSY;
+        return;
     }
     timer->deadline = deadline;
     timer->sequence = base->next_sequence++;
@@ -64,7 +65,6 @@ int timer_start(struct timer *timer, uint64_t deadline)
         else
             IFDEF(CONFIG_SMP, cpu_send_resched(cpu_id));
     }
-    return 0;
 }
 
 static void remove_timer_locked(struct timers *base, struct timer *timer)

@@ -14,7 +14,7 @@ struct inode *i_alloc(struct super_block *sb)
 {
     struct inode *inode;
 
-    inode = (sb && sb->s_ops && sb->s_ops->alloc_inode)
+    inode = sb->s_ops->alloc_inode
                 ? sb->s_ops->alloc_inode(sb)
                 : kmalloc(sizeof(*inode), ALLOC_WAIT | ALLOC_ZERO);
     if (!inode)
@@ -53,7 +53,7 @@ void iput(struct inode *inode)
         wake_up_all(&icache_wait);
         spin_unlock(&icache_lock);
     }
-    if (inode->i_sb && inode->i_sb->s_ops && inode->i_sb->s_ops->destroy_inode)
+    if (inode->i_sb->s_ops->destroy_inode)
         inode->i_sb->s_ops->destroy_inode(inode);
     else
         kfree(inode);

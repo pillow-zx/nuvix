@@ -129,9 +129,7 @@ static int futex_wait(uint32_t *addr, uint32_t val, const uint64_t *deadline)
     if (deadline) {
         timeout.waiter = &waiter;
         timer_init(&timeout.timer, current_cpu_id(), futex_timeout_wake);
-        ret = timer_start(&timeout.timer, *deadline);
-        if (ret)
-            return ret;
+        timer_start(&timeout.timer, *deadline);
     }
 
     for (;;) {
@@ -216,17 +214,6 @@ int futex_wake(uint32_t *addr, unsigned int nr_wake)
     return woken;
 }
 
-static int futex_cmpxchg_u32(uint32_t *observed, uint32_t *addr,
-                             uint32_t expected, uint32_t desired)
-{
-    if ((uintptr_t)addr & (sizeof(*addr) - 1))
-        return -EINVAL;
-    if (!access_ok(addr, sizeof(*addr)) || !current->mm)
-        return -EFAULT;
-
-    return __futex_cmpxchg_u32(observed, addr, expected, desired);
-}
-
 static int futex_death(uint32_t *addr, bool pending)
 {
     uint32_t tid = task_pid_nr(current, PIDTYPE_TID);
@@ -247,7 +234,7 @@ static int futex_death(uint32_t *addr, bool pending)
             return 0;
 
         desired = (word & FUTEX_WAITERS) | FUTEX_OWNER_DIED;
-        ret = futex_cmpxchg_u32(&observed, addr, word, desired);
+        ret = __futex_cmpxchg_u32(&observed, addr, word, desired);
         if (ret)
             return ret;
         if (observed == word)

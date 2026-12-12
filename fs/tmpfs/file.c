@@ -38,8 +38,6 @@ static ssize_t tmpfs_file_read(struct kiocb *iocb, struct kiov *iov)
     size_t done = 0;
     int ret = 0;
 
-    if (pos < 0)
-        return -EINVAL;
     while (iov->count) {
         struct cache_page *cp __free(cache_page) = NULL;
         size_t off = (size_t)(pos % PAGE_SIZE);
@@ -126,17 +124,11 @@ static ssize_t tmpfs_file_write(struct kiocb *iocb, struct kiov *iov)
     size_t done = 0;
     int ret = 0;
 
-    if (!iov->count)
-        return 0;
     mutex_lock(&ti->wlock);
     if (iocb->flags & IOCB_APPEND) {
         mutex_lock(&inode->mutex);
         pos = inode->i_size;
         mutex_unlock(&inode->mutex);
-    }
-    if (pos < 0) {
-        ret = -EINVAL;
-        goto out;
     }
     while (iov->count) {
         size_t nr =
@@ -158,7 +150,6 @@ static ssize_t tmpfs_file_write(struct kiocb *iocb, struct kiov *iov)
         pos += copied;
         iocb->pos = pos;
     }
-out:
     mutex_unlock(&ti->wlock);
     return done ? (ssize_t)done : ret;
 }

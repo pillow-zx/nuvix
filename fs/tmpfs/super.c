@@ -1,3 +1,4 @@
+#include <nuvix/assert.h>
 #include <nuvix/errno.h>
 #include <nuvix/layout.h>
 #include <nuvix/math.h>
@@ -26,6 +27,7 @@ void tmpfs_uncharge_blocks(struct tmpfs_sb *tsb, uint64_t nr)
     if (!nr)
         return;
     mutex_lock(&tsb->mutex);
+    WARN(tsb->used_blocks < nr, "tmpfs block accounting underflow\n");
     tsb->used_blocks = tsb->used_blocks > nr ? tsb->used_blocks - nr : 0;
     mutex_unlock(&tsb->mutex);
 }
@@ -77,9 +79,9 @@ static void tmpfs_destroy_inode(struct inode *inode)
         kfree(ti->target);
     }
 
-    if (inode->i_ino) {
+    if (!WARN(!inode->i_ino, "tmpfs inode without ino\n")) {
         mutex_lock(&tsb->mutex);
-        if (tsb->used_inodes)
+        if (!WARN(!tsb->used_inodes, "tmpfs inode accounting underflow\n"))
             tsb->used_inodes--;
         mutex_unlock(&tsb->mutex);
     }

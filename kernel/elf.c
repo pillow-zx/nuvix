@@ -96,6 +96,10 @@ static int elf_check_phdrs(const struct elf64_ehdr *ehdr,
             if (have_load || phdr->p_offset != ehdr->e_phoff ||
                 phdr->p_filesz != phsize || phdr->p_memsz != phsize)
                 return -ENOEXEC;
+        } else if (phdr->p_type == PT_INTERP) {
+            if (phdr->p_filesz < 2 || phdr->p_filesz > PATH_MAX ||
+                !file_range_valid(phdr->p_offset, phdr->p_filesz))
+                return -ENOEXEC;
         } else if (phdr->p_type == PT_GNU_STACK) {
             if ((phdr->p_flags & PF_X) ||
                 (phdr->p_flags & ~(PF_R | PF_W | PF_X)))
@@ -288,6 +292,8 @@ static int load_interp(struct mm_struct *mm, struct file *executable,
     ret = read_exact(executable, path, phdr->p_filesz, phdr->p_offset);
     if (ret)
         return ret;
+    if (path[phdr->p_filesz - 1] != '\0')
+        return -ENOEXEC;
     file = vfs_open(AT_FDCWD, path, O_RDONLY);
     if (IS_ERR(file))
         return PTR_ERR(move(file));

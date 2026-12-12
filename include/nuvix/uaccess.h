@@ -12,8 +12,9 @@ static __always_inline void pagefault_disable(void)
 {
     int count = READ_ONCE(current->pagefault_disabled);
 
-    IFDEF(CONFIG_DEBUG_CONTEXT,
-          Assert(count < __INT_MAX__, "pagefault_disabled overflow\n"));
+#ifdef CONFIG_DEBUG_CONTEXT
+    Assert(count < __INT_MAX__, "pagefault_disabled overflow\n");
+#endif
     WRITE_ONCE(current->pagefault_disabled, count + 1);
     barrier();
 }
@@ -24,8 +25,9 @@ static __always_inline void pagefault_enable(void)
 
     barrier();
     count = READ_ONCE(current->pagefault_disabled);
-    IFDEF(CONFIG_DEBUG_CONTEXT,
-          Assert(count > 0, "pagefault_disabled underflow\n"));
+#ifdef CONFIG_DEBUG_CONTEXT
+    Assert(count > 0, "pagefault_disabled underflow\n");
+#endif
     WRITE_ONCE(current->pagefault_disabled, count - 1);
 }
 
@@ -39,8 +41,11 @@ static __always_inline bool faulthandler_disabled(void)
     return pagefault_disabled() || preempt_count() != 0;
 }
 
-/* Range check only; mapping and permissions are checked by the actual access. */
-static inline bool access_ok(const void *addr, size_t size)
+/**
+ * Check whether [@p addr, @p addr + @p size) lies within user address space.
+ * Range check only; mapping and permissions are checked by the actual access.
+ */
+static __always_inline __must_check bool access_ok(const void *addr, size_t size)
 {
     uintptr_t start = (uintptr_t)addr;
 
@@ -48,25 +53,54 @@ static inline bool access_ok(const void *addr, size_t size)
            size <= UVADDR_END - start;
 }
 
-/*
- * Copy in the current user task's address space; kernel buffers must be valid
- * for size bytes. Return the number of bytes not copied, including size for an
- * invalid user range or a kernel task. Zero size succeeds without accessing
- * either pointer. copy_from_user zeroes the destination
- * when rejecting the copy. Copies of exactly 1, 2, 4 or 8 bytes use one
- * load/store pair when both pointers are naturally aligned to that size.
- * Other copies do not guarantee a coherent snapshot.
+/**
+ * Copy @p size bytes from user pointer @p src into kernel buffer @p dst.
+ * Zeroes any uncopied tail of @p dst on failure. Zero @p size succeeds without
+ * accessing either pointer. Copies of 1, 2, 4, or 8 bytes use a single load/store
+ * pair when both pointers are naturally aligned; other copies do not guarantee
+ * a coherent snapshot.
+ *
+ * @return Number of bytes not copied (0 on success, @p size for an invalid
+ *         user range).
+ * @pre Current task has a valid user address space (current->mm != NULL);
+ *      @p dst is valid for @p size bytes.
  */
 size_t __must_check copy_from_user(void *dst, const void *src, size_t size);
+
+/**
+ * Copy @p size bytes from user pointer @p src into kernel buffer @p dst with
+ * page faults disabled. Zero @p size succeeds without accessing either pointer.
+ * Does not zero @p dst on failure.
+ *
+ * @return Number of bytes not copied (0 on success, @p size for an invalid
+ *         user range).
+ * @pre Current task has a valid user address space (current->mm != NULL);
+ *      @p dst is valid for @p size bytes.
+ */
 size_t __must_check copy_from_user_nofault(void *dst, const void *src,
                                            size_t size);
+
+/**
+ * Copy @p size bytes from kernel buffer @p src into user pointer @p dst.
+ * Zero @p size succeeds without accessing either pointer. Copies of 1, 2, 4, or
+ * 8 bytes use a single load/store pair when both pointers are naturally aligned;
+ * other copies do not guarantee a coherent snapshot.
+ *
+ * @return Number of bytes not copied (0 on success, @p size for an invalid
+ *         user range).
+ * @pre Current task has a valid user address space (current->mm != NULL);
+ *      @p src is valid for @p size bytes.
+ */
 size_t __must_check copy_to_user(void *dst, const void *src, size_t size);
 
-/*
- * Copy a NUL-terminated string from the current user task into a kernel
- * buffer. At most count bytes are written, including the terminating NUL.
- * Return the string length excluding the NUL on success, -EFAULT if user
- * memory cannot be read, or count if no NUL was found within count bytes.
+/**
+ * Copy a NUL-terminated string from user pointer @p src into kernel buffer
+ * @p dst. At most @p count bytes are written, including the terminating NUL.
+ *
+ * @return String length excluding the NUL on success, @p count if no NUL was
+ *         found within @p count bytes, or -EFAULT if user memory cannot be read.
+ * @pre Current task has a valid user address space (current->mm != NULL);
+ *      @p dst is valid for @p count bytes.
  */
 ssize_t __must_check strncpy_from_user(char *dst, const char *src,
                                        size_t count);

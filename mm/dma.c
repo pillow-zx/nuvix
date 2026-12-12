@@ -1,17 +1,16 @@
 #include <nuvix/alloc.h>
+#include <nuvix/assert.h>
 #include <nuvix/dma.h>
 #include <nuvix/errno.h>
 #include <nuvix/page.h>
 #include <asm/dma.h>
 
-void *dma_alloc_coherent(int order, dma_t *dma_addr)
+void *dma_alloc_coherent(unsigned int order, dma_t *dma_addr)
 {
     struct page *page;
     paddr_t paddr;
 
-    if (order < 0)
-        return NULL;
-    page = alloc_pages((unsigned int)order, ALLOC_NOWAIT | ALLOC_ZERO);
+    page = alloc_pages(order, ALLOC_NOWAIT | ALLOC_ZERO);
 
     if (!page)
         return NULL;
@@ -30,8 +29,9 @@ void dma_free_coherent(void *cpu_addr)
 int dma_map_page(const struct page *page, size_t offset, size_t length,
                  enum dma_direction direction, dma_t *dma_addr)
 {
-    if (direction != DMA_TO_DEVICE && direction != DMA_FROM_DEVICE &&
-        direction != DMA_BIDIRECTIONAL)
+    if (WARN(direction != DMA_TO_DEVICE && direction != DMA_FROM_DEVICE &&
+                 direction != DMA_BIDIRECTIONAL,
+             "invalid dma direction\n"))
         return -EINVAL;
     (void)length;
     *dma_addr = arch_phys_to_dma(page_to_phys(page) + offset);

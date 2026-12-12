@@ -78,7 +78,7 @@ void arch_remote_flush_tlb_range(struct pmap *pmap, uint64_t cpumask,
     size_t size = range_len(range);
     uint16_t asid = arch_pmap_asid(pmap);
 
-    if (!size || size > TLB_FLUSH_RANGE_MAX)
+    if (size > TLB_FLUSH_RANGE_MAX)
         remote_flush(cpumask, false, 0, 0, asid);
     else
         remote_flush(cpumask, false, range.start, size, asid);

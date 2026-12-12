@@ -104,16 +104,10 @@ void blk_read(struct blkdev *dev, struct blkio *ios, unsigned int nr)
 {
     unsigned int start = 0;
 
-    if (!dev) {
-        for (unsigned int i = 0; i < nr; ++i)
-            ios[i].error = -ENODEV;
-        return;
-    }
-
     for (unsigned int i = 0; i < nr; ++i) {
         uint64_t sector = ios[i].sector;
 
-        if (ios[i].page && sector < dev->sectors &&
+        if (sector < dev->sectors &&
             PAGE_SIZE / BLK_SECTOR_SIZE <= dev->sectors - sector)
             continue;
         ios[i].error = -EINVAL;
@@ -129,16 +123,10 @@ void blk_write(struct blkdev *dev, struct blkio *ios, unsigned int nr)
 {
     unsigned int start = 0;
 
-    if (!dev) {
-        for (unsigned int i = 0; i < nr; ++i)
-            ios[i].error = -ENODEV;
-        return;
-    }
-
     for (unsigned int i = 0; i < nr; ++i) {
         uint64_t sector = ios[i].sector;
 
-        if (ios[i].page && sector < dev->sectors &&
+        if (sector < dev->sectors &&
             PAGE_SIZE / BLK_SECTOR_SIZE <= dev->sectors - sector)
             continue;
         ios[i].error = -EINVAL;
@@ -152,5 +140,5 @@ void blk_write(struct blkdev *dev, struct blkio *ios, unsigned int nr)
 
 int blk_flush(struct blkdev *dev)
 {
-    return dev ? dev->ops->flush(dev) : -ENODEV;
+    return dev->ops->flush(dev);
 }

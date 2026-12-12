@@ -30,9 +30,7 @@ int sleep_until(uint64_t deadline)
         return 0;
     init_completion(&waiter.done);
     timer_init(&waiter.timer, current_cpu_id(), sleep_complete);
-    ret = timer_start(&waiter.timer, deadline);
-    if (ret)
-        return ret;
+    timer_start(&waiter.timer, deadline);
     ret = wait_for_completion_interruptible(&waiter.done);
     timer_cancel_sync(&waiter.timer);
     return ret == -ERESTARTSYS ? -EINTR : ret;

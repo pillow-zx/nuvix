@@ -43,9 +43,6 @@ static ssize_t pipe_read(struct kiocb *iocb, struct kiov *iov)
     size_t done = 0;
     int ret = 0;
 
-    if (!FILE_READ(file))
-        return -EBADF;
-
     ret = mutex_lock_interruptible(&pipe->mutex);
     if (ret)
         return ret;
@@ -105,9 +102,6 @@ static ssize_t pipe_write(struct kiocb *iocb, struct kiov *iov)
     unsigned long flags;
     size_t done = 0;
     int ret;
-
-    if (!FILE_WRITE(file))
-        return -EBADF;
 
     ret = mutex_lock_interruptible(&pipe->mutex);
     if (ret)
@@ -276,13 +270,13 @@ static int pipe_alloc(struct file **rfile, struct file **wfile,
         return -ENOMEM;
     pipe->inode = i_alloc(&pipe_sb);
     pipe->buffer = kmalloc(PIPE_BUF_SIZE, ALLOC_WAIT);
-    pipe->inode->i_nlink = 1;
     if (!pipe->inode || !pipe->buffer)
         goto nomem;
     mutex_init(&pipe->mutex);
     wait_queue_init(&pipe->wq);
     pipe->inode->i_ino = (uint64_t)atomic_inc_return(&pipe_ino);
     pipe->inode->i_mode = S_IFIFO | 0600;
+    pipe->inode->i_nlink = 1;
     pipe->inode->i_ops = &pipe_inode_ops;
     pipe->inode->i_fops = &pipe_fops;
     pipe->readers = 1;

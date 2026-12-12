@@ -31,7 +31,7 @@ void timer_init(struct timer *timer, unsigned int cpu_id,
  * hard IRQ context and must only perform short, non-sleeping notifications.
  * Keep timer and callback context alive through execution or synchronous cancel.
  */
-int timer_start(struct timer *timer, uint64_t deadline);
+void timer_start(struct timer *timer, uint64_t deadline);
 /* IRQ-safe: 1 if removed, 0 if idle, -EBUSY if executing and still needs drain. */
 int timer_cancel(struct timer *timer);
 /*

@@ -1,9 +1,9 @@
 #ifndef _NUVIX_KFIFO_H
 #define _NUVIX_KFIFO_H
 
+#include <nuvix/assert.h>
 #include <nuvix/atomic.h>
 #include <nuvix/ctypes.h>
-#include <nuvix/errno.h>
 #include <nuvix/math.h>
 #include <nuvix/string.h>
 
@@ -21,16 +21,14 @@ struct kfifo {
     uint8_t *data;
 };
 
-static inline int kfifo_init(struct kfifo *fifo, void *buffer,
-                             unsigned int size)
+static inline void kfifo_init(struct kfifo *fifo, void *buffer,
+                              unsigned int size)
 {
-    if (size < 2 || !IS_POWER_OF_2(size))
-        return -EINVAL;
+    Assert(size >= 2 && IS_POWER_OF_2(size), "invalid kfifo size %u\n", size);
     fifo->in = 0;
     fifo->out = 0;
     fifo->mask = size - 1;
     fifo->data = buffer;
-    return 0;
 }
 
 static inline void kfifo_reset(struct kfifo *fifo)

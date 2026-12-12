@@ -135,14 +135,12 @@ static uint64_t asid_get(struct pmap *pmap, unsigned int cpu, bool *flush)
     return ctx;
 }
 
-bool asid_switch(struct pmap *prev, struct pmap *next)
+bool asid_switch(struct pmap *next)
 {
     unsigned int cpu = current_cpu_id();
 
     if (!rvasid.nr_asids)
         return false;
-    if (prev == next)
-        return true;
     if (!next) {
         csr_write(satp, SATP_SV39 | (kernel_pgd >> PAGE_SHIFT));
         store_release(&rvasid.active[cpu], 0);

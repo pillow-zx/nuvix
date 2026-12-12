@@ -47,7 +47,8 @@ static int ext2_check_super(struct ext2_sb_info *sbi)
     if (isize < EXT2_GOOD_OLD_INODE_SIZE || isize > bsize || bsize % isize)
         return -EINVAL;
     if (!es->s_blocks_count || !es->s_inodes_count || !es->s_blocks_per_group ||
-        !es->s_inodes_per_group)
+        !es->s_inodes_per_group || es->s_first_data_block >= es->s_blocks_count ||
+        es->s_blocks_per_group > bsize * 8)
         return -EINVAL;
 
     sbi->block_size = bsize;

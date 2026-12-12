@@ -89,7 +89,6 @@ long sys_rt_sigreturn(struct trap_frame *frame)
     /* Linux leaves the configuration unchanged on restore validation errors. */
     (void)signal_set_stack(&sf.uc.uc_stack, frame->regs[2]);
     preempt_disable();
-    frame->sstatus = (frame->sstatus & ~SSTATUS_FS) | SSTATUS_FS_CLEAN;
     memcpy(task->ctx.fregs, sc->sc_fpregs.f, sizeof(task->ctx.fregs));
     task->ctx.fcsr = sc->sc_fpregs.fcsr;
     fstate_restore(task, frame);

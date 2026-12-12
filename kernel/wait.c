@@ -10,8 +10,10 @@ void prepare_to_wait_locked(struct wait_queue *queue, struct wait_entry *entry,
                             unsigned int state)
 {
     assert_spin_locked(&queue->lock);
-    if (list_empty(&entry->node))
-        list_add_tail(&entry->node, &queue->waiters);
+#ifdef CONFIG_DEBUG_CONTEXT
+    Assert(list_empty(&entry->node), "wait entry already queued\n");
+#endif
+    list_add_tail(&entry->node, &queue->waiters);
     sched_set_sleep(state);
 }
 

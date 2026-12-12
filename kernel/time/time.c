@@ -88,14 +88,11 @@ int time_ticks_from_ns(uint64_t ns, uint64_t *ticks)
     return 0;
 }
 
-int time_ticks_from_timespec(const struct timespec64 *ts, uint64_t *ticks)
+static int ticks_from_timespec(const struct timespec64 *ts, uint64_t *ticks)
 {
     uint64_t value, fraction;
     int ret;
 
-    if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
-        ts->tv_nsec >= (int64_t)NSEC_PER_SEC)
-        return -EINVAL;
     if (check_mul_overflow((uint64_t)ts->tv_sec, (uint64_t)timebase_frequency,
                            &value))
         return -EOVERFLOW;
@@ -106,6 +103,14 @@ int time_ticks_from_timespec(const struct timespec64 *ts, uint64_t *ticks)
         return -EOVERFLOW;
     *ticks = value;
     return 0;
+}
+
+int time_ticks_from_timespec(const struct timespec64 *ts, uint64_t *ticks)
+{
+    if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+        ts->tv_nsec >= (int64_t)NSEC_PER_SEC)
+        return -EINVAL;
+    return ticks_from_timespec(ts, ticks);
 }
 
 void time_get_monotonic(struct timespec64 *ts)
@@ -162,7 +167,7 @@ int time_realtime_to_ticks(const struct timespec64 *ts, uint64_t *ticks)
         *ticks = 0;
         return 0;
     }
-    ret = time_ticks_from_timespec(&elapsed, &delta);
+    ret = ticks_from_timespec(&elapsed, &delta);
     if (ret)
         return ret;
     if (check_add_overflow(rt_base_ticks, delta, &delta))

@@ -1,3 +1,4 @@
+#include <nuvix/assert.h>
 #include <nuvix/chardev.h>
 #include <nuvix/errno.h>
 #include <nuvix/layout.h>
@@ -61,8 +62,6 @@ static int tmpfs_setsize(struct inode *inode, loff_t nsize)
     size_t tail_off = (size_t)(tail % PAGE_SIZE);
 
     assert_mutex_locked(&inode->mutex);
-    if (nsize < 0)
-        return -EINVAL;
 
     if (tail_off) {
         struct cache_page *cp __free(cache_page) =
@@ -83,6 +82,7 @@ static int tmpfs_setsize(struct inode *inode, loff_t nsize)
         size_t purged = mapping_purge(&inode->i_mapping, first, UINT64_MAX);
         uint64_t sectors = (uint64_t)purged * (PAGE_SIZE / 512);
 
+        WARN(inode->i_blocks < sectors, "tmpfs i_blocks underflow\n");
         inode->i_blocks =
             inode->i_blocks > sectors ? inode->i_blocks - sectors : 0;
         tmpfs_uncharge_blocks(tsb, purged);

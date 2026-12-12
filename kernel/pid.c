@@ -329,8 +329,6 @@ void pid_discard(struct task *task)
 
 void pid_publish(struct task *task)
 {
-    if (!task->proc)
-        return;
     spin_lock(&pid_lock);
     Assert(hlist_empty(&task->tid->tasks[PIDTYPE_TID]),
            "TID already has a task\n");

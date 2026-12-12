@@ -19,7 +19,7 @@ static __always_inline bool range_empty(struct range r)
 
 static __always_inline uint64_t range_len(struct range r)
 {
-    return range_empty(r) ? 0 : r.end - r.start;
+    return r.end - r.start;
 }
 
 static __always_inline bool range_contains(struct range r, uint64_t addr)

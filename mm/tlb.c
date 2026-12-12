@@ -9,8 +9,6 @@ void flush_tlb_range(struct pmap *pmap, struct range range)
     unsigned int cpu;
     uint64_t mask;
 
-    if (range_empty(range))
-        return;
     preempt_disable();
     cpu = current_cpu_id();
     smp_mb();

@@ -250,31 +250,28 @@ unsigned int plic_nr_irqs(void)
     return plic.nr_irqs;
 }
 
-static int plic_toggle(unsigned int irq, bool enable)
+static void plic_toggle(unsigned int irq, bool enable)
 {
     volatile uint32_t *reg;
     uint32_t mask, value;
     unsigned long flags;
 
-    if (!irq || irq > plic.nr_irqs)
-        return -EINVAL;
     reg = plic.enable + irq / PLIC_BITS_PER_WORD;
     mask = 1U << (irq % PLIC_BITS_PER_WORD);
     spin_lock_irqsave(&plic.enable_lock, flags);
     value = readl(reg);
     writel(enable ? value | mask : value & ~mask, reg);
     spin_unlock_irqrestore(&plic.enable_lock, flags);
-    return 0;
 }
 
-int plic_enable(unsigned int irq)
+void plic_enable(unsigned int irq)
 {
-    return plic_toggle(irq, true);
+    plic_toggle(irq, true);
 }
 
-int plic_disable(unsigned int irq)
+void plic_disable(unsigned int irq)
 {
-    return plic_toggle(irq, false);
+    plic_toggle(irq, false);
 }
 
 unsigned int plic_claim(void)

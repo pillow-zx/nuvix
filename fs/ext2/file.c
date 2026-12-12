@@ -129,8 +129,6 @@ static ssize_t ext2_file_read(struct kiocb *iocb, struct kiov *iov)
     size_t done = 0;
     int ret = 0;
 
-    if (pos < 0)
-        return -EINVAL;
     while (iov->count) {
         size_t off = pos % PAGE_SIZE;
         size_t len =
@@ -274,17 +272,11 @@ static ssize_t ext2_file_write(struct kiocb *iocb, struct kiov *iov)
     size_t done = 0;
     int ret = 0;
 
-    if (!iov->count)
-        return 0;
     mutex_lock(&info->wlock);
     if (iocb->flags & IOCB_APPEND) {
         mutex_lock(&inode->mutex);
         pos = inode->i_size;
         mutex_unlock(&inode->mutex);
-    }
-    if (pos < 0) {
-        ret = -EINVAL;
-        goto out;
     }
     if ((uint64_t)pos > UINT32_MAX || iov->count > UINT32_MAX - (uint64_t)pos) {
         ret = -EFBIG;

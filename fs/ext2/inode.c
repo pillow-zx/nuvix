@@ -40,7 +40,6 @@ static int ext2_inode_location(struct super_block *sb, uint32_t ino,
 static int ext2_read_inode(struct super_block *sb, uint32_t ino,
                            struct ext2_inode *raw)
 {
-    struct ext2_sb_info *sbi = ext2_sb_info(sb);
     struct cache_page *cp __free(cache_page) = NULL;
     uint64_t blk;
     uint32_t off;
@@ -49,8 +48,6 @@ static int ext2_read_inode(struct super_block *sb, uint32_t ino,
     ret = ext2_inode_location(sb, ino, &blk, &off);
     if (ret)
         return ret;
-    if (off + sizeof(*raw) > sbi->block_size)
-        return -EINVAL;
     cp = ext2_get_block(sb, blk);
     if (IS_ERR(cp))
         return PTR_ERR(move(cp));

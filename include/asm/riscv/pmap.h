@@ -53,7 +53,7 @@ struct pmap;
 extern paddr_t kernel_pgd;
 
 #ifdef CONFIG_RISCV_ASID
-bool asid_switch(struct pmap *prev, struct pmap *next);
+bool asid_switch(struct pmap *next);
 #endif
 
 static __always_inline pte_t pte_make(paddr_t paddr, uint64_t flags)

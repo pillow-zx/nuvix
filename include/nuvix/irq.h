@@ -11,30 +11,55 @@
 
 typedef void (*irq_handler_t)(void *data);
 
-/* Boot-only after irq_init(); resolves one device node's interrupt source. */
+/**
+ * Resolve one device-tree node's interrupt source into @p irq.
+ *
+ * @return 0 on success, or a negative errno if @p node has no valid IRQ source.
+ * @pre Boot-only, called after irq_init(); @p irq is non-NULL.
+ */
 int irq_parse(int node, unsigned int *irq);
 
-/*
- * After irq_init(), before SMP, with local IRQs off; one handler per source.
- * Handler/data must remain alive until unregistered, or for the kernel's lifetime.
- * Does not enable the hardware source.
- * Returns -EINVAL for invalid arguments, -EEXIST for an already bound source.
+/**
+ * Bind @p handler and @p data to interrupt source @p irq.
+ * Does not enable the hardware source. @p handler and @p data must remain alive
+ * until unregistered, or for the kernel's lifetime.
+ *
+ * @return 0 on success, or -EEXIST if @p irq is already bound.
+ * @pre Called after irq_init(), before SMP, with local IRQs disabled; @p irq is
+ *      within the valid source range (1..nr_sources) and @p handler is non-NULL.
  */
 int irq_register(unsigned int irq, irq_handler_t handler, void *data);
 
-/*
- * Before SMP, with local IRQs off; masks the source and clears handler/data.
- * Does not stop device activity. Returns -EINVAL for an invalid IRQ,
- * -ENOENT for an unbound source, or the controller's disable error.
+/**
+ * Mask interrupt source @p irq and clear its registered handler and data.
+ * Does not stop device activity.
+ *
+ * @pre Called before SMP with local IRQs disabled; @p irq is within the valid
+ *      source range and currently bound.
  */
-int irq_unregister(unsigned int irq);
+void irq_unregister(unsigned int irq);
 
-/* After irq_init(); returns -EINVAL for an invalid IRQ. */
-int irq_enable(unsigned int irq);
-/* Masks delivery; does not drain handlers or stop device activity. */
-int irq_disable(unsigned int irq);
+/**
+ * Unmask interrupt source @p irq in the interrupt controller.
+ *
+ * @pre Called after irq_init(); @p irq is within the valid source range.
+ */
+void irq_enable(unsigned int irq);
 
-/* Hard IRQ context; invokes the handler, which must not sleep. */
+/**
+ * Mask delivery of interrupt source @p irq.
+ * Does not drain handlers or stop device activity.
+ *
+ * @pre Called after irq_init(); @p irq is within the valid source range.
+ */
+void irq_disable(unsigned int irq);
+
+/**
+ * Dispatch interrupt source @p irq to its registered handler.
+ *
+ * @pre Hard IRQ context; the registered handler must not sleep; @p irq is
+ *      within the valid source range.
+ */
 void irq_dispatch(unsigned int irq);
 
 #endif /* _NUVIX_IRQ_H */

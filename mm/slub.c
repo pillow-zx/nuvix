@@ -1,5 +1,3 @@
-#define pr_fmt(fmt) "slub: " fmt
-
 #include <nuvix/assert.h>
 #include <nuvix/bitops.h>
 #include <nuvix/cpu.h>
@@ -7,7 +5,6 @@
 #include <nuvix/macro.h>
 #include <nuvix/module.h>
 #include <nuvix/page.h>
-#include <nuvix/printk.h>
 #include <nuvix/sched.h>
 #include <nuvix/alloc.h>
 #include <nuvix/spinlock.h>
@@ -298,8 +295,6 @@ void *kmalloc(size_t size, unsigned long flags)
         ptr = cache_alloc(&caches[index], flags & ALLOC_WAIT);
     } else {
         order = flsl((size - 1) >> PAGE_SHIFT);
-        if (order >= CONFIG_MAX_ORDER)
-            return NULL;
         page = alloc_pages(order, flags & ALLOC_WAIT);
         if (!page)
             return NULL;
@@ -318,15 +313,17 @@ void kfree(const void *ptr)
     if (unlikely(!ptr))
         return;
     page = phys_to_page(__pa((uintptr_t)ptr));
-    if (!page || (page->type != PAGE_SLAB && page->type != PAGE_KMALLOC)) {
-        pr_warn("reject free object=%p\n", (void *)ptr);
-        return;
-    }
-    if (page->type == PAGE_KMALLOC) {
-        if ((uintptr_t)ptr != __va(page_to_phys(page))) {
-            pr_warn("reject large free object=%p\n", (void *)ptr);
-            return;
-        }
+
+#ifdef CONFIG_DEBUG_ALLOC
+    Assert(page && (page->type == PAGE_SLAB || page->type == PAGE_KMALLOC),
+           "invalid free object=%p\n", (void *)ptr);
+#endif
+
+    if (unlikely(page->type == PAGE_KMALLOC)) {
+#ifdef CONFIG_DEBUG_ALLOC
+        Assert((uintptr_t)ptr == __va(page_to_phys(page)),
+               "invalid large free object=%p\n", (void *)ptr);
+#endif
         page->type = PAGE_ALLOC;
         free_pages(page);
         return;

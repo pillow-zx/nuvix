@@ -70,8 +70,6 @@ static __always_inline void arch_local_flush_tlb_page_asid(vaddr_t addr,
 
 static inline void __local_flush_tlb_range(struct range range)
 {
-    if (range_empty(range))
-        return;
     if (range_len(range) > TLB_FLUSH_RANGE_MAX) {
         arch_local_flush_tlb_all();
         return;
@@ -83,8 +81,6 @@ static inline void __local_flush_tlb_range(struct range range)
 static inline void __local_flush_tlb_range_asid(struct range range,
                                                 uint16_t asid)
 {
-    if (range_empty(range))
-        return;
     if (range_len(range) > TLB_FLUSH_RANGE_MAX) {
         arch_local_flush_tlb_asid(asid);
         return;

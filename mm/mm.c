@@ -73,7 +73,7 @@ static int mm_clone_vma(struct mm_struct *dst, struct mm_struct *src,
     INIT_LIST_HEAD(&vma->mnode);
     vma->file = fget(old->file);
     ret = vma_insert(dst, vma);
-    if (ret)
+    if (WARN(ret, "mm_clone_vma failed to insert vma\n"))
         return ret;
     if (!(old->flags & VM_SHARED)) {
         ret = pmap_copy(&dst->pmap, &src->pmap,

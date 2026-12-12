@@ -74,8 +74,6 @@ bool proc_remove_thread(struct task *task)
     struct proc *proc = task->proc;
     bool empty;
 
-    if (task == current)
-        task_acct_flush();
     spin_lock(&proc->lock);
     proc->utime += READ_ONCE(task->utime);
     proc->stime += READ_ONCE(task->stime);

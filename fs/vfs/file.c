@@ -29,8 +29,6 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
     struct inode *inode;
     int ret;
 
-    if (!*path)
-        return ERR_PTR(-ENOENT);
     if (flags & ~VFS_SUPPORTED_OPEN_FLAGS)
         return ERR_PTR(-EOPNOTSUPP);
     if (access == O_ACCMODE)
@@ -145,7 +143,7 @@ int fput(struct file *file)
         return 0;
     if (!refcount_dec_and_test(&file->f_count))
         return 0;
-    if (file->f_ops && file->f_ops->release)
+    if (file->f_ops->release)
         ret = file->f_ops->release(file);
     path_put(&file->f_path);
     kfree(file);
@@ -829,7 +827,7 @@ static int fill_stat(struct inode *inode, void *ustat)
     struct stat st;
     int ret;
 
-    if (!inode->i_ops || !inode->i_ops->getattr)
+    if (!inode->i_ops->getattr)
         return -EOPNOTSUPP;
     ret = inode->i_ops->getattr(inode, &ks);
     if (ret)
@@ -890,15 +888,11 @@ long sys_fstat(struct trap_frame *frame)
     unsigned int fd = syscallarg(frame, 0);
     void *ustat = (void *)syscallarg(frame, 1);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
-    struct inode *inode;
 
     if (!file)
         return -EBADF;
 
-    inode = file->f_inode;
-    if (!inode)
-        return -ENOENT;
-    return fill_stat(inode, ustat);
+    return fill_stat(file->f_inode, ustat);
 }
 
 static int fill_statfs(struct inode *inode, void *ubuf)
@@ -907,7 +901,7 @@ static int fill_statfs(struct inode *inode, void *ubuf)
     struct statfs st = {0};
     int ret;
 
-    if (!sb || !sb->s_ops || !sb->s_ops->statfs)
+    if (!sb->s_ops->statfs)
         return -ENOSYS;
     ret = sb->s_ops->statfs(sb, &st);
     if (ret)
@@ -949,15 +943,11 @@ long sys_fstatfs(struct trap_frame *frame)
     unsigned int fd = syscallarg(frame, 0);
     void *ubuf = (void *)syscallarg(frame, 1);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
-    struct inode *inode;
 
     if (!file)
         return -EBADF;
 
-    inode = file->f_inode;
-    if (!inode)
-        return -ENOENT;
-    return fill_statfs(inode, ubuf);
+    return fill_statfs(file->f_inode, ubuf);
 }
 
 long sys_ftruncate(struct trap_frame *frame)
@@ -1115,8 +1105,6 @@ static ssize_t file_read(struct file *file, struct kiov *iov)
     struct kiocb iocb = {.file = file};
     ssize_t ret;
 
-    if (!iov->count)
-        return 0;
     ret = mutex_lock_interruptible(&file->f_pos_lock);
     if (ret)
         return ret;
@@ -1133,8 +1121,6 @@ static ssize_t file_write(struct file *file, struct kiov *iov)
     struct kiocb iocb = {.file = file};
     ssize_t ret;
 
-    if (!iov->count)
-        return 0;
     ret = mutex_lock_interruptible(&file->f_pos_lock);
     if (ret)
         return ret;

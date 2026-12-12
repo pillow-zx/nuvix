@@ -223,14 +223,12 @@ void pmap_destroy(struct pmap *pmap)
 void pmap_switch(struct pmap *prev, struct pmap *next)
 {
 #ifdef CONFIG_RISCV_ASID
-    if (asid_switch(prev, next))
+    if (asid_switch(next))
         return;
 #endif
     unsigned int cpu = current_cpu_id();
     paddr_t pgd = next ? next->pgd : kernel_pgd;
 
-    if (prev == next)
-        return;
     if (next)
         (void)fetch_or(&next->cpus, 1ULL << cpu);
     csr_write(satp, SATP_SV39 | (pgd >> PAGE_SHIFT));
@@ -305,9 +303,6 @@ void pmap_unmap(struct pmap *pmap, struct range range)
     DEFINE_PTEITER(it, pmap_ptr(pmap->pgd), range);
     struct page *batch[PMAP_UNMAP_BATCH];
 
-    if (range_empty(range))
-        return;
-
     while (it.addr < it.end) {
         DEFINE_RANGE(flush, 0, 0);
         unsigned int nr = 0;
@@ -374,9 +369,6 @@ int pmap_copy(struct pmap *dst, struct pmap *src, struct range range)
     pte_t *slot;
     int ret = 0;
 
-    if (range_empty(range))
-        return 0;
-
     spin_lock_irqsave(&src->lock, flags);
     for_each_pte (it, addr, slot) {
         pte_t cur = pte_read(slot);
@@ -415,9 +407,6 @@ int pmap_move(struct pmap *pmap, vaddr_t ostart, vaddr_t nstart, size_t len)
     pte_t *slot;
     unsigned long flags;
     int ret = 0;
-
-    if (!len)
-        return 0;
 
     spin_lock_irqsave(&pmap->lock, flags);
     for_each_pte (it, addr, slot) {

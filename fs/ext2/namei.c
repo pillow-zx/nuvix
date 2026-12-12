@@ -331,8 +331,7 @@ int ext2_rename(struct inode *old_dir, struct dentry *old_dentry,
     assert_mutex_locked(&inode->mutex);
     if (victim)
         assert_mutex_locked(&victim->mutex);
-    if (flags & ~RENAME_NOREPLACE)
-        return -EINVAL;
+    (void)flags;
 
     if (is_dir) {
         if (victim) {

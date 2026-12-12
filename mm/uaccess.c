@@ -13,7 +13,10 @@ size_t copy_from_user(void *dst, const void *src, size_t size)
 
     if (!size)
         return 0;
-    if (access_ok(src, size) && current->mm)
+#ifdef CONFIG_DEBUG_CONTEXT
+    Assert(current->mm != NULL, "uaccess without user mm\n");
+#endif
+    if (access_ok(src, size))
         remaining = __copy_from_user(dst, src, size);
     if (remaining)
         memset((unsigned char *)dst + (size - remaining), 0, remaining);
@@ -26,7 +29,10 @@ size_t copy_from_user_nofault(void *dst, const void *src, size_t size)
 
     if (!size)
         return 0;
-    if (!access_ok(src, size) || !current->mm)
+#ifdef CONFIG_DEBUG_CONTEXT
+    Assert(current->mm != NULL, "uaccess without user mm\n");
+#endif
+    if (!access_ok(src, size))
         return size;
     pagefault_disable();
     remaining = __copy_from_user(dst, src, size);
@@ -38,7 +44,9 @@ size_t copy_to_user(void *dst, const void *src, size_t size)
 {
     if (!size)
         return 0;
-    if (!access_ok(dst, size) || !current->mm)
+    IFDEF(CONFIG_DEBUG_CONTEXT,
+          Assert(current->mm != NULL, "uaccess without user mm\n"));
+    if (!access_ok(dst, size))
         return size;
     return __copy_to_user(dst, src, size);
 }

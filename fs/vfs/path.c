@@ -112,7 +112,7 @@ int vfs_lookone(const struct path *base, const char *name, size_t len,
 
     if (!dir->i_nlink)
         return -ENOENT;
-    if (!dir->i_ops || !dir->i_ops->lookup)
+    if (!dir->i_ops->lookup)
         return -EOPNOTSUPP;
 
     found = dcache_find(base->dentry, name, len);
@@ -178,13 +178,10 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
     char *link __free(kfree) = NULL;
     const char *cursor;
     unsigned int links = 0;
-    size_t len = strnlen(path, PATH_MAX);
     int ret;
 
-    if (!len && !(flags & PATH_EMPTY))
+    if (!*path && !(flags & PATH_EMPTY))
         return -ENOENT;
-    if (len == PATH_MAX)
-        return -ENAMETOOLONG;
     ret = path_start(dirfd, path, &cur);
     if (ret)
         return ret;
@@ -194,6 +191,7 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
         struct inode *dir = cur.dentry->d_inode;
         const char *tail;
         const char *end;
+        size_t len;
         bool slash;
         bool last;
 
@@ -326,12 +324,10 @@ int vfs_lookparent(int dirfd, const char *path, struct path *parent,
     char *prefix __free(kfree) = NULL;
     const char *end;
     const char *start;
-    size_t size = strnlen(path, PATH_MAX);
+    size_t size = strlen(path);
 
     if (!size)
         return -ENOENT;
-    if (size == PATH_MAX)
-        return -ENAMETOOLONG;
     end = path + size;
     while (end > path && end[-1] == '/')
         end--;

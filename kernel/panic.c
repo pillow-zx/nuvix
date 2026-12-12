@@ -28,3 +28,16 @@ __noreturn void __panic(const char *fmt, ...)
     IFDEF(CONFIG_TRACE_CPURING, trace_dump());
     halt();
 }
+
+void __warn(const char *fmt, ...)
+{
+    va_list args;
+    int ret;
+
+    printk("WARNING: ");
+    va_start(args, fmt);
+    ret = vprintk(fmt, args);
+    va_end(args);
+    if (ret < 0)
+        printk("<message formatting failed>\n");
+}
