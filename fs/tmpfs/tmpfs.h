@@ -25,7 +25,6 @@ struct tmpfs_dirent {
 };
 
 struct tmpfs_inode {
-    struct mutex wlock;
     struct inode vfs_inode;
     union {
         struct {

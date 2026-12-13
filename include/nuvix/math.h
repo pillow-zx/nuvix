@@ -9,6 +9,7 @@
     ({                                                                         \
         __auto_type _a = (a);                                                  \
         __auto_type _b = (b);                                                  \
+        (void)(&_a == &_b);                                                    \
         _a < _b ? _a : _b;                                                     \
     })
 
@@ -16,6 +17,21 @@
     ({                                                                         \
         __auto_type _a = (a);                                                  \
         __auto_type _b = (b);                                                  \
+        (void)(&_a == &_b);                                                    \
+        _a > _b ? _a : _b;                                                     \
+    })
+
+#define MIN_T(type, a, b)                                                      \
+    ({                                                                         \
+        type _a = (a);                                                         \
+        type _b = (b);                                                         \
+        _a < _b ? _a : _b;                                                     \
+    })
+
+#define MAX_T(type, a, b)                                                      \
+    ({                                                                         \
+        type _a = (a);                                                         \
+        type _b = (b);                                                         \
         _a > _b ? _a : _b;                                                     \
     })
 

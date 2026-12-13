@@ -91,7 +91,7 @@ int vfs_lookone(const struct path *base, const char *name, size_t len,
 
     Assert(dir && S_ISDIR(dir->i_mode),
            "locked lookup requires a positive directory\n");
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
 
     if (len == 1 && name[0] == '.') {
         path_get(base);
@@ -230,7 +230,7 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
             next.dentry = dget_parent(dentry);
             ret = last && (flags & PATH_EXCL) ? -EEXIST : 0;
         } else {
-            mutex_lock(&dir->mutex);
+            mutex_lock(&dir->i_mutex);
             ret = vfs_lookone(&cur, cursor, len, &next);
             if (!ret && last) {
                 if (next.dentry->d_inode && (flags & PATH_EXCL)) {
@@ -243,7 +243,7 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
                                   ? dir->i_ops->create(dir, next.dentry) : -EACCES;
                 }
             }
-            mutex_unlock(&dir->mutex);
+            mutex_unlock(&dir->i_mutex);
         }
         if (ret)
             goto out;

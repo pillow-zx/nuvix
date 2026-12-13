@@ -66,7 +66,7 @@ struct cache_page *ext2_get_inode_page(struct inode *inode, uint32_t *off)
     uint64_t blk;
     int ret;
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
     ret = ext2_inode_location(sb, inode->i_ino, &blk, off);
     if (ret)
         return ERR_PTR(ret);
@@ -77,7 +77,7 @@ void ext2_write_inode(struct inode *inode, struct cache_page *cp, uint32_t off)
 {
     struct ext2_inode *raw;
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
     mutex_lock(&cp->mutex);
     raw = (struct ext2_inode *)((char *)mapping_data(cp) + off);
     raw->i_mode = inode->i_mode;
@@ -91,7 +91,7 @@ void ext2_write_inode(struct inode *inode, struct cache_page *cp, uint32_t off)
 
 static int ext2_getattr(struct inode *inode, struct kstat *stat)
 {
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     stat->dev = inode->i_sb->s_bdev->dev;
     stat->ino = inode->i_ino;
     stat->rdev = inode->i_rdev;
@@ -105,7 +105,7 @@ static int ext2_getattr(struct inode *inode, struct kstat *stat)
     stat->atime = inode->i_atime;
     stat->mtime = inode->i_mtime;
     stat->ctime = inode->i_ctime;
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     return 0;
 }
 
@@ -117,7 +117,7 @@ static int ext2_zero_tail(struct inode *inode, loff_t pos)
     uint32_t blk;
     int ret;
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
 
     if (!off)
         return 0;
@@ -149,7 +149,7 @@ static int ext2_setsize(struct inode *inode, loff_t nsize)
     uint32_t off;
     int ret;
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
     Assert(S_ISREG(inode->i_mode) && nsize >= 0,
            "resize requires a regular file and a nonnegative size\n");
     if ((uint64_t)nsize > UINT32_MAX)
@@ -182,16 +182,15 @@ static int ext2_setsize(struct inode *inode, loff_t nsize)
 
 static int ext2_setattr(struct inode *inode, const struct iattr *attr)
 {
-    struct ext2_inode_info *info = ext2_i(inode);
     int ret;
 
     if (!(attr->ia_valid & ATTR_SIZE))
         return 0;
-    mutex_lock(&info->wlock);
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_wlock);
+    mutex_lock(&inode->i_mutex);
     ret = ext2_setsize(inode, attr->ia_size);
-    mutex_unlock(&inode->mutex);
-    mutex_unlock(&info->wlock);
+    mutex_unlock(&inode->i_mutex);
+    mutex_unlock(&inode->i_wlock);
     return ret;
 }
 
@@ -219,11 +218,10 @@ static struct inode *ext2_alloc_inode_info(struct super_block *sb)
     info = kmalloc(sizeof(*info), ALLOC_WAIT | ALLOC_ZERO);
     if (!info)
         return NULL;
-    mutex_init(&info->wlock);
     inode = &info->vfs_inode;
     inode->i_ops = &ext2_inode_ops;
     mapping_init(&inode->i_mapping, &ext2_file_mapping_operations,
-                 &inode->mutex, 0);
+                 &inode->i_mutex, 0);
     return inode;
 }
 
@@ -233,7 +231,7 @@ static void ext2_evict_inode(struct inode *inode)
     uint32_t off;
     int ret;
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     mapping_purge(&inode->i_mapping, 0, UINT64_MAX);
     if (inode->i_nlink)
         goto out;
@@ -266,7 +264,7 @@ static void ext2_evict_inode(struct inode *inode)
     }
     ext2_free_inode(inode);
 out:
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
 }
 
 static void ext2_destroy_inode(struct inode *inode)

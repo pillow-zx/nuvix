@@ -214,7 +214,7 @@ void proc_emit_pids(struct dirctx *ctx, loff_t base)
 {
     while (ctx->pos < base + PID_MAX) {
         char name[PROC_U64_DIGITS + 1];
-        pid_t nr = pid_next_proc(MAX(PID_INIT, ctx->pos - base));
+        pid_t nr = pid_next_proc(MAX_T(pid_t, PID_INIT, ctx->pos - base));
         int len;
 
         if (nr == PID_MAX) {

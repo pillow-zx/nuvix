@@ -1,4 +1,5 @@
 #include <nuvix/assert.h>
+#include <nuvix/atomic.h>
 #include <nuvix/completion.h>
 #include <nuvix/errno.h>
 #include <nuvix/mapping.h>
@@ -12,21 +13,26 @@
 #include <nuvix/alloc.h>
 #include <nuvix/task.h>
 #include <nuvix/time.h>
+#include <nuvix/wait.h>
 
 struct mapping_cache {
     struct list_head dirty;
     struct list_head lru;
     struct mutex mutex;
+    struct wait_queue wait;
     unsigned int nr_cache;
     unsigned int nr_dirty;
+    uint64_t seq;
     size_t min_clean;
     size_t max_dirty;
+    size_t limit;
 };
 
 static struct mapping_cache cache = {
     .dirty = LIST_INIT_HEAD(cache.dirty),
     .lru = LIST_INIT_HEAD(cache.lru),
     .mutex = MUTEX_INITIALIZER(cache.mutex),
+    .wait = WAIT_QUEUE_INITIALIZER(cache.wait),
 };
 static DEFINE_MUTEX(wbmutex);
 static DEFINE_COMPLETION(completion);
@@ -147,9 +153,8 @@ unsigned long mapping_reclaim(unsigned long target)
         return 0;
 
     if (cache.nr_cache > cache.nr_dirty + cache.min_clean) {
-        unsigned long limit =
-            MIN(target, (unsigned long)(cache.nr_cache - cache.nr_dirty -
-                                        cache.min_clean));
+        unsigned long leaves = cache.nr_cache - cache.nr_dirty - cache.min_clean;
+        unsigned long limit = MIN_T(unsigned long, target, leaves);
 
         list_for_each_entry_safe (victim, next, &cache.lru, list) {
             struct mapping *m = victim->mapping;
@@ -316,6 +321,30 @@ void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
     }
 }
 
+static void mapping_notify(void)
+{
+    unsigned long flags;
+
+    spin_lock_irqsave(&cache.wait.lock, flags);
+    store_relaxed(&cache.seq, cache.seq + 1);
+    wake_up_all_locked(&cache.wait);
+    spin_unlock_irqrestore(&cache.wait.lock, flags);
+}
+
+void mapping_balance(const struct mapping *m)
+{
+    might_sleep();
+    if (mapping_unevictable(m) || !m->m_ops || !m->m_ops->write)
+        return;
+    while (load_relaxed(&cache.nr_dirty) >= cache.limit) {
+        uint64_t seq = load_relaxed(&cache.seq);
+
+        mapping_kick_flusher();
+        wait_event(&cache.wait, load_relaxed(&cache.nr_dirty) < cache.limit ||
+                                    load_relaxed(&cache.seq) != seq);
+    }
+}
+
 void mapping_dirty(struct cache_page *cp)
 {
     struct mapping *m = cp->mapping;
@@ -419,6 +448,7 @@ static int mapping_write(struct cache_page **pages, unsigned int nr)
         mutex_unlock(&dirty[i]->mutex);
         mapping_release(m);
     }
+    mapping_notify();
     return ret;
 }
 
@@ -457,7 +487,7 @@ int mapping_flush(struct mapping *m)
     mutex_unlock(&cache.mutex);
     while (remaining) {
         unsigned int nr = mapping_collect(
-            m, pages, MIN(remaining, (unsigned int)ARRLEN(pages)));
+            m, pages, MIN_T(unsigned int, remaining, ARRLEN(pages)));
         int err;
 
         if (!nr)
@@ -482,6 +512,7 @@ int mapping_flush(struct mapping *m)
 size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
 {
     size_t purged = 0;
+    bool purged_dirty = false;
     uint64_t cur = start;
     uint64_t max;
 
@@ -521,12 +552,16 @@ size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
         mutex_unlock(&cache.mutex);
         mutex_unlock(&victim->mutex);
         mapping_put(victim);
-        if (dirty)
+        if (dirty) {
+            purged_dirty = true;
             mapping_release(m);
+        }
         if (cur >= max)
             break;
         cur++;
     }
+    if (purged_dirty)
+        mapping_notify();
     return purged;
 }
 
@@ -549,7 +584,7 @@ static void mapping_write_all(void)
     mutex_unlock(&cache.mutex);
     while (remaining) {
         unsigned int nr = mapping_collect(
-            NULL, pages, MIN(remaining, (unsigned int)ARRLEN(pages)));
+            NULL, pages, MIN_T(unsigned int, remaining, ARRLEN(pages)));
 
         if (!nr)
             break;
@@ -570,6 +605,7 @@ static void mapping_write_all(void)
             mapping_release(m);
         }
     }
+    mapping_notify();
 }
 
 void mapping_wblock(void)
@@ -609,6 +645,7 @@ static int mapping_cache_init(void)
 
     cache.min_clean = CLAMP(managed_pages() / 16, 64UL, 512UL);
     cache.max_dirty = MAX(managed_pages() / 8, 16UL);
+    cache.limit = cache.max_dirty * 2;
 
     flusher = ktask_alloc(mapping_flusher, NULL);
     if (!flusher)

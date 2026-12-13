@@ -50,7 +50,7 @@ struct inode *ext2_alloc_inode(struct inode *dir, unsigned int mode)
     else if (S_ISREG(mode))
         inode->i_fops = &ext2_file_operations;
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     mutex_lock(&sbi->mutex);
     if (!es->s_free_inodes_count)
         goto out;
@@ -109,7 +109,7 @@ struct inode *ext2_alloc_inode(struct inode *dir, unsigned int mode)
     }
 out:
     mutex_unlock(&sbi->mutex);
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     if (ret)
         return ERR_PTR(ret);
 
@@ -119,12 +119,12 @@ out:
                (uint32_t)inode->i_ino, ret);
         return ERR_PTR(ret);
     }
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     mutex_lock(&ip->mutex);
     memset((char *)mapping_data(ip) + ioff, 0, sbi->inode_size);
     mutex_unlock(&ip->mutex);
     ext2_write_inode(inode, ip, ioff);
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     return move(inode);
 }
 

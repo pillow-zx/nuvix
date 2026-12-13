@@ -146,7 +146,7 @@ struct cache_page *ext2_find_dirent(struct inode *dir, const char *name,
     struct ext2_sb_info *sbi = ext2_sb_info(dir->i_sb);
     uint64_t pos;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     for (pos = 0; pos < (uint64_t)dir->i_size; pos += sbi->block_size) {
         struct cache_page *cp __free(cache_page) = NULL;
         uint64_t left = (uint64_t)dir->i_size - pos;
@@ -191,7 +191,7 @@ void ext2_set_dirent(struct inode *dir, struct cache_page *cp, uint32_t off,
 {
     struct ext2_dirent *dirent;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     mutex_lock(&cp->mutex);
     dirent = (struct ext2_dirent *)((char *)mapping_data(cp) + off);
     dirent->inode = inode->i_ino;
@@ -206,7 +206,7 @@ void ext2_delete_dirent(struct inode *dir, struct cache_page *cp, uint32_t off)
     struct ext2_dirent *prev = NULL;
     char *buf;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     mutex_lock(&cp->mutex);
     buf = mapping_data(cp);
     dirent = (struct ext2_dirent *)buf;
@@ -227,7 +227,7 @@ int ext2_init_dir(struct inode *dir, struct inode *parent)
     struct ext2_dirent *dirent;
     uint32_t len = ext2_dirent_rec_len(1);
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     Assert(!dir->i_size, "directory initialization requires an empty inode\n");
     cp = ext2_append_dir_block(dir);
     if (IS_ERR(cp))
@@ -297,7 +297,7 @@ int ext2_add_dirent(struct inode *dir, const char *name, uint32_t len,
     uint64_t pos;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     if (dir->i_size % sbi->block_size)
         return -EUCLEAN;
     for (pos = 0; pos < (uint64_t)dir->i_size; pos += sbi->block_size) {
@@ -353,7 +353,7 @@ int ext2_dir_is_empty(struct inode *dir)
     struct ext2_sb_info *sbi = ext2_sb_info(dir->i_sb);
     uint64_t pos;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     for (pos = 0; pos < (uint64_t)dir->i_size; pos += sbi->block_size) {
         struct cache_page *cp __free(cache_page) = NULL;
         uint64_t left = (uint64_t)dir->i_size - pos;
@@ -446,9 +446,9 @@ static int ext2_dir_readdir(struct file *file, struct dirctx *ctx)
         uint32_t end;
         int ret;
 
-        mutex_lock(&inode->mutex);
+        mutex_lock(&inode->i_mutex);
         if (ctx->pos >= inode->i_size) {
-            mutex_unlock(&inode->mutex);
+            mutex_unlock(&inode->i_mutex);
             return 0;
         }
         lbn = ctx->pos / sbi->block_size;
@@ -458,7 +458,7 @@ static int ext2_dir_readdir(struct file *file, struct dirctx *ctx)
         ret = ext2_read_dir_block(inode, lbn, buf, end);
         if (!ret)
             ctx->pos = ((loff_t)lbn + 1) * sbi->block_size;
-        mutex_unlock(&inode->mutex);
+        mutex_unlock(&inode->i_mutex);
         if (ret < 0)
             return ret;
         if (!ret)

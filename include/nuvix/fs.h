@@ -160,7 +160,8 @@ struct inode_operations {
 struct inode {
     refcount_t i_count;
     unsigned int i_state;
-    struct mutex mutex;
+    struct mutex i_mutex;
+    struct mutex i_wlock;
     struct super_block *i_sb;
     uint64_t i_ino;
     loff_t i_size;
@@ -193,6 +194,7 @@ struct super_block {
     struct dentry *s_root;
     unsigned long s_magic;
     unsigned int s_flags;
+    loff_t s_maxbytes;
     const struct super_operations *s_ops;
     const struct file_system_type *s_type;
     void *s_private;
@@ -215,6 +217,8 @@ struct dentry {
 int simple_statfs(struct super_block *sb, struct statfs *buf);
 int simple_getattr(struct inode *inode, struct kstat *stat);
 loff_t generic_llseek(struct file *file, loff_t off, int whence);
+ssize_t generic_file_read(struct kiocb *iocb, struct kiov *iov);
+ssize_t generic_file_write(struct kiocb *iocb, struct kiov *iov);
 int noop_fsync(struct file *file);
 
 struct file *fget(struct file *file);

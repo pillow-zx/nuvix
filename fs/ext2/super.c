@@ -113,6 +113,7 @@ static int ext2_open(struct super_block *sb, unsigned int flags)
         goto fail;
     }
     sb->s_magic = EXT2_SUPER_MAGIC;
+    sb->s_maxbytes = UINT32_MAX;
     sb->s_private = sbi;
     sb->s_ops = &ext2_super_operations;
 

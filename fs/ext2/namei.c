@@ -11,7 +11,7 @@ struct dentry *ext2_lookup(struct inode *dir, struct dentry *dentry)
     uint32_t ino;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     ret = ext2_find_ino(dir, dentry, &ino);
     if (ret == -ENOENT)
         return dentry;
@@ -31,16 +31,16 @@ int ext2_create(struct inode *dir, struct dentry *dentry)
     struct inode *inode __free(iput) = NULL;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     inode = ext2_alloc_inode(dir, S_IFREG);
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     ret = ext2_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
     if (ret)
         inode->i_nlink = 0;
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     if (!ret)
         dentry->d_inode = move(inode);
     return ret;
@@ -53,12 +53,12 @@ int ext2_mknod(struct inode *dir, struct dentry *dentry, umode_t mode, dev_t dev
     uint32_t off;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     inode = ext2_alloc_inode(dir, mode);
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     ip = ext2_get_inode_page(inode, &off);
     if (IS_ERR(ip)) {
         ret = PTR_ERR(move(ip));
@@ -77,7 +77,7 @@ int ext2_mknod(struct inode *dir, struct dentry *dentry, umode_t mode, dev_t dev
 out:
     if (ret)
         inode->i_nlink = 0;
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     if (!ret)
         dentry->d_inode = move(inode);
     return ret;
@@ -92,7 +92,7 @@ struct dentry *ext2_mkdir(struct inode *dir, struct dentry *dentry)
     uint32_t ioff;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     if (dir->i_nlink >= EXT2_LINK_MAX)
         return ERR_PTR(-EMLINK);
     dp = ext2_get_inode_page(dir, &doff);
@@ -102,7 +102,7 @@ struct dentry *ext2_mkdir(struct inode *dir, struct dentry *dentry)
     if (IS_ERR(inode))
         return ERR_PTR(PTR_ERR(move(inode)));
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     ip = ext2_get_inode_page(inode, &ioff);
     if (IS_ERR(ip)) {
         ret = PTR_ERR(move(ip));
@@ -120,7 +120,7 @@ struct dentry *ext2_mkdir(struct inode *dir, struct dentry *dentry)
 out:
     if (ret)
         inode->i_nlink = 0;
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     if (ret)
         return ERR_PTR(ret);
     dentry->d_inode = move(inode);
@@ -135,8 +135,8 @@ int ext2_unlink(struct inode *dir, struct dentry *dentry)
     uint32_t ioff;
     uint32_t off;
 
-    assert_mutex_locked(&dir->mutex);
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&dir->i_mutex);
+    assert_mutex_locked(&inode->i_mutex);
     ip = ext2_get_inode_page(inode, &ioff);
     if (IS_ERR(ip))
         return PTR_ERR(move(ip));
@@ -161,8 +161,8 @@ int ext2_rmdir(struct inode *dir, struct dentry *dentry)
     uint32_t off;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&dir->i_mutex);
+    assert_mutex_locked(&inode->i_mutex);
     ret = ext2_dir_is_empty(inode);
     if (ret <= 0)
         return ret ? ret : -ENOTEMPTY;
@@ -196,14 +196,14 @@ int ext2_symlink(struct inode *dir, struct dentry *dentry, const char *target)
     uint32_t blk;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     if (len >= sbi->block_size)
         return -ENAMETOOLONG;
     inode = ext2_alloc_inode(dir, S_IFLNK);
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     ip = ext2_get_inode_page(inode, &ioff);
     if (IS_ERR(ip)) {
         ret = PTR_ERR(move(ip));
@@ -232,7 +232,7 @@ int ext2_symlink(struct inode *dir, struct dentry *dentry, const char *target)
 out:
     if (ret)
         inode->i_nlink = 0;
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     if (!ret)
         dentry->d_inode = move(inode);
     return ret;
@@ -246,7 +246,7 @@ ssize_t ext2_readlink(struct inode *inode, char *buf, size_t len)
     uint32_t blk;
     ssize_t ret;
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     Assert(S_ISLNK(inode->i_mode), "readlink requires a symbolic link\n");
     limit = inode->i_blocks ? sbi->block_size : sizeof(ext2_i(inode)->data);
     if ((uint64_t)inode->i_size >= limit) {
@@ -275,7 +275,7 @@ ssize_t ext2_readlink(struct inode *inode, char *buf, size_t len)
     }
     ret = len;
 out:
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     return ret;
 }
 
@@ -287,8 +287,8 @@ int ext2_link(struct dentry *old_dentry, struct inode *dir,
     uint32_t off;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&dir->i_mutex);
+    assert_mutex_locked(&inode->i_mutex);
     if (inode->i_nlink >= EXT2_LINK_MAX)
         return -EMLINK;
     ip = ext2_get_inode_page(inode, &off);
@@ -326,11 +326,11 @@ int ext2_rename(struct inode *old_dir, struct dentry *old_dentry,
     uint32_t victim_ioff;
     int ret;
 
-    assert_mutex_locked(&old_dir->mutex);
-    assert_mutex_locked(&new_dir->mutex);
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&old_dir->i_mutex);
+    assert_mutex_locked(&new_dir->i_mutex);
+    assert_mutex_locked(&inode->i_mutex);
     if (victim)
-        assert_mutex_locked(&victim->mutex);
+        assert_mutex_locked(&victim->i_mutex);
     (void)flags;
 
     if (is_dir) {

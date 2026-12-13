@@ -57,7 +57,6 @@ static struct inode *tmpfs_alloc_inode(struct super_block *sb)
     (void)sb;
     if (!ti)
         return NULL;
-    mutex_init(&ti->wlock);
     return &ti->vfs_inode;
 }
 
@@ -69,9 +68,9 @@ static void tmpfs_destroy_inode(struct inode *inode)
     if (S_ISREG(inode->i_mode)) {
         size_t purged;
 
-        mutex_lock(&inode->mutex);
+        mutex_lock(&inode->i_mutex);
         purged = mapping_purge(&inode->i_mapping, 0, UINT64_MAX);
-        mutex_unlock(&inode->mutex);
+        mutex_unlock(&inode->i_mutex);
         tmpfs_uncharge_blocks(tsb, purged);
     } else if (S_ISDIR(inode->i_mode)) {
         tmpfs_free_dir_entries(inode);

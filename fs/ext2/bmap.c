@@ -68,7 +68,7 @@ int ext2_bmap(struct inode *inode, uint32_t lbn, uint32_t *blk)
     int depth;
     int ret;
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
     depth = ext2_block_to_path(ext2_sb_info(inode->i_sb), lbn, offs);
     if (depth < 0)
         return depth;
@@ -189,7 +189,7 @@ int ext2_bmap_create(struct inode *inode, uint32_t lbn, uint32_t *blk)
     int ret;
     int err = 0;
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
     depth = ext2_block_to_path(ext2_sb_info(inode->i_sb), lbn, offs);
     if (depth < 0)
         return depth;
@@ -229,7 +229,7 @@ static int ext2_trim_branch(struct inode *inode, uint32_t *block,
     uint32_t ptrs = sbi->block_size / sizeof(uint32_t);
     int ret;
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
     if (!*block || first + span <= keep)
         return 0;
 
@@ -279,7 +279,7 @@ int ext2_truncate_blocks(struct inode *inode, uint64_t keep)
     uint32_t ptrs = sbi->block_size / sizeof(uint32_t);
     int ret;
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
     for (unsigned int i = 0; i < EXT2_NDIR_BLOCKS; i++) {
         ret = ext2_trim_branch(inode, &data[i], 0, i, 1, keep);
         if (ret)

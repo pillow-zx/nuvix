@@ -207,7 +207,7 @@ static struct dentry *start_creating(int dirfd, const char *path,
         goto out;
     }
     dir = parent->dentry->d_inode;
-    mutex_lock(&dir->mutex);
+    mutex_lock(&dir->i_mutex);
     ret = vfs_lookone(parent, last, len, &target);
     if (ret)
         goto unlock;
@@ -227,7 +227,7 @@ static struct dentry *start_creating(int dirfd, const char *path,
     return target.dentry;
 
 unlock:
-    mutex_unlock(&dir->mutex);
+    mutex_unlock(&dir->i_mutex);
     path_put(&target);
 out:
     path_put(parent);
@@ -236,7 +236,7 @@ out:
 
 static void end_creating(struct path *parent, struct dentry *dentry)
 {
-    mutex_unlock(&parent->dentry->d_inode->mutex);
+    mutex_unlock(&parent->dentry->d_inode->i_mutex);
     dput(dentry);
     path_put(parent);
 }
@@ -340,7 +340,7 @@ long sys_unlinkat(struct trap_frame *frame)
     }
     dir = parent.dentry->d_inode;
     mutex_lock(&mount_mutex);
-    mutex_lock(&dir->mutex);
+    mutex_lock(&dir->i_mutex);
     ret = vfs_lookone(&parent, last, len, &target);
     if (ret)
         goto unlock;
@@ -365,7 +365,7 @@ long sys_unlinkat(struct trap_frame *frame)
         ret = -EROFS;
         goto unlock;
     }
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     if (directory)
         ret =
             dir->i_ops->rmdir ? dir->i_ops->rmdir(dir, target.dentry) : -EPERM;
@@ -374,9 +374,9 @@ long sys_unlinkat(struct trap_frame *frame)
                                  : -EPERM;
     if (!ret)
         dcache_drop(target.dentry);
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
 unlock:
-    mutex_unlock(&dir->mutex);
+    mutex_unlock(&dir->i_mutex);
     mutex_unlock(&mount_mutex);
 out:
     path_put(&target);
@@ -457,10 +457,10 @@ long sys_linkat(struct trap_frame *frame)
     } else if (S_ISDIR(inode->i_mode) || !dir->i_ops->link) {
         ret = -EPERM;
     } else {
-        mutex_lock(&inode->mutex);
+        mutex_lock(&inode->i_mutex);
         ret = inode->i_nlink ? dir->i_ops->link(source.dentry, dir, dentry)
                              : -ENOENT;
-        mutex_unlock(&inode->mutex);
+        mutex_unlock(&inode->i_mutex);
     }
     end_creating(&parent, dentry);
 out:
@@ -549,15 +549,15 @@ long sys_renameat2(struct trap_frame *frame)
 
     mutex_lock(&mount_mutex);
     if (old.dir == new.dir) {
-        mutex_lock(&old.dir->mutex);
+        mutex_lock(&old.dir->i_mutex);
     } else if (is_ancestor(old.parent.dentry, new.parent.dentry) ||
                (!is_ancestor(new.parent.dentry, old.parent.dentry) &&
                 (uintptr_t)old.dir < (uintptr_t)new.dir)) {
-        mutex_lock(&old.dir->mutex);
-        mutex_lock(&new.dir->mutex);
+        mutex_lock(&old.dir->i_mutex);
+        mutex_lock(&new.dir->i_mutex);
     } else {
-        mutex_lock(&new.dir->mutex);
-        mutex_lock(&old.dir->mutex);
+        mutex_lock(&new.dir->i_mutex);
+        mutex_lock(&old.dir->i_mutex);
     }
     ret = vfs_lookone(&old.parent, old.name, old.len, &old.entry);
     if (ret)
@@ -631,24 +631,24 @@ long sys_renameat2(struct trap_frame *frame)
     newname[new.len] = '\0';
 
     if (new.inode && (uintptr_t)new.inode < (uintptr_t)old.inode) {
-        mutex_lock(&new.inode->mutex);
-        mutex_lock(&old.inode->mutex);
+        mutex_lock(&new.inode->i_mutex);
+        mutex_lock(&old.inode->i_mutex);
     } else {
-        mutex_lock(&old.inode->mutex);
+        mutex_lock(&old.inode->i_mutex);
         if (new.inode)
-            mutex_lock(&new.inode->mutex);
+            mutex_lock(&new.inode->i_mutex);
     }
     ret = old.dir->i_ops->rename(old.dir, old.entry.dentry, new.dir,
                                  new.entry.dentry, flags);
     if (!ret)
         d_move(old.entry.dentry, new.entry.dentry, move(newname));
-    mutex_unlock(&old.inode->mutex);
+    mutex_unlock(&old.inode->i_mutex);
     if (new.inode)
-        mutex_unlock(&new.inode->mutex);
+        mutex_unlock(&new.inode->i_mutex);
 dirs:
-    mutex_unlock(&old.dir->mutex);
+    mutex_unlock(&old.dir->i_mutex);
     if (new.dir != old.dir)
-        mutex_unlock(&new.dir->mutex);
+        mutex_unlock(&new.dir->i_mutex);
     mutex_unlock(&mount_mutex);
 out:
     path_put(&old.parent);

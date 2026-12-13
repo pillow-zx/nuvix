@@ -204,9 +204,9 @@ static int loop_configure(struct loop_device *loop, struct file *file,
                !FILE_RDWR(file) || !FILE_RDWR(backing);
     if (!readonly && (!backing->f_ops->write || !backing->f_ops->fsync))
         return -EOPNOTSUPP;
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     size = inode->i_size;
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     if (config->info.lo_offset >= size)
         return -EINVAL;
     length = size - config->info.lo_offset;

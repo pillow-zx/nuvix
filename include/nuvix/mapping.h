@@ -12,6 +12,7 @@
 #include <nuvix/page.h>
 
 struct cache_page;
+struct kiov;
 struct mapping;
 struct page;
 
@@ -22,9 +23,9 @@ struct mapping_operations {
     void (*get)(struct mapping *m);
     void (*put)(struct mapping *m);
     void (*read)(struct cache_page *const *pages, unsigned int nr);
-    void (*write)(struct cache_page *const *pages, unsigned int nr,
-                  int *errors);
+    void (*write)(struct cache_page *const *pages, unsigned int nr, int *errors);
     int (*mkwrite)(struct mapping *m, uint64_t index);
+    ssize_t (*commit)(struct mapping *m, loff_t pos, struct kiov *iov, size_t len);
 };
 
 #define MAPPING_UNEVICTABLE BIT(0)
@@ -67,6 +68,8 @@ void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
                  struct cache_page **pages);
 
 void mapping_dirty(struct cache_page *cp);
+
+void mapping_balance(const struct mapping *m);
 
 void mapping_put(struct cache_page *cp);
 

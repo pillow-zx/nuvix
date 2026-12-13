@@ -7,7 +7,7 @@
 
 static const char tmpfs_zero_page[PAGE_SIZE];
 
-static void tmpfs_mapping_read(struct cache_page *const *pages, unsigned int nr)
+static void tmpfs_read(struct cache_page *const *pages, unsigned int nr)
 {
     struct inode *inode =
         container_of(pages[0]->mapping, struct inode, i_mapping);
@@ -27,57 +27,10 @@ static void tmpfs_mapping_read(struct cache_page *const *pages, unsigned int nr)
     }
 }
 
-const struct mapping_operations tmpfs_mapping_operations = {
-    .read = tmpfs_mapping_read,
-};
-
-static ssize_t tmpfs_file_read(struct kiocb *iocb, struct kiov *iov)
+static ssize_t tmpfs_commit(struct mapping *m, loff_t pos, struct kiov *iov,
+                            size_t len)
 {
-    struct inode *inode = iocb->file->f_path.dentry->d_inode;
-    loff_t pos = iocb->pos;
-    size_t done = 0;
-    int ret = 0;
-
-    while (iov->count) {
-        struct cache_page *cp __free(cache_page) = NULL;
-        size_t off = (size_t)(pos % PAGE_SIZE);
-        size_t want;
-        size_t count;
-
-        mutex_lock(&inode->mutex);
-        if (pos >= inode->i_size) {
-            mutex_unlock(&inode->mutex);
-            break;
-        }
-        want = MIN(PAGE_SIZE - off,
-                   MIN(iov->count, (size_t)(inode->i_size - pos)));
-        cp = mapping_find_get(&inode->i_mapping, (uint64_t)pos / PAGE_SIZE);
-        mutex_unlock(&inode->mutex);
-
-        if (IS_ERR(cp)) {
-            ret = PTR_ERR(move(cp));
-            break;
-        }
-        if (cp)
-            count = copy_to_kiov((const char *)mapping_data(cp) + off, want,
-                                 iov);
-        else
-            count = copy_to_kiov(tmpfs_zero_page, want, iov);
-
-        done += count;
-        pos += count;
-        iocb->pos = pos;
-        if (count != want) {
-            ret = -EFAULT;
-            break;
-        }
-    }
-    return done ? (ssize_t)done : ret;
-}
-
-static ssize_t tmpfs_file_write_page(struct inode *inode, loff_t pos,
-                                     struct kiov *iov, size_t len)
-{
+    struct inode *inode = container_of(m, struct inode, i_mapping);
     struct tmpfs_sb *tsb = tmpfs_sb(inode->i_sb);
     struct cache_page *cp __free(cache_page) = NULL;
     uint64_t idx = (uint64_t)pos / PAGE_SIZE;
@@ -86,7 +39,7 @@ static ssize_t tmpfs_file_write_page(struct inode *inode, loff_t pos,
     size_t copied = 0;
     int ret = 0;
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     old_blocks = inode->i_blocks;
     mapping_get(&inode->i_mapping, idx, 1, &cp);
     if (IS_ERR(cp)) {
@@ -112,51 +65,62 @@ static ssize_t tmpfs_file_write_page(struct inode *inode, loff_t pos,
         tmpfs_uncharge_blocks(tsb, purged);
     }
 out:
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     return ret ? ret : (ssize_t)copied;
 }
 
-static ssize_t tmpfs_file_write(struct kiocb *iocb, struct kiov *iov)
+const struct mapping_operations tmpfs_mapping_operations = {
+    .read = tmpfs_read,
+    .commit = tmpfs_commit,
+};
+
+static ssize_t tmpfs_file_read(struct kiocb *iocb, struct kiov *iov)
 {
     struct inode *inode = iocb->file->f_path.dentry->d_inode;
-    struct tmpfs_inode *ti = tmpfs_i(inode);
     loff_t pos = iocb->pos;
     size_t done = 0;
     int ret = 0;
 
-    mutex_lock(&ti->wlock);
-    if (iocb->flags & IOCB_APPEND) {
-        mutex_lock(&inode->mutex);
-        pos = inode->i_size;
-        mutex_unlock(&inode->mutex);
-    }
     while (iov->count) {
-        size_t nr =
-            MIN(PAGE_SIZE - (size_t)(pos % PAGE_SIZE), iov->count);
-        ssize_t copied = tmpfs_file_write_page(inode, pos, iov, nr);
+        struct cache_page *cp __free(cache_page) = NULL;
+        size_t off = (size_t)(pos % PAGE_SIZE);
+        size_t want;
+        size_t count;
 
-        if (copied < 0) {
-            ret = (int)copied;
+        mutex_lock(&inode->i_mutex);
+        if (pos >= inode->i_size) {
+            mutex_unlock(&inode->i_mutex);
             break;
         }
-        if (!copied) {
-            if (faultin_kiov_readable(iov, nr) == nr) {
-                ret = -EFAULT;
-                break;
-            }
-            continue;
+        want = MIN(PAGE_SIZE - off,
+                   MIN_T(size_t, iov->count, inode->i_size - pos));
+        cp = mapping_find_get(&inode->i_mapping, (uint64_t)pos / PAGE_SIZE);
+        mutex_unlock(&inode->i_mutex);
+
+        if (IS_ERR(cp)) {
+            ret = PTR_ERR(move(cp));
+            break;
         }
-        done += copied;
-        pos += copied;
+        if (cp)
+            count =
+                copy_to_kiov((const char *)mapping_data(cp) + off, want, iov);
+        else
+            count = copy_to_kiov(tmpfs_zero_page, want, iov);
+
+        done += count;
+        pos += count;
         iocb->pos = pos;
+        if (count != want) {
+            ret = -EFAULT;
+            break;
+        }
     }
-    mutex_unlock(&ti->wlock);
     return done ? (ssize_t)done : ret;
 }
 
 const struct file_operations tmpfs_file_operations = {
     .llseek = generic_llseek,
     .read = tmpfs_file_read,
-    .write = tmpfs_file_write,
+    .write = generic_file_write,
     .fsync = noop_fsync,
 };

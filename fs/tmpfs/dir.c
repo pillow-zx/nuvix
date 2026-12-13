@@ -13,7 +13,7 @@ tmpfs_find_dirent(struct inode *dir, const char *name, unsigned int len)
     struct tmpfs_inode *ti = tmpfs_i(dir);
     struct tmpfs_dirent *de;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     list_for_each_entry (de, &ti->dir.entries, list) {
         if (de->namelen == len && !memcmp(de->name, name, len))
             return de;
@@ -26,7 +26,7 @@ static int tmpfs_add_dirent(struct inode *dir, const char *name,
 {
     struct tmpfs_dirent *de;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     de = kmalloc(sizeof(*de) + len + 1, ALLOC_WAIT);
     if (!de)
         return -ENOMEM;
@@ -61,7 +61,7 @@ static struct dentry *tmpfs_lookup(struct inode *dir, struct dentry *dentry)
 {
     struct tmpfs_dirent *de;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     de = tmpfs_find_dirent(dir, dentry->d_name, dentry->d_nlen);
     if (!de)
         return dentry;
@@ -76,7 +76,7 @@ static int tmpfs_create(struct inode *dir, struct dentry *dentry)
     struct inode *inode __free(iput) = NULL;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     inode = tmpfs_new_inode(dir->i_sb, S_IFREG | 0666, 0);
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
@@ -93,7 +93,7 @@ static int tmpfs_mknod(struct inode *dir, struct dentry *dentry, umode_t mode,
     struct inode *inode __free(iput) = NULL;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     inode = tmpfs_new_inode(dir->i_sb, mode, dev);
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
@@ -109,7 +109,7 @@ static struct dentry *tmpfs_mkdir(struct inode *dir, struct dentry *dentry)
     struct inode *inode __free(iput) = NULL;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     inode = tmpfs_new_inode(dir->i_sb, S_IFDIR | 0777, 0);
     if (IS_ERR(inode))
         return ERR_PTR(PTR_ERR(move(inode)));
@@ -130,8 +130,8 @@ static int tmpfs_unlink(struct inode *dir, struct dentry *dentry)
     struct inode *inode = dentry->d_inode;
     struct tmpfs_dirent *de;
 
-    assert_mutex_locked(&dir->mutex);
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&dir->i_mutex);
+    assert_mutex_locked(&inode->i_mutex);
     de = tmpfs_find_dirent(dir, dentry->d_name, dentry->d_nlen);
     if (WARN(!de, "missing tmpfs dirent on unlink\n"))
         return -ENOENT;
@@ -146,8 +146,8 @@ static int tmpfs_rmdir(struct inode *dir, struct dentry *dentry)
     struct inode *inode = dentry->d_inode;
     struct tmpfs_dirent *de;
 
-    assert_mutex_locked(&dir->mutex);
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&dir->i_mutex);
+    assert_mutex_locked(&inode->i_mutex);
     if (!list_empty(&tmpfs_i(inode)->dir.entries))
         return -ENOTEMPTY;
 
@@ -169,7 +169,7 @@ static int tmpfs_symlink(struct inode *dir, struct dentry *dentry,
     char *copy;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
+    assert_mutex_locked(&dir->i_mutex);
     if (len >= PAGE_SIZE)
         return -ENAMETOOLONG;
 
@@ -194,11 +194,11 @@ static ssize_t tmpfs_readlink(struct inode *inode, char *buf, size_t len)
 {
     ssize_t ret;
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     len = MIN(len, (size_t)inode->i_size);
     memcpy(buf, tmpfs_i(inode)->target, len);
     ret = (ssize_t)len;
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     return ret;
 }
 
@@ -208,8 +208,8 @@ static int tmpfs_link(struct dentry *old_dentry, struct inode *dir,
     struct inode *inode = old_dentry->d_inode;
     int ret;
 
-    assert_mutex_locked(&dir->mutex);
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&dir->i_mutex);
+    assert_mutex_locked(&inode->i_mutex);
     ret = tmpfs_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
     if (ret)
         return ret;
@@ -231,11 +231,11 @@ static int tmpfs_rename(struct inode *old_dir, struct dentry *old_dentry,
     bool is_dir = S_ISDIR(inode->i_mode);
     int ret;
 
-    assert_mutex_locked(&old_dir->mutex);
-    assert_mutex_locked(&new_dir->mutex);
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&old_dir->i_mutex);
+    assert_mutex_locked(&new_dir->i_mutex);
+    assert_mutex_locked(&inode->i_mutex);
     if (victim)
-        assert_mutex_locked(&victim->mutex);
+        assert_mutex_locked(&victim->i_mutex);
     (void)flags;
 
     if (is_dir && victim && !list_empty(&tmpfs_i(victim)->dir.entries))
@@ -284,7 +284,7 @@ static int tmpfs_readdir(struct file *file, struct dirctx *ctx)
     struct tmpfs_dirent *de;
     loff_t idx = 2;
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     if (ctx->pos == 0) {
         if (!dir_emit(ctx, ".", 1, 1, inode->i_ino, DT_DIR))
             goto out;
@@ -307,7 +307,7 @@ static int tmpfs_readdir(struct file *file, struct dirctx *ctx)
         idx++;
     }
 out:
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     return 0;
 }
 

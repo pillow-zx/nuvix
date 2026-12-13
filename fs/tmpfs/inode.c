@@ -37,7 +37,7 @@ struct inode *tmpfs_new_inode(struct super_block *sb, umode_t mode, dev_t dev)
         inode->i_ops = &tmpfs_file_inode_operations;
         inode->i_fops = &tmpfs_file_operations;
         mapping_init(&inode->i_mapping, &tmpfs_mapping_operations,
-                     &inode->mutex, MAPPING_UNEVICTABLE);
+                     &inode->i_mutex, MAPPING_UNEVICTABLE);
     } else if (S_ISDIR(mode)) {
         INIT_LIST_HEAD(&tmpfs_i(inode)->dir.entries);
         inode->i_ops = &tmpfs_dir_inode_operations;
@@ -61,7 +61,7 @@ static int tmpfs_setsize(struct inode *inode, loff_t nsize)
     loff_t tail = MIN(oldsize, nsize);
     size_t tail_off = (size_t)(tail % PAGE_SIZE);
 
-    assert_mutex_locked(&inode->mutex);
+    assert_mutex_locked(&inode->i_mutex);
 
     if (tail_off) {
         struct cache_page *cp __free(cache_page) =
@@ -94,16 +94,15 @@ static int tmpfs_setsize(struct inode *inode, loff_t nsize)
 
 int tmpfs_setattr(struct inode *inode, const struct iattr *attr)
 {
-    struct tmpfs_inode *ti = tmpfs_i(inode);
     int ret;
 
     if (!(attr->ia_valid & ATTR_SIZE))
         return 0;
-    mutex_lock(&ti->wlock);
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_wlock);
+    mutex_lock(&inode->i_mutex);
     ret = tmpfs_setsize(inode, attr->ia_size);
-    mutex_unlock(&inode->mutex);
-    mutex_unlock(&ti->wlock);
+    mutex_unlock(&inode->i_mutex);
+    mutex_unlock(&inode->i_wlock);
     return ret;
 }
 

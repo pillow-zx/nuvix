@@ -20,7 +20,8 @@ struct inode *i_alloc(struct super_block *sb)
     if (!inode)
         return NULL;
     refcount_set(&inode->i_count, 1);
-    mutex_init(&inode->mutex);
+    mutex_init(&inode->i_mutex);
+    mutex_init(&inode->i_wlock);
     inode->i_sb = sb;
     return inode;
 }

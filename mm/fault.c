@@ -113,7 +113,7 @@ static struct cache_page *fault_cache_get(struct inode *inode, loff_t offset,
     uint64_t idx = (uint64_t)offset / PAGE_SIZE;
     int ret;
 
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     if (offset >= inode->i_size) {
         cp = ERR_PTR(-EIO);
         goto out;
@@ -133,7 +133,7 @@ static struct cache_page *fault_cache_get(struct inode *inode, loff_t offset,
     mapping_dirty(cp);
     mutex_unlock(&cp->mutex);
 out:
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     return move(cp);
 }
 
@@ -198,8 +198,11 @@ static int fault_file(struct mm_struct *mm, struct vm_struct *vma, vaddr_t addr,
     mutex_unlock(&mm->mmap_lock);
 
     if (direct) {
-        cp = fault_cache_get((*filep)->f_inode, offset,
-                             shared && (access & VM_WRITE));
+        bool write = shared && (access & VM_WRITE);
+
+        if (write)
+            mapping_balance(&(*filep)->f_inode->i_mapping);
+        cp = fault_cache_get((*filep)->f_inode, offset, write);
         ret = IS_ERR(cp) ? PTR_ERR(move(cp)) : 0;
     } else {
         page = fault_file_copy(*filep, offset);

@@ -205,9 +205,9 @@ long sys_mount(struct trap_frame *frame)
         ret = -ENOTDIR;
         goto out;
     }
-    mutex_lock(&inode->mutex);
+    mutex_lock(&inode->i_mutex);
     ret = inode->i_nlink ? 0 : -ENOENT;
-    mutex_unlock(&inode->mutex);
+    mutex_unlock(&inode->i_mutex);
     if (ret)
         goto out;
     if (!(flags & MS_RDONLY))
