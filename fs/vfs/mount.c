@@ -135,13 +135,9 @@ int vfs_get_root(struct path *path)
     return 0;
 }
 
-long sys_mount(struct trap_frame *frame)
+DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
+               const char *, utype, unsigned long, flags, const char *, udata)
 {
-    const char *usource = (const char *)syscallarg(frame, 0);
-    const char *utarget = (const char *)syscallarg(frame, 1);
-    const char *utype = (const char *)syscallarg(frame, 2);
-    unsigned long flags = syscallarg(frame, 3);
-    const char *udata = (const char *)syscallarg(frame, 4);
     char *source __free(kfree) = NULL;
     char *target __free(kfree) = NULL;
     char *type __free(kfree) = NULL;
@@ -219,10 +215,8 @@ out:
     return ret;
 }
 
-long sys_umount2(struct trap_frame *frame)
+DEFINE_SYSCALL(umount2, const char *, utarget, int, flags)
 {
-    const char *utarget = (const char *)syscallarg(frame, 0);
-    int flags = (int)syscallarg(frame, 1);
     char *target __free(kfree) = NULL;
     struct path dst = {0};
     struct mount *mnt;
@@ -267,11 +261,10 @@ out:
     return ret;
 }
 
-long sys_sync(struct trap_frame *frame)
+DEFINE_SYSCALL(sync)
 {
     struct mount *mnt;
 
-    (void)frame;
     mutex_lock(&mount_mutex);
     mapping_wblock();
     mapping_sync();

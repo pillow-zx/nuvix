@@ -416,10 +416,8 @@ static void change_pid(struct task *task, enum pid_type type, struct pid *pid)
     refcount_dec(&old->refcount);
 }
 
-long sys_setpgid(struct trap_frame *frame)
+DEFINE_SYSCALL(setpgid, pid_t, nr, pid_t, pgid)
 {
-    pid_t nr = (pid_t)syscallarg(frame, 0);
-    pid_t pgid = (pid_t)syscallarg(frame, 1);
     struct pid *old __free(pid_put) = NULL;
     struct pid *tgid, *pgrp;
     struct task *task, *member;
@@ -518,36 +516,32 @@ static long query_pid(pid_t nr, enum pid_type type)
     return ret;
 }
 
-long sys_getpid(struct trap_frame *frame)
+DEFINE_SYSCALL(getpid)
 {
-    (void)frame;
     return task_pid_nr(current, PIDTYPE_TGID);
 }
 
-long sys_getppid(struct trap_frame *frame)
+DEFINE_SYSCALL(getppid)
 {
-    (void)frame;
     return task_ppid_nr(current);
 }
 
-long sys_gettid(struct trap_frame *frame)
+DEFINE_SYSCALL(gettid)
 {
-    (void)frame;
     return task_pid_nr(current, PIDTYPE_TID);
 }
 
-long sys_getpgid(struct trap_frame *frame)
+DEFINE_SYSCALL(getpgid, pid_t, nr)
 {
-    return query_pid((pid_t)syscallarg(frame, 0), PIDTYPE_PGID);
+    return query_pid(nr, PIDTYPE_PGID);
 }
 
-long sys_getsid(struct trap_frame *frame)
+DEFINE_SYSCALL(getsid, pid_t, nr)
 {
-    return query_pid((pid_t)syscallarg(frame, 0), PIDTYPE_SID);
+    return query_pid(nr, PIDTYPE_SID);
 }
 
-long sys_setsid(struct trap_frame *frame)
+DEFINE_SYSCALL(setsid)
 {
-    (void)frame;
     return pid_setsid(current);
 }

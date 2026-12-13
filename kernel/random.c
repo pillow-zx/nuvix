@@ -42,11 +42,8 @@ void getrandom(void *buf, size_t len)
     }
 }
 
-long sys_getrandom(struct trap_frame *frame)
+DEFINE_SYSCALL(getrandom, uintptr_t, addr, size_t, len, unsigned int, flags)
 {
-    uintptr_t addr = syscallarg(frame, 0);
-    size_t len = syscallarg(frame, 1);
-    unsigned int flags = syscallarg(frame, 2);
     uint8_t buffer[RANDOM_READ_SIZE];
     size_t done = 0;
 

@@ -150,15 +150,15 @@ int fput(struct file *file)
     return ret;
 }
 
-long sys_openat(struct trap_frame *frame)
+DEFINE_SYSCALL(openat, int, dirfd, const char *, upath, unsigned long, flags)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
-    unsigned long flags = syscallarg(frame, 2) & ~O_LARGEFILE;
-    bool cloexec = flags & O_CLOEXEC;
+    bool cloexec;
     char *path __free(kfree) = get_pathname(upath);
     struct file *file __free(fput) = NULL;
     int fd;
+
+    flags &= ~O_LARGEFILE;
+    cloexec = flags & O_CLOEXEC;
 
     if (IS_ERR(path))
         return PTR_ERR(move(path));
@@ -241,12 +241,9 @@ static void end_creating(struct path *parent, struct dentry *dentry)
     path_put(parent);
 }
 
-long sys_mknodat(struct trap_frame *frame)
+DEFINE_SYSCALL(mknodat, int, dirfd, const char *, upath, umode_t, mode,
+               dev_t, dev)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
-    umode_t mode = (umode_t)syscallarg(frame, 2);
-    dev_t dev = (dev_t)syscallarg(frame, 3);
     char *path __free(kfree) = NULL;
     struct path parent = {0};
     struct dentry *dentry;
@@ -279,10 +276,8 @@ long sys_mknodat(struct trap_frame *frame)
     return ret;
 }
 
-long sys_mkdirat(struct trap_frame *frame)
+DEFINE_SYSCALL(mkdirat, int, dirfd, const char *, upath)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
     char *path __free(kfree) = get_pathname(upath);
     struct path parent = {0};
     struct dentry *dentry;
@@ -306,11 +301,8 @@ long sys_mkdirat(struct trap_frame *frame)
     return ret;
 }
 
-long sys_unlinkat(struct trap_frame *frame)
+DEFINE_SYSCALL(unlinkat, int, dirfd, const char *, upath, unsigned int, flags)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
-    unsigned int flags = syscallarg(frame, 2);
     bool directory = flags & AT_REMOVEDIR;
     char *path __free(kfree) = NULL;
     struct path parent = {0};
@@ -384,11 +376,9 @@ out:
     return ret;
 }
 
-long sys_symlinkat(struct trap_frame *frame)
+DEFINE_SYSCALL(symlinkat, const char *, utarget, int, dirfd,
+               const char *, upath)
 {
-    const char *utarget = (const char *)syscallarg(frame, 0);
-    int dirfd = (int)syscallarg(frame, 1);
-    const char *upath = (const char *)syscallarg(frame, 2);
     char *target __free(kfree) = get_pathname(utarget);
     char *path __free(kfree) = NULL;
     struct path parent = {0};
@@ -413,13 +403,9 @@ long sys_symlinkat(struct trap_frame *frame)
     return ret;
 }
 
-long sys_linkat(struct trap_frame *frame)
+DEFINE_SYSCALL(linkat, int, oldfd, const char *, uold, int, newfd,
+               const char *, unew, unsigned int, flags)
 {
-    int oldfd = (int)syscallarg(frame, 0);
-    const char *uold = (const char *)syscallarg(frame, 1);
-    int newfd = (int)syscallarg(frame, 2);
-    const char *unew = (const char *)syscallarg(frame, 3);
-    unsigned int flags = syscallarg(frame, 4);
     unsigned int lookup = 0;
     char *old __free(kfree) = NULL;
     char *new __free(kfree) = NULL;
@@ -507,13 +493,9 @@ static int resolve_lastname(int dirfd, const char *path,
     return 0;
 }
 
-long sys_renameat2(struct trap_frame *frame)
+DEFINE_SYSCALL(renameat2, int, oldfd, const char *, uold, int, newfd,
+               const char *, unew, unsigned int, flags)
 {
-    int oldfd = (int)syscallarg(frame, 0);
-    const char *uold = (const char *)syscallarg(frame, 1);
-    int newfd = (int)syscallarg(frame, 2);
-    const char *unew = (const char *)syscallarg(frame, 3);
-    unsigned int flags = syscallarg(frame, 4);
     char *oldpath __free(kfree) = NULL;
     char *newpath __free(kfree) = NULL;
     char *newname __free(kfree) = NULL;
@@ -658,12 +640,9 @@ out:
     return ret;
 }
 
-long sys_readlinkat(struct trap_frame *frame)
+DEFINE_SYSCALL(readlinkat, int, dirfd, const char *, upath, char *, ubuf,
+               int, bufsiz)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
-    char *ubuf = (char *)syscallarg(frame, 2);
-    int bufsiz = (int)syscallarg(frame, 3);
     char *path __free(kfree) = NULL;
     char *buf __free(kfree) = NULL;
     struct path resolved = {0};
@@ -697,18 +676,13 @@ out:
     return ret;
 }
 
-long sys_close(struct trap_frame *frame)
+DEFINE_SYSCALL(close, unsigned int, fd)
 {
-    unsigned int fd = syscallarg(frame, 0);
-
     return fd_close(current->fdtable, fd);
 }
 
-long sys_fcntl(struct trap_frame *frame)
+DEFINE_SYSCALL(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    unsigned int cmd = syscallarg(frame, 1);
-    unsigned long arg = syscallarg(frame, 2);
     struct fdtable *fdt = current->fdtable;
     struct file *file __free(fput) = fd_open(fdt, fd);
 
@@ -749,9 +723,8 @@ long sys_fcntl(struct trap_frame *frame)
     }
 }
 
-long sys_chdir(struct trap_frame *frame)
+DEFINE_SYSCALL(chdir, const char *, upath)
 {
-    const char *upath = (const char *)syscallarg(frame, 0);
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
     struct inode *inode;
@@ -775,9 +748,8 @@ long sys_chdir(struct trap_frame *frame)
     return 0;
 }
 
-long sys_fchdir(struct trap_frame *frame)
+DEFINE_SYSCALL(fchdir, unsigned int, fd)
 {
-    unsigned int fd = syscallarg(frame, 0);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
 
     if (!file)
@@ -791,10 +763,8 @@ long sys_fchdir(struct trap_frame *frame)
     return 0;
 }
 
-long sys_getcwd(struct trap_frame *frame)
+DEFINE_SYSCALL(getcwd, char *, ubuf, size_t, size)
 {
-    char *ubuf = (char *)syscallarg(frame, 0);
-    size_t size = syscallarg(frame, 1);
     struct path cwd;
     char *buffer __free(kfree) = NULL;
     char *pos;
@@ -857,12 +827,9 @@ static int fill_stat(struct inode *inode, void *ustat)
     return 0;
 }
 
-long sys_newfstatat(struct trap_frame *frame)
+DEFINE_SYSCALL(newfstatat, int, dirfd, const char *, upath, void *, ustat,
+               int, flags)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
-    void *ustat = (void *)syscallarg(frame, 2);
-    int flags = (int)syscallarg(frame, 3);
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
     int ret;
@@ -883,10 +850,8 @@ long sys_newfstatat(struct trap_frame *frame)
     return ret;
 }
 
-long sys_fstat(struct trap_frame *frame)
+DEFINE_SYSCALL(fstat, unsigned int, fd, void *, ustat)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    void *ustat = (void *)syscallarg(frame, 1);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
 
     if (!file)
@@ -917,10 +882,8 @@ static int fill_statfs(struct inode *inode, void *ubuf)
     return 0;
 }
 
-long sys_statfs(struct trap_frame *frame)
+DEFINE_SYSCALL(statfs, const char *, upath, void *, ubuf)
 {
-    const char *upath = (const char *)syscallarg(frame, 0);
-    void *ubuf = (void *)syscallarg(frame, 1);
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
     int ret;
@@ -938,10 +901,8 @@ long sys_statfs(struct trap_frame *frame)
     return ret;
 }
 
-long sys_fstatfs(struct trap_frame *frame)
+DEFINE_SYSCALL(fstatfs, unsigned int, fd, void *, ubuf)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    void *ubuf = (void *)syscallarg(frame, 1);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
 
     if (!file)
@@ -950,10 +911,8 @@ long sys_fstatfs(struct trap_frame *frame)
     return fill_statfs(file->f_inode, ubuf);
 }
 
-long sys_ftruncate(struct trap_frame *frame)
+DEFINE_SYSCALL(ftruncate, unsigned int, fd, loff_t, len)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    loff_t len = syscallarg(frame, 1);
     struct iattr attr = {.ia_valid = ATTR_SIZE, .ia_size = len};
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct inode *inode;
@@ -975,9 +934,8 @@ long sys_ftruncate(struct trap_frame *frame)
     return inode->i_ops->setattr(inode, &attr);
 }
 
-long sys_fsync(struct trap_frame *frame)
+DEFINE_SYSCALL(fsync, unsigned int, fd)
 {
-    unsigned int fd = syscallarg(frame, 0);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
 
     if (!file)
@@ -989,12 +947,9 @@ long sys_fsync(struct trap_frame *frame)
     return file->f_ops->fsync(file);
 }
 
-long sys_lseek(struct trap_frame *frame)
+DEFINE_SYSCALL(lseek, unsigned int, fd, loff_t, offset, int, whence)
 {
-    struct file *file __free(fput) =
-        fd_open(current->fdtable, syscallarg(frame, 0));
-    loff_t offset = (loff_t)syscallarg(frame, 1);
-    int whence = (int)syscallarg(frame, 2);
+    struct file *file __free(fput) = fd_open(current->fdtable, fd);
 
     if (!file)
         return -EBADF;
@@ -1048,11 +1003,8 @@ static bool filldir64(struct dirctx *ctx, const char *name, int namelen,
     return true;
 }
 
-long sys_getdents64(struct trap_frame *frame)
+DEFINE_SYSCALL(getdents64, unsigned int, fd, char *, ubuf, size_t, count)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    char *ubuf = (char *)syscallarg(frame, 1);
-    size_t count = syscallarg(frame, 2);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct getdents_ctx d = {0};
     int ret;
@@ -1086,11 +1038,8 @@ long sys_getdents64(struct trap_frame *frame)
     return d.error;
 }
 
-long sys_ioctl(struct trap_frame *frame)
+DEFINE_SYSCALL(ioctl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    unsigned int cmd = syscallarg(frame, 1);
-    unsigned long arg = syscallarg(frame, 2);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
 
     if (!file)
@@ -1133,13 +1082,10 @@ static ssize_t file_write(struct file *file, struct kiov *iov)
     return ret;
 }
 
-long sys_read(struct trap_frame *frame)
+DEFINE_SYSCALL(read, unsigned int, fd, void *, buffer, size_t, len)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    void *buffer = (void *)syscallarg(frame, 1);
-    size_t len = MIN(syscallarg(frame, 2), (size_t)SSIZE_MAX);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
-    struct iovec vec = {.iov_base = buffer, .iov_len = len};
+    struct iovec vec = {.iov_base = buffer, .iov_len = MIN_T(size_t, len, SSIZE_MAX)};
     struct kiov iov;
 
     if (!file || !FILE_READ(file))
@@ -1148,16 +1094,12 @@ long sys_read(struct trap_frame *frame)
     return file_read(file, &iov);
 }
 
-long sys_pread64(struct trap_frame *frame)
+DEFINE_SYSCALL(pread64, unsigned int, fd, void *, buffer, size_t, len,
+               loff_t, offset)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    void *buffer = (void *)syscallarg(frame, 1);
-    size_t len = MIN(syscallarg(frame, 2), (size_t)SSIZE_MAX);
-    loff_t offset = syscallarg(frame, 3);
-
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct kiocb iocb = {.file = file, .pos = offset};
-    struct iovec vec = {.iov_base = buffer, .iov_len = len};
+    struct iovec vec = {.iov_base = buffer, .iov_len = MIN_T(size_t, len, SSIZE_MAX)};
     struct kiov iov;
 
     if (offset < 0)
@@ -1173,13 +1115,10 @@ long sys_pread64(struct trap_frame *frame)
     return vfs_read(&iocb, &iov);
 }
 
-long sys_write(struct trap_frame *frame)
+DEFINE_SYSCALL(write, unsigned int, fd, void *, buffer, size_t, len)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    void *buffer = (void *)syscallarg(frame, 1);
-    size_t len = MIN(syscallarg(frame, 2), (size_t)SSIZE_MAX);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
-    struct iovec vec = {.iov_base = buffer, .iov_len = len};
+    struct iovec vec = {.iov_base = buffer, .iov_len = MIN_T(size_t, len, SSIZE_MAX)};
     struct kiov iov;
 
     if (!file || !FILE_WRITE(file))
@@ -1188,16 +1127,12 @@ long sys_write(struct trap_frame *frame)
     return file_write(file, &iov);
 }
 
-long sys_pwrite64(struct trap_frame *frame)
+DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len,
+               loff_t, offset)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    void *buffer = (void *)syscallarg(frame, 1);
-    size_t len = MIN(syscallarg(frame, 2), (size_t)SSIZE_MAX);
-    loff_t offset = syscallarg(frame, 3);
-
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct kiocb iocb = {.file = file, .pos = offset};
-    struct iovec vec = {.iov_base = buffer, .iov_len = len};
+    struct iovec vec = {.iov_base = buffer, .iov_len = MIN_T(size_t, len, SSIZE_MAX)};
     struct kiov iov;
 
     if (offset < 0)
@@ -1243,11 +1178,8 @@ static int import_iovec(const struct iovec *uvec, int nr, struct iovec **vec,
     return 0;
 }
 
-long sys_readv(struct trap_frame *frame)
+DEFINE_SYSCALL(readv, unsigned int, fd, const struct iovec *, uvec, int, nr)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    const struct iovec *uvec = (const struct iovec *)syscallarg(frame, 1);
-    int nr = (int)syscallarg(frame, 2);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct iovec *vec __free(kfree) = NULL;
     struct kiov iov;
@@ -1261,11 +1193,8 @@ long sys_readv(struct trap_frame *frame)
     return file_read(file, &iov);
 }
 
-long sys_writev(struct trap_frame *frame)
+DEFINE_SYSCALL(writev, unsigned int, fd, const struct iovec *, uvec, int, nr)
 {
-    unsigned int fd = syscallarg(frame, 0);
-    const struct iovec *uvec = (const struct iovec *)syscallarg(frame, 1);
-    int nr = (int)syscallarg(frame, 2);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct iovec *vec __free(kfree) = NULL;
     struct kiov iov;
@@ -1279,11 +1208,8 @@ long sys_writev(struct trap_frame *frame)
     return file_write(file, &iov);
 }
 
-long sys_faccessat(struct trap_frame *frame)
+DEFINE_SYSCALL(faccessat, int, dirfd, const char *, upath, int, mode)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
-    int mode = (int)syscallarg(frame, 2);
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
     int ret;
@@ -1302,10 +1228,8 @@ long sys_faccessat(struct trap_frame *frame)
     return 0;
 }
 
-long sys_fchmodat(struct trap_frame *frame)
+DEFINE_SYSCALL(fchmodat, int, dirfd, const char *, upath)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
     int ret;
@@ -1322,15 +1246,16 @@ long sys_fchmodat(struct trap_frame *frame)
     return 0;
 }
 
-long sys_fchownat(struct trap_frame *frame)
+DEFINE_SYSCALL(fchownat, int, dirfd, const char *, upath, uint32_t, uid,
+               uint32_t, gid, int, flags)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
-    int flags = (int)syscallarg(frame, 4);
     unsigned int lookup = flags & AT_SYMLINK_NOFOLLOW ? 0 : PATH_FOLLOW;
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
     int ret;
+
+    (void)uid;
+    (void)gid;
 
     if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
         return -EINVAL;
@@ -1349,22 +1274,21 @@ long sys_fchownat(struct trap_frame *frame)
     return 0;
 }
 
-long sys_fchown(struct trap_frame *frame)
+DEFINE_SYSCALL(fchown, int, fd)
 {
-    int fd = (int)syscallarg(frame, 0);
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
 
     return file ? 0 : -EBADF;
 }
 
-long sys_utimensat(struct trap_frame *frame)
+DEFINE_SYSCALL(utimensat, int, dirfd, const char *, upath, const void *, times,
+               int, flags)
 {
-    int dirfd = (int)syscallarg(frame, 0);
-    const char *upath = (const char *)syscallarg(frame, 1);
-    int flags = (int)syscallarg(frame, 3);
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
     int ret;
+
+    (void)times;
 
     if (flags & ~AT_SYMLINK_NOFOLLOW)
         return -EINVAL;

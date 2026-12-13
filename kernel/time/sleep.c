@@ -50,11 +50,9 @@ int sleep_ns(uint64_t ns)
     return sleep_until(deadline);
 }
 
-long sys_nanosleep(struct trap_frame *frame)
+DEFINE_SYSCALL(nanosleep, const struct timespec64 *, rqtp,
+               struct timespec64 *, rmtp)
 {
-    const struct timespec64 *rqtp =
-        (const struct timespec64 *)syscallarg(frame, 0);
-    struct timespec64 *rmtp = (struct timespec64 *)syscallarg(frame, 1);
     struct timespec64 ts;
     uint64_t ticks, deadline, now;
     int ret;
@@ -81,13 +79,10 @@ long sys_nanosleep(struct trap_frame *frame)
     return -EINTR;
 }
 
-long sys_clock_nanosleep(struct trap_frame *frame)
+DEFINE_SYSCALL(clock_nanosleep, int, clock_id, int, flags,
+               const struct timespec64 *, request,
+               struct timespec64 *, remaining)
 {
-    int clock_id = syscallarg(frame, 0);
-    int flags = syscallarg(frame, 1);
-    const struct timespec64 *request =
-        (const struct timespec64 *)syscallarg(frame, 2);
-    struct timespec64 *remaining = (struct timespec64 *)syscallarg(frame, 3);
     bool absolute = flags & TIMER_ABSTIME;
     struct timespec64 ts;
     uint64_t ticks, deadline, now;

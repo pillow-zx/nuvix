@@ -188,13 +188,13 @@ bool fd_test_cloexec(struct fdtable *fdt, unsigned long fd)
     return set;
 }
 
-long sys_dup(struct trap_frame *frame)
+DEFINE_SYSCALL(dup, unsigned int, oldfd)
 {
     struct fdtable *fdt = current->fdtable;
     struct file *file __free(fput) = NULL;
     int newfd;
 
-    file = fd_open(fdt, syscallarg(frame, 0));
+    file = fd_open(fdt, oldfd);
     if (!file)
         return -EBADF;
 
@@ -206,11 +206,9 @@ long sys_dup(struct trap_frame *frame)
     return newfd;
 }
 
-long sys_dup3(struct trap_frame *frame)
+DEFINE_SYSCALL(dup3, unsigned int, oldfd, unsigned int, newfd,
+               unsigned int, flags)
 {
-    unsigned int oldfd = syscallarg(frame, 0);
-    unsigned int newfd = syscallarg(frame, 1);
-    unsigned int flags = syscallarg(frame, 2);
     struct fdtable *fdt = current->fdtable;
     struct file *file, *replaced = NULL;
     unsigned long irqflags;

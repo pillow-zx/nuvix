@@ -316,11 +316,9 @@ static int futex_requeue(uint32_t *addr, uint32_t *addr2, unsigned int nr_wake,
     return woken + requeued;
 }
 
-long sys_futex(struct trap_frame *frame)
+DEFINE_SYSCALL(futex, uint32_t *, uaddr, int, op, unsigned int, val,
+               unsigned long, val2, uint32_t *, uaddr2, unsigned int, val3)
 {
-    uint32_t *uaddr = (uint32_t *)syscallarg(frame, 0);
-    int op = syscallarg(frame, 1);
-    unsigned int val = syscallarg(frame, 2);
     int cmd = op & FUTEX_CMD_MASK;
 
     if ((op & FUTEX_CLOCK_REALTIME) && cmd != FUTEX_WAIT_BITSET)
@@ -332,8 +330,7 @@ long sys_futex(struct trap_frame *frame)
 
     switch (cmd) {
     case FUTEX_WAIT: {
-        const struct timespec64 *utime =
-            (const struct timespec64 *)syscallarg(frame, 3);
+        const struct timespec64 *utime = (const struct timespec64 *)val2;
         struct timespec64 ts;
         uint64_t ticks, deadline;
         int ret;
@@ -352,16 +349,14 @@ long sys_futex(struct trap_frame *frame)
         return futex_wait(uaddr, val, utime ? &deadline : NULL);
     }
     case FUTEX_WAIT_BITSET: {
-        const struct timespec64 *utime =
-            (const struct timespec64 *)syscallarg(frame, 3);
-        unsigned int bitset = syscallarg(frame, 5);
+        const struct timespec64 *utime = (const struct timespec64 *)val2;
         struct timespec64 ts;
         uint64_t deadline;
         int ret;
 
-        if (!bitset)
+        if (!val3)
             return -EINVAL;
-        if (bitset != FUTEX_BITSET_MATCH_ANY)
+        if (val3 != FUTEX_BITSET_MATCH_ANY)
             return -ENOSYS;
         if (!utime)
             return futex_wait(uaddr, val, NULL);
@@ -380,8 +375,7 @@ long sys_futex(struct trap_frame *frame)
     case FUTEX_WAKE:
         return futex_wake(uaddr, val);
     case FUTEX_REQUEUE: {
-        int nr_requeue = (int)syscallarg(frame, 3);
-        uint32_t *uaddr2 = (uint32_t *)syscallarg(frame, 4);
+        int nr_requeue = (int)val2;
 
         if ((int)val < 0 || nr_requeue < 0)
             return -EINVAL;
@@ -396,13 +390,9 @@ long sys_futex(struct trap_frame *frame)
     }
 }
 
-long sys_get_robust_list(struct trap_frame *frame)
+DEFINE_SYSCALL(get_robust_list, int, tid, struct robust_list_head **, uhead,
+               size_t *, ulen)
 {
-    int tid = syscallarg(frame, 0);
-    struct robust_list_head **uhead =
-        (struct robust_list_head **)syscallarg(frame, 1);
-    size_t *ulen = (size_t *)syscallarg(frame, 2);
-
     struct task *task __free(task_put) = NULL;
     struct robust_list_head *head;
     size_t len = sizeof(*head);
@@ -427,12 +417,8 @@ long sys_get_robust_list(struct trap_frame *frame)
     return 0;
 }
 
-long sys_set_robust_list(struct trap_frame *frame)
+DEFINE_SYSCALL(set_robust_list, struct robust_list_head *, uhead, size_t, len)
 {
-    struct robust_list_head *uhead =
-        (struct robust_list_head *)syscallarg(frame, 0);
-    size_t len = syscallarg(frame, 1);
-
     if (unlikely(len != sizeof(*uhead)))
         return -EINVAL;
 

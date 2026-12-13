@@ -254,13 +254,10 @@ static void poll_restore_sigmask(sigset_t saved, bool interrupted)
     spin_unlock(&task->proc->lock);
 }
 
-long sys_ppoll(struct trap_frame *frame)
+DEFINE_SYSCALL(ppoll, const struct pollfd *, ufds, unsigned int, nfds,
+               const struct timespec64 *, utmo, const sigset_t *, umask,
+               size_t, sigsetsize)
 {
-    const struct pollfd *ufds = (const struct pollfd *)syscallarg(frame, 0);
-    unsigned int nfds = syscallarg(frame, 1);
-    const struct timespec64 *utmo = (const struct timespec64 *)syscallarg(frame, 2);
-    const sigset_t *umask = (const sigset_t *)syscallarg(frame, 3);
-    size_t sigsetsize = syscallarg(frame, 4);
     struct pollfd fds[BITS_PER_LONG];
     sigset_t saved = 0;
     uint64_t deadline;
@@ -287,16 +284,11 @@ long sys_ppoll(struct trap_frame *frame)
     return ret;
 }
 
-long sys_pselect6(struct trap_frame *frame)
+DEFINE_SYSCALL(pselect6, int, nfds, unsigned long *, inp, unsigned long *, outp,
+               unsigned long *, exp, struct timespec64 *, utmo,
+               const void *, uarg)
 {
-    int nfds = syscallarg(frame, 0);
-    unsigned long *sets[] = {
-        (unsigned long *)syscallarg(frame, 1),
-        (unsigned long *)syscallarg(frame, 2),
-        (unsigned long *)syscallarg(frame, 3),
-    };
-    struct timespec64 *utmo = (struct timespec64 *)syscallarg(frame, 4);
-    const void *uarg = (const void *)syscallarg(frame, 5);
+    unsigned long *sets[] = {inp, outp, exp};
     struct {
         const sigset_t *mask;
         size_t size;

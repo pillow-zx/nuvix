@@ -106,7 +106,59 @@
 
 #ifndef __ASSEMBLER__
 
-struct trap_frame;
+#include <asm/trap.h>
+
+// clang-format off
+#define __SC_DECL1(t1, a1)      t1 a1
+#define __SC_DECL2(t2, a2, ...) t2 a2, __SC_DECL1(__VA_ARGS__)
+#define __SC_DECL3(t3, a3, ...) t3 a3, __SC_DECL2(__VA_ARGS__)
+#define __SC_DECL4(t4, a4, ...) t4 a4, __SC_DECL3(__VA_ARGS__)
+#define __SC_DECL5(t5, a5, ...) t5 a5, __SC_DECL4(__VA_ARGS__)
+#define __SC_DECL6(t6, a6, ...) t6 a6, __SC_DECL5(__VA_ARGS__)
+
+#define __SC_ARG1(f, t1, a1)                                                   \
+    (t1)syscallarg(f, 0)
+#define __SC_ARG2(f, t1, a1, t2, a2)                                           \
+    __SC_ARG1(f, t1, a1), (t2)syscallarg(f, 1)
+#define __SC_ARG3(f, t1, a1, t2, a2, t3, a3)                                   \
+    __SC_ARG2(f, t1, a1, t2, a2), (t3)syscallarg(f, 2)
+#define __SC_ARG4(f, t1, a1, t2, a2, t3, a3, t4, a4)                           \
+    __SC_ARG3(f, t1, a1, t2, a2, t3, a3), (t4)syscallarg(f, 3)
+#define __SC_ARG5(f, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5)                   \
+    __SC_ARG4(f, t1, a1, t2, a2, t3, a3, t4, a4), (t5)syscallarg(f, 4)
+#define __SC_ARG6(f, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5, t6, a6)           \
+    __SC_ARG5(f, t1, a1, t2, a2, t3, a3, t4, a4, t5, a5), (t6)syscallarg(f, 5)
+
+#define __SYSCALL_DEFINE0(name)                                                \
+    static inline long __do_sys_##name(void);                                  \
+    long sys_##name(struct trap_frame *frame)                                  \
+    {                                                                          \
+        (void)frame;                                                           \
+        return __do_sys_##name();                                              \
+    }                                                                          \
+    static inline long __do_sys_##name(void)
+
+#define __SYSCALL_DEFINEx(x, name, ...)                                        \
+    static inline long __do_sys_##name(__SC_DECL##x(__VA_ARGS__));             \
+    long sys_##name(struct trap_frame *frame)                                  \
+    {                                                                          \
+        return __do_sys_##name(__SC_ARG##x(frame, __VA_ARGS__));               \
+    }                                                                          \
+    static inline long __do_sys_##name(__SC_DECL##x(__VA_ARGS__))
+
+#define __SYSCALL_DEFINE1(name, ...) __SYSCALL_DEFINEx(1, name, __VA_ARGS__)
+#define __SYSCALL_DEFINE2(name, ...) __SYSCALL_DEFINEx(2, name, __VA_ARGS__)
+#define __SYSCALL_DEFINE3(name, ...) __SYSCALL_DEFINEx(3, name, __VA_ARGS__)
+#define __SYSCALL_DEFINE4(name, ...) __SYSCALL_DEFINEx(4, name, __VA_ARGS__)
+#define __SYSCALL_DEFINE5(name, ...) __SYSCALL_DEFINEx(5, name, __VA_ARGS__)
+#define __SYSCALL_DEFINE6(name, ...) __SYSCALL_DEFINEx(6, name, __VA_ARGS__)
+
+#define __SYSCALL_NARGS_IMPL(_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, N, ...) N
+#define __SYSCALL_NARGS(...) __SYSCALL_NARGS_IMPL(_0, ##__VA_ARGS__, 6, _, 5, _, 4, _, 3, _, 2, _, 1, _, 0)
+
+#define DEFINE_SYSCALL(name, ...)                                              \
+    CONCAT(__SYSCALL_DEFINE, __SYSCALL_NARGS(__VA_ARGS__))(name, ##__VA_ARGS__)
+// clang-format on
 
 #define __DECLARE_SYSCALL(name) long sys_##name(struct trap_frame *frame);
 SYSCALL_LIST(__DECLARE_SYSCALL)

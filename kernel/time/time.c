@@ -201,10 +201,8 @@ int time_realtime_to_ticks(const struct timespec64 *ts, uint64_t *ticks)
 }
 #endif
 
-long sys_clock_gettime(struct trap_frame *frame)
+DEFINE_SYSCALL(clock_gettime, int, clock_id, struct timespec64 *, result)
 {
-    int clock_id = syscallarg(frame, 0);
-    struct timespec64 *result = (struct timespec64 *)syscallarg(frame, 1);
     struct timespec64 ts;
     int ret;
 

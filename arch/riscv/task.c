@@ -46,6 +46,11 @@ static inline struct trap_frame *task_uframe(const struct task *task)
     return (struct trap_frame *)((vaddr_t)task->kstack + KSTACK_SIZE) - 1;
 }
 
+unsigned long arch_ustak_pointer(const struct task *task)
+{
+    return task_uframe(task)->regs[2];
+}
+
 void fstate_save(struct task *task, struct trap_frame *frame)
 {
     if ((frame->sstatus & SSTATUS_FS) == SSTATUS_FS_DIRTY) {

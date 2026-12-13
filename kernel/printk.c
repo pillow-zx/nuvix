@@ -37,11 +37,8 @@ static void sysring_write(const char *buf, unsigned int len)
     spin_unlock_irqrestore(&sysring.lock, flags);
 }
 
-long sys_syslog(struct trap_frame *frame)
+DEFINE_SYSCALL(syslog, int, type, char *, buf, int, len)
 {
-    int type = (int)syscallarg(frame, 0);
-    char *buf = (char *)syscallarg(frame, 1);
-    int len = (int)syscallarg(frame, 2);
     char *snapshot __free(kfree) = NULL;
     unsigned long flags;
     unsigned int count;

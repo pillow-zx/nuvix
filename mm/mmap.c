@@ -60,7 +60,8 @@ static const struct file_operations shmem_file_ops = {
 
 static struct file *shmem_file(void)
 {
-    struct shmem *shm __free(kfree) = kmalloc(sizeof(*shm), ALLOC_WAIT | ALLOC_ZERO);
+    struct shmem *shm __free(kfree) =
+        kmalloc(sizeof(*shm), ALLOC_WAIT | ALLOC_ZERO);
     struct file *file;
 
     if (!shm)
@@ -138,13 +139,9 @@ static vaddr_t find_unmapped(struct mm_struct *mm, vaddr_t hint, size_t len)
     return len <= top - UVADDR_START ? top - len : 0;
 }
 
-long sys_mmap(struct trap_frame *frame)
+DEFINE_SYSCALL(mmap, vaddr_t, addr, size_t, len, unsigned long, prot,
+               unsigned long, flags, int, fd, unsigned long, offset)
 {
-    vaddr_t addr = syscallarg(frame, 0);
-    size_t len = syscallarg(frame, 1);
-    unsigned long prot = syscallarg(frame, 2);
-    unsigned long flags = syscallarg(frame, 3);
-    unsigned long offset = syscallarg(frame, 5);
     struct mm_struct *mm = current->mm;
     struct file *file __free(fput) = NULL;
     struct vm_struct *vma __free(vma) = NULL;
@@ -162,7 +159,7 @@ long sys_mmap(struct trap_frame *frame)
     if (!(flags & MAP_ANONYMOUS)) {
         if (offset > INT64_MAX || len > INT64_MAX - offset)
             return -EINVAL;
-        file = fd_open(current->fdtable, syscallarg(frame, 4));
+        file = fd_open(current->fdtable, fd);
         if (!file)
             return -EBADF;
         if (!S_ISREG(file->f_inode->i_mode) && !file->f_ops->mmap)
@@ -229,12 +226,9 @@ out:
     return ret;
 }
 
-long sys_mremap(struct trap_frame *frame)
+DEFINE_SYSCALL(mremap, vaddr_t, addr, size_t, olen, size_t, nlen, unsigned long,
+               flags)
 {
-    vaddr_t addr = syscallarg(frame, 0);
-    size_t olen = syscallarg(frame, 1);
-    size_t nlen = syscallarg(frame, 2);
-    unsigned long flags = syscallarg(frame, 3);
     struct mm_struct *mm = current->mm;
     struct vm_struct *vma;
     vaddr_t oend, naddr;
@@ -293,10 +287,8 @@ out:
     return ret;
 }
 
-long sys_munmap(struct trap_frame *frame)
+DEFINE_SYSCALL(munmap, vaddr_t, start, size_t, len)
 {
-    vaddr_t start = syscallarg(frame, 0);
-    size_t len = syscallarg(frame, 1);
     struct mm_struct *mm = current->mm;
     vaddr_t end;
     int ret = range_end(start, len, &end);
@@ -309,11 +301,8 @@ long sys_munmap(struct trap_frame *frame)
     return ret;
 }
 
-long sys_mprotect(struct trap_frame *frame)
+DEFINE_SYSCALL(mprotect, vaddr_t, start, size_t, len, unsigned long, prot)
 {
-    vaddr_t start = syscallarg(frame, 0);
-    size_t len = syscallarg(frame, 1);
-    unsigned long prot = syscallarg(frame, 2);
     struct mm_struct *mm = current->mm;
     vaddr_t end;
     int ret;
@@ -333,9 +322,8 @@ long sys_mprotect(struct trap_frame *frame)
     return ret;
 }
 
-long sys_brk(struct trap_frame *frame)
+DEFINE_SYSCALL(brk, vaddr_t, addr)
 {
-    vaddr_t addr = syscallarg(frame, 0);
     struct mm_struct *mm = current->mm;
     vaddr_t old, start, end;
 

@@ -169,11 +169,9 @@ static int exec_program(struct exec_params *params)
     return 0;
 }
 
-long sys_execve(struct trap_frame *frame)
+DEFINE_SYSCALL(execve, const char *, upath, const char *const *, uargv,
+               const char *const *, uenvp)
 {
-    const char *upath = (const char *)syscallarg(frame, 0);
-    const char *const *uargv = (const void *)syscallarg(frame, 1);
-    const char *const *uenvp = (const void *)syscallarg(frame, 2);
     char *path __free(kfree) = get_pathname(upath);
     char *strings __free(kfree) = NULL;
     const char **pointers __free(kfree) = NULL;

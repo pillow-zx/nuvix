@@ -651,11 +651,9 @@ __noreturn void sched_task(void)
     }
 }
 
-long sys_sched_getaffinity(struct trap_frame *frame)
+DEFINE_SYSCALL(sched_getaffinity, pid_t, pid, unsigned int, len,
+               unsigned long *, umask)
 {
-    pid_t pid = (pid_t)syscallarg(frame, 0);
-    unsigned int len = (unsigned int)syscallarg(frame, 1);
-    unsigned long *umask = (unsigned long *)syscallarg(frame, 2);
     unsigned long mask;
 
     static_assert(CONFIG_NR_CPUS <= BITS_PER_LONG,
@@ -676,12 +674,11 @@ long sys_sched_getaffinity(struct trap_frame *frame)
     return sizeof(mask);
 }
 
-long sys_sched_yield(struct trap_frame *frame)
+DEFINE_SYSCALL(sched_yield)
 {
     unsigned long flags;
     struct rq *rq;
 
-    (void)frame;
     might_sleep();
     preempt_disable();
     rq = this_rq();

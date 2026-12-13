@@ -2,12 +2,10 @@
 #include <nuvix/errno.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/sys.h>
-#include <asm/trap.h>
 #include <asm/sys.h>
 
-long sys_uname(struct trap_frame *frame)
+DEFINE_SYSCALL(uname, struct utsname *, name)
 {
-    struct utsname *name = (struct utsname *)syscallarg(frame, 0);
     static const struct utsname info = {
         .sysname = "Nuvix",
         .nodename = "nuvix",
@@ -22,41 +20,33 @@ long sys_uname(struct trap_frame *frame)
     return 0;
 }
 
-long sys_umask(struct trap_frame *frame)
+DEFINE_SYSCALL(umask)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_getegid(struct trap_frame *frame)
+DEFINE_SYSCALL(getegid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_geteuid(struct trap_frame *frame)
+DEFINE_SYSCALL(geteuid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_getuid(struct trap_frame *frame)
+DEFINE_SYSCALL(getuid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_getgid(struct trap_frame *frame)
+DEFINE_SYSCALL(getgid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_getresuid(struct trap_frame *frame)
+DEFINE_SYSCALL(getresuid, uint32_t *, ruid, uint32_t *, euid, uint32_t *, suid)
 {
-    uint32_t *ruid = (uint32_t *)syscallarg(frame, 0);
-    uint32_t *euid = (uint32_t *)syscallarg(frame, 1);
-    uint32_t *suid = (uint32_t *)syscallarg(frame, 2);
     const uint32_t root = 0;
 
     if (copy_to_user(ruid, &root, sizeof(root)) ||
@@ -66,11 +56,8 @@ long sys_getresuid(struct trap_frame *frame)
     return 0;
 }
 
-long sys_getresgid(struct trap_frame *frame)
+DEFINE_SYSCALL(getresgid, uint32_t *, rgid, uint32_t *, egid, uint32_t *, sgid)
 {
-    uint32_t *rgid = (uint32_t *)syscallarg(frame, 0);
-    uint32_t *egid = (uint32_t *)syscallarg(frame, 1);
-    uint32_t *sgid = (uint32_t *)syscallarg(frame, 2);
     const uint32_t root = 0;
 
     if (copy_to_user(rgid, &root, sizeof(root)) ||
@@ -80,46 +67,38 @@ long sys_getresgid(struct trap_frame *frame)
     return 0;
 }
 
-long sys_setuid(struct trap_frame *frame)
+DEFINE_SYSCALL(setuid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_setgid(struct trap_frame *frame)
+DEFINE_SYSCALL(setgid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_setreuid(struct trap_frame *frame)
+DEFINE_SYSCALL(setreuid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_setregid(struct trap_frame *frame)
+DEFINE_SYSCALL(setregid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_setresuid(struct trap_frame *frame)
+DEFINE_SYSCALL(setresuid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_setresgid(struct trap_frame *frame)
+DEFINE_SYSCALL(setresgid)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_getgroups(struct trap_frame *frame)
+DEFINE_SYSCALL(getgroups, int, size, uint32_t *, list)
 {
-    int size = (int)syscallarg(frame, 0);
-    uint32_t *list = (uint32_t *)syscallarg(frame, 1);
     const uint32_t root = 0;
 
     if (size < 0)
@@ -129,18 +108,14 @@ long sys_getgroups(struct trap_frame *frame)
     return 1;
 }
 
-long sys_setgroups(struct trap_frame *frame)
+DEFINE_SYSCALL(setgroups)
 {
-    (void)frame;
     return 0;
 }
 
-long sys_reboot(struct trap_frame *frame)
+DEFINE_SYSCALL(reboot, unsigned int, magic1, unsigned int, magic2,
+               unsigned int, cmd)
 {
-    unsigned int magic1 = syscallarg(frame, 0);
-    unsigned int magic2 = syscallarg(frame, 1);
-    unsigned int cmd = syscallarg(frame, 2);
-
     if (magic1 != LINUX_REBOOT_MAGIC1 ||
         (magic2 != LINUX_REBOOT_MAGIC2 && magic2 != LINUX_REBOOT_MAGIC2A &&
          magic2 != LINUX_REBOOT_MAGIC2B && magic2 != LINUX_REBOOT_MAGIC2C))

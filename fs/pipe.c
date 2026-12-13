@@ -302,10 +302,8 @@ nomem:
     return -ENOMEM;
 }
 
-long sys_pipe2(struct trap_frame *frame)
+DEFINE_SYSCALL(pipe2, int *, upipefd, unsigned int, flags)
 {
-    int *upipefd = (int *)syscallarg(frame, 0);
-    unsigned int flags = syscallarg(frame, 1);
     struct fdtable *fdt = current->fdtable;
     struct file *rfile __free(fput) = NULL;
     struct file *wfile __free(fput) = NULL;

@@ -358,19 +358,19 @@ void task_put(struct task *task)
     kfree(task);
 }
 
-long sys_exit(struct trap_frame *frame)
+DEFINE_SYSCALL(exit, int, code)
 {
-    task_exit((syscallarg(frame, 0) & 0xff) << 8);
+    task_exit((code & 0xff) << 8);
 }
 
-long sys_exit_group(struct trap_frame *frame)
+DEFINE_SYSCALL(exit_group, int, code)
 {
-    task_exit_group((syscallarg(frame, 0) & 0xff) << 8);
+    task_exit_group((code & 0xff) << 8);
 }
 
-long sys_set_tid_address(struct trap_frame *frame)
+DEFINE_SYSCALL(set_tid_address, uint32_t *, tidptr)
 {
-    current->clear_child_tid = (uint32_t *)syscallarg(frame, 0);
+    current->clear_child_tid = tidptr;
     return task_pid_nr(current, PIDTYPE_TID);
 }
 
@@ -481,15 +481,17 @@ static int publish_child(struct task *child)
     return ret;
 }
 
-long sys_clone(struct trap_frame *frame)
+DEFINE_SYSCALL(clone, unsigned long, uflags, unsigned long, newsp,
+               pid_t *, parent_tid, unsigned long, tls, uint32_t *, child_tid)
 {
-    unsigned long uflags = syscallarg(frame, 0);
     struct task *child __free(task) = NULL;
     struct task *vfork_child __free(task_put) = NULL;
     DEFINE_COMPLETION(done);
     pid_t pid;
     int ret;
 
+    (void)newsp;
+    (void)tls;
     if ((uflags & CLONE_SIGHAND) && !(uflags & CLONE_VM))
         return -EINVAL;
     if ((uflags & CLONE_THREAD) && !(uflags & CLONE_SIGHAND))
@@ -503,12 +505,11 @@ long sys_clone(struct trap_frame *frame)
     arch_task_clone(child);
     pid = task_pid_nr(child, PIDTYPE_TID);
     if (uflags & CLONE_PARENT_SETTID) {
-        pid_t *parent_tid = (pid_t *)syscallarg(frame, 2);
         size_t nocopied = copy_to_user(parent_tid, &pid, sizeof(pid));
         (void)nocopied;
     }
     if (uflags & CLONE_CHILD_CLEARTID)
-        child->clear_child_tid = (uint32_t *)syscallarg(frame, 4);
+        child->clear_child_tid = child_tid;
     if (uflags & CLONE_VFORK) {
         child->done = &done;
         task_get(child);
@@ -619,12 +620,9 @@ static long wait_child(enum wait_mode mode, pid_t id, int options,
     return ret;
 }
 
-long sys_wait4(struct trap_frame *frame)
+DEFINE_SYSCALL(wait4, pid_t, pid, int *, status, int, options,
+               struct rusage *, urusage)
 {
-    pid_t pid = (pid_t)syscallarg(frame, 0);
-    int *status = (int *)syscallarg(frame, 1);
-    int options = (int)syscallarg(frame, 2);
-    struct rusage *urusage = (struct rusage *)syscallarg(frame, 3);
     struct wait_event event = {0};
     long ret;
 
@@ -646,13 +644,9 @@ long sys_wait4(struct trap_frame *frame)
     return ret;
 }
 
-long sys_waitid(struct trap_frame *frame)
+DEFINE_SYSCALL(waitid, int, which, pid_t, id, siginfo_t *, infop, int, options,
+               struct rusage *, urusage)
 {
-    int which = (int)syscallarg(frame, 0);
-    pid_t id = (pid_t)syscallarg(frame, 1);
-    siginfo_t *infop = (siginfo_t *)syscallarg(frame, 2);
-    int options = (int)syscallarg(frame, 3);
-    struct rusage *urusage = (struct rusage *)syscallarg(frame, 4);
     enum wait_mode mode;
     struct wait_event event = {0};
     siginfo_t info = {0};
@@ -704,10 +698,8 @@ long sys_waitid(struct trap_frame *frame)
     return ret > 0 ? 0 : ret;
 }
 
-long sys_getrusage(struct trap_frame *frame)
+DEFINE_SYSCALL(getrusage, int, who, struct rusage *, urusage)
 {
-    int who = (int)syscallarg(frame, 0);
-    struct rusage *urusage = (struct rusage *)syscallarg(frame, 1);
     struct proc *proc = current->proc;
     struct rusage ru;
     uint64_t utime = 0, stime = 0;

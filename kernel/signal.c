@@ -428,10 +428,8 @@ void signal_delivered(const struct ksignal *signal)
     spin_unlock(&task->proc->lock);
 }
 
-long sys_kill(struct trap_frame *frame)
+DEFINE_SYSCALL(kill, pid_t, pid, int, sig)
 {
-    pid_t pid = syscallarg(frame, 0);
-    int sig = syscallarg(frame, 1);
     struct task *task __free(task_put) = NULL;
     siginfo_t info;
 
@@ -463,10 +461,8 @@ long sys_kill(struct trap_frame *frame)
     return send_signal(task->proc, NULL, &info);
 }
 
-long sys_tkill(struct trap_frame *frame)
+DEFINE_SYSCALL(tkill, pid_t, tid, int, sig)
 {
-    pid_t tid = syscallarg(frame, 0);
-    int sig = syscallarg(frame, 1);
     struct task *task __free(task_put) = NULL;
     siginfo_t info;
 
@@ -486,11 +482,8 @@ long sys_tkill(struct trap_frame *frame)
     return send_signal(task->proc, task, &info);
 }
 
-long sys_tgkill(struct trap_frame *frame)
+DEFINE_SYSCALL(tgkill, pid_t, tgid, pid_t, tid, int, sig)
 {
-    pid_t tgid = syscallarg(frame, 0);
-    pid_t tid = syscallarg(frame, 1);
-    int sig = syscallarg(frame, 2);
     struct task *task __free(task_put) = NULL;
     siginfo_t info;
 
@@ -513,10 +506,8 @@ long sys_tgkill(struct trap_frame *frame)
     return send_signal(task->proc, task, &info);
 }
 
-long sys_rt_sigsuspend(struct trap_frame *frame)
+DEFINE_SYSCALL(rt_sigsuspend, const sigset_t *, mask, size_t, sigsetsize)
 {
-    const sigset_t *mask = (const sigset_t *)syscallarg(frame, 0);
-    size_t sigsetsize = syscallarg(frame, 1);
     struct task *task = current;
     sigset_t set;
 
@@ -537,14 +528,9 @@ long sys_rt_sigsuspend(struct trap_frame *frame)
     return -EINTR;
 }
 
-long sys_rt_sigaction(struct trap_frame *frame)
+DEFINE_SYSCALL(rt_sigaction, int, sig, const struct sigaction *, act,
+               struct sigaction *, oldact, size_t, sigsetsize)
 {
-    int sig = syscallarg(frame, 0);
-    const struct sigaction *act =
-        (const struct sigaction *)syscallarg(frame, 1);
-    struct sigaction *oldact = (struct sigaction *)syscallarg(frame, 2);
-    size_t sigsetsize = syscallarg(frame, 3);
-
     struct task *task = current;
     struct sigaction new, old;
     struct sighand *sighand;
@@ -580,12 +566,9 @@ long sys_rt_sigaction(struct trap_frame *frame)
     return 0;
 }
 
-long sys_rt_sigprocmask(struct trap_frame *frame)
+DEFINE_SYSCALL(rt_sigprocmask, int, how, const sigset_t *, set,
+               sigset_t *, oldset, size_t, sigsetsize)
 {
-    int how = syscallarg(frame, 0);
-    const sigset_t *set = (const sigset_t *)syscallarg(frame, 1);
-    sigset_t *oldset = (sigset_t *)syscallarg(frame, 2);
-    size_t sigsetsize = syscallarg(frame, 3);
     struct task *task = current;
     sigset_t old, new;
 
@@ -627,10 +610,8 @@ long sys_rt_sigprocmask(struct trap_frame *frame)
     return 0;
 }
 
-long sys_rt_sigpending(struct trap_frame *frame)
+DEFINE_SYSCALL(rt_sigpending, sigset_t *, set, size_t, sigsetsize)
 {
-    sigset_t *set = (sigset_t *)syscallarg(frame, 0);
-    const size_t sigsetsize = (const size_t)syscallarg(frame, 1);
     struct task *task = current;
     sigset_t ret;
 
@@ -647,13 +628,9 @@ long sys_rt_sigpending(struct trap_frame *frame)
     return 0;
 }
 
-long sys_rt_sigtimedwait(struct trap_frame *frame)
+DEFINE_SYSCALL(rt_sigtimedwait, const sigset_t *, uthese, siginfo_t *, uinfo,
+               const struct timespec64 *, uts, size_t, sigsetsize)
 {
-    const sigset_t *uthese = (const sigset_t *)syscallarg(frame, 0);
-    siginfo_t *uinfo = (siginfo_t *)syscallarg(frame, 1);
-    const struct timespec64 *uts =
-        (const struct timespec64 *)syscallarg(frame, 2);
-    size_t sigsetsize = syscallarg(frame, 3);
     struct task *task = current;
     sigset_t these;
     siginfo_t info;
@@ -745,11 +722,9 @@ int signal_set_stack(const stack_t *stack, unsigned long sp)
     return 0;
 }
 
-long sys_sigaltstack(struct trap_frame *frame)
+DEFINE_SYSCALL(sigaltstack, const stack_t *, uss, stack_t *, uoss)
 {
-    const stack_t *uss = (const stack_t *)syscallarg(frame, 0);
-    stack_t *uoss = (stack_t *)syscallarg(frame, 1);
-    unsigned long sp = frame->regs[2];
+    unsigned long sp = arch_ustak_pointer(current);
     stack_t new, old = {0};
     int ret;
 
