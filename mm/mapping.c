@@ -153,7 +153,8 @@ unsigned long mapping_reclaim(unsigned long target)
         return 0;
 
     if (cache.nr_cache > cache.nr_dirty + cache.min_clean) {
-        unsigned long leaves = cache.nr_cache - cache.nr_dirty - cache.min_clean;
+        unsigned long leaves =
+            cache.nr_cache - cache.nr_dirty - cache.min_clean;
         unsigned long limit = MIN_T(unsigned long, target, leaves);
 
         list_for_each_entry_safe (victim, next, &cache.lru, list) {
@@ -275,6 +276,46 @@ struct cache_page *mapping_find_get(struct mapping *m, uint64_t index)
     /* Wait for any concurrent read() on a newly inserted page to complete. */
     mutex_lock(&cp->mutex);
     return mapping_result(cp);
+}
+
+unsigned int mapping_find_range(struct mapping *m, struct range range,
+                                struct cache_page **pages, unsigned int max)
+{
+    struct cache_page *cp;
+    uint64_t idx;
+    unsigned int nr = 0;
+    unsigned int ready = 0;
+
+    might_sleep();
+    mapping_assert_locked(m);
+    if (range_empty(range) || !max)
+        return 0;
+
+    mutex_lock(&cache.mutex);
+    radix_for_each_range (&m->pages, idx, cp, range.start, range.end - 1) {
+        refcount_inc(&cp->refs);
+        mapping_link(cp);
+        pages[nr++] = cp;
+        if (nr == max)
+            break;
+    }
+    mutex_unlock(&cache.mutex);
+
+    for (unsigned int i = 0; i < nr; ++i) {
+        cp = pages[i];
+        if (!mutex_trylock(&cp->mutex)) {
+            mapping_put(cp);
+            continue;
+        }
+        if (cp->error) {
+            mutex_unlock(&cp->mutex);
+            mapping_put(cp);
+            continue;
+        }
+        mutex_unlock(&cp->mutex);
+        pages[ready++] = cp;
+    }
+    return ready;
 }
 
 void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,

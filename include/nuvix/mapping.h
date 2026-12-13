@@ -7,6 +7,7 @@
 #include <nuvix/list.h>
 #include <nuvix/mutex.h>
 #include <nuvix/radix.h>
+#include <nuvix/range.h>
 #include <nuvix/refcount.h>
 #include <nuvix/layout.h>
 #include <nuvix/page.h>
@@ -63,6 +64,9 @@ void mapping_init(struct mapping *m, const struct mapping_operations *ops,
                   struct mutex *mutex, unsigned int flags);
 
 struct cache_page *mapping_find_get(struct mapping *m, uint64_t index);
+
+unsigned int mapping_find_range(struct mapping *m, struct range range,
+                            struct cache_page **pages, unsigned int max);
 
 void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
                  struct cache_page **pages);
