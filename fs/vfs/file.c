@@ -1126,12 +1126,13 @@ static ssize_t file_write(struct file *file, struct kiov *iov)
 DEFINE_SYSCALL(read, unsigned int, fd, void *, buffer, size_t, len)
 {
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
-    struct iovec vec = {.iov_base = buffer, .iov_len = MIN_T(size_t, len, SSIZE_MAX)};
+    size_t count = MIN_T(size_t, len, SSIZE_MAX);
+    struct iovec vec = {.iov_base = buffer, .iov_len = count};
     struct kiov iov;
 
     if (!file || !FILE_READ(file))
         return -EBADF;
-    kiov_init(&iov, &vec, 1, len, true);
+    kiov_init(&iov, &vec, 1, count, true);
     return file_read(file, &iov);
 }
 
@@ -1140,7 +1141,8 @@ DEFINE_SYSCALL(pread64, unsigned int, fd, void *, buffer, size_t, len,
 {
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct kiocb iocb = {.file = file, .pos = offset};
-    struct iovec vec = {.iov_base = buffer, .iov_len = MIN_T(size_t, len, SSIZE_MAX)};
+    size_t count = MIN_T(size_t, len, SSIZE_MAX);
+    struct iovec vec = {.iov_base = buffer, .iov_len = count};
     struct kiov iov;
 
     if (offset < 0)
@@ -1152,19 +1154,20 @@ DEFINE_SYSCALL(pread64, unsigned int, fd, void *, buffer, size_t, len,
     if (!FILE_READ(file))
         return -EBADF;
 
-    kiov_init(&iov, &vec, 1, len, true);
+    kiov_init(&iov, &vec, 1, count, true);
     return vfs_read(&iocb, &iov);
 }
 
 DEFINE_SYSCALL(write, unsigned int, fd, void *, buffer, size_t, len)
 {
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
-    struct iovec vec = {.iov_base = buffer, .iov_len = MIN_T(size_t, len, SSIZE_MAX)};
+    size_t count = MIN_T(size_t, len, SSIZE_MAX);
+    struct iovec vec = {.iov_base = buffer, .iov_len = count};
     struct kiov iov;
 
     if (!file || !FILE_WRITE(file))
         return -EBADF;
-    kiov_init(&iov, &vec, 1, len, true);
+    kiov_init(&iov, &vec, 1, count, true);
     return file_write(file, &iov);
 }
 
@@ -1173,7 +1176,8 @@ DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len,
 {
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct kiocb iocb = {.file = file, .pos = offset};
-    struct iovec vec = {.iov_base = buffer, .iov_len = MIN_T(size_t, len, SSIZE_MAX)};
+    size_t count = MIN_T(size_t, len, SSIZE_MAX);
+    struct iovec vec = {.iov_base = buffer, .iov_len = count};
     struct kiov iov;
 
     if (offset < 0)
@@ -1186,7 +1190,7 @@ DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len,
         return -EBADF;
 
     iocb.flags = kiocb_flags(file);
-    kiov_init(&iov, &vec, 1, len, true);
+    kiov_init(&iov, &vec, 1, count, true);
     return vfs_write(&iocb, &iov);
 }
 
