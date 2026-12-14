@@ -169,16 +169,26 @@ static struct cache_page *fault_cache_get(struct inode *inode, loff_t offset)
     return cp;
 }
 
-static struct cache_page *fault_cache_read(struct inode *inode, loff_t offset,
+static struct cache_page *fault_cache_read(struct file *file, loff_t offset,
                                            struct range range,
                                            struct cache_page **around,
                                            unsigned int *nr_around)
 {
-    struct cache_page *cp;
+    struct inode *inode = file->f_inode;
+    struct cache_page *cp = NULL;
+    uint64_t idx = (uint64_t)offset / PAGE_SIZE;
+    unsigned int ahead;
+    bool issued;
 
     *nr_around = 0;
     mutex_lock(&inode->i_mutex);
-    cp = fault_cache_get(inode, offset);
+    if (offset >= inode->i_size) {
+        cp = ERR_PTR(-EIO);
+        goto out;
+    }
+    ahead = file_readahead(file, idx, 1, inode->i_size);
+    issued = mapping_get_ahead(&inode->i_mapping, idx, 1, ahead, &cp);
+    file_readahead_update(file, idx, 1, ahead, issued);
     if (!IS_ERR(cp)) {
         uint64_t pages =
             ALIGN_UP((uint64_t)inode->i_size, PAGE_SIZE) >> PAGE_SHIFT;
@@ -187,6 +197,7 @@ static struct cache_page *fault_cache_read(struct inode *inode, loff_t offset,
         *nr_around = mapping_find_range(&inode->i_mapping, range, around,
                                         FAULT_AROUND_PAGES);
     }
+out:
     mutex_unlock(&inode->i_mutex);
     return cp;
 }
@@ -312,7 +323,7 @@ static int fault_file_direct(struct fault_ctx *ctx)
     int ret;
 
     mutex_unlock(&ctx->mm->mmap_lock);
-    cp = fault_cache_read(inode, ctx->offset, range, around, &nr_around);
+    cp = fault_cache_read(ctx->file, ctx->offset, range, around, &nr_around);
     ret = fault_relock(ctx);
 
     if (IS_ERR(cp)) {

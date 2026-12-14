@@ -78,7 +78,10 @@ ssize_t generic_file_read(struct kiocb *iocb, struct kiov *iov)
         size_t len =
             MIN(iov->count, (size_t)MAPPING_READ_MAX * PAGE_SIZE - off);
         size_t copied = 0;
+        uint64_t idx;
         unsigned int nr;
+        unsigned int ahead;
+        bool issued;
 
         mutex_lock(&inode->i_mutex);
         if (pos >= inode->i_size) {
@@ -86,8 +89,11 @@ ssize_t generic_file_read(struct kiocb *iocb, struct kiov *iov)
             break;
         }
         len = MIN_T(size_t, len, inode->i_size - pos);
+        idx = (uint64_t)pos / PAGE_SIZE;
         nr = DIV_ROUND_UP(off + len, PAGE_SIZE);
-        mapping_get(&inode->i_mapping, (uint64_t)pos / PAGE_SIZE, nr, pages);
+        ahead = file_readahead(iocb->file, idx, nr, inode->i_size);
+        issued = mapping_get_ahead(&inode->i_mapping, idx, nr, ahead, pages);
+        file_readahead_update(iocb->file, idx, nr, ahead, issued);
         mutex_unlock(&inode->i_mutex);
 
         for (unsigned int i = 0; i < nr; ++i) {

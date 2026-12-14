@@ -17,7 +17,7 @@ struct kiov;
 struct mapping;
 struct page;
 
-#define MAPPING_READ_MAX  4
+#define MAPPING_READ_MAX  16
 #define MAPPING_WRITE_MAX 32
 
 struct mapping_operations {
@@ -67,6 +67,9 @@ struct cache_page *mapping_find_get(struct mapping *m, uint64_t index);
 
 unsigned int mapping_find_range(struct mapping *m, struct range range,
                             struct cache_page **pages, unsigned int max);
+
+bool mapping_get_ahead(struct mapping *m, uint64_t first, unsigned int nr,
+                       unsigned int ahead, struct cache_page **pages);
 
 void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
                  struct cache_page **pages);

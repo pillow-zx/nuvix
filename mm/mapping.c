@@ -318,19 +318,40 @@ unsigned int mapping_find_range(struct mapping *m, struct range range,
     return ready;
 }
 
-void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
-                 struct cache_page **pages)
+bool mapping_get_ahead(struct mapping *m, uint64_t first, unsigned int nr,
+                       unsigned int ahead, struct cache_page **pages)
 {
     struct cache_page *missing[MAPPING_READ_MAX];
     unsigned int nr_missing = 0;
-    unsigned int next = 0;
+    unsigned int nr_primary;
+    unsigned int missing_idx = 0;
 
     might_sleep();
     mapping_assert_locked(m);
+    Assert(nr <= MAPPING_READ_MAX, "mapping read batch exceeds limit (%u)\n",
+           nr);
     for (unsigned int i = 0; i < nr; ++i) {
         pages[i] = mapping_lookup(m, first + i, &missing[nr_missing]);
         if (!pages[i])
             ++nr_missing;
+    }
+
+    nr_primary = nr_missing;
+    if (nr_primary && ahead) {
+        unsigned int extra = MIN(ahead, MAPPING_READ_MAX - nr_missing);
+
+        for (unsigned int i = 0; i < extra; ++i) {
+            struct cache_page *cp;
+
+            cp = mapping_lookup(m, first + nr + i, &missing[nr_missing]);
+            if (!cp) {
+                ++nr_missing;
+            } else if (!IS_ERR(cp)) {
+                mapping_put(cp);
+            } else {
+                break;
+            }
+        }
     }
 
     if (nr_missing)
@@ -354,12 +375,23 @@ void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
         struct cache_page *cp = pages[i];
 
         if (!cp) {
-            pages[i] = missing[next++];
+            pages[i] = missing[missing_idx++];
         } else if (!IS_ERR(cp)) {
             mutex_lock(&cp->mutex);
             pages[i] = mapping_result(cp);
         }
     }
+    for (unsigned int i = nr_primary; i < nr_missing; ++i) {
+        if (!IS_ERR(missing[i]))
+            mapping_put(missing[i]);
+    }
+    return nr_primary != 0;
+}
+
+void mapping_get(struct mapping *m, uint64_t first, unsigned int nr,
+                 struct cache_page **pages)
+{
+    mapping_get_ahead(m, first, nr, 0, pages);
 }
 
 static void mapping_notify(void)

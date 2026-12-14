@@ -128,12 +128,18 @@ struct file_operations {
     int (*fault)(struct file *, uint64_t, paddr_t *);
 };
 
+struct file_ra {
+    uint64_t next;
+    unsigned int window;
+};
+
 struct file {
     refcount_t f_count;
     const struct file_operations *f_ops;
     unsigned int f_flags;
     struct mutex f_pos_lock;
     int64_t f_pos;
+    struct file_ra f_ra;
     struct inode *f_inode;
     struct path f_path;
     void *f_private;
@@ -226,6 +232,12 @@ struct file *fget(struct file *file);
 int fput(struct file *file);
 
 DECLARE_FREE(fput, struct file *, if (_T) fput(_T));
+
+unsigned int file_readahead(const struct file *file, uint64_t idx,
+                            unsigned int nr, loff_t size);
+
+void file_readahead_update(struct file *file, uint64_t idx, unsigned int nr,
+                           unsigned int ahead, bool issued);
 
 struct inode *i_alloc(struct super_block *sb);
 

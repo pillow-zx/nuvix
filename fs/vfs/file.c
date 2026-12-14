@@ -150,6 +150,47 @@ int fput(struct file *file)
     return ret;
 }
 
+unsigned int file_readahead(const struct file *file, uint64_t idx,
+                            unsigned int nr, loff_t size)
+{
+    const struct file_ra *ra = &file->f_ra;
+    uint64_t total = ALIGN_UP((uint64_t)size, PAGE_SIZE) >> PAGE_SHIFT;
+    uint64_t win_start;
+    unsigned int window;
+    unsigned int ahead = 0;
+
+    if (idx + nr >= total || nr >= MAPPING_READ_MAX)
+        return 0;
+
+    win_start = ra->next > ra->window ? ra->next - ra->window : 0;
+    if (idx < win_start || idx > ra->next || idx + nr <= ra->next)
+        return 0;
+
+    window = ra->window ? ra->window * 2 : 4U;
+    window = MIN_T(unsigned int, window, MAPPING_READ_MAX);
+    if (window > nr)
+        ahead = window - nr;
+    return MIN_T(unsigned int, ahead, total - (idx + nr));
+}
+
+void file_readahead_update(struct file *file, uint64_t idx, unsigned int nr,
+                           unsigned int ahead, bool issued)
+{
+    struct file_ra *ra = &file->f_ra;
+    uint64_t win_start = ra->next > ra->window ? ra->next - ra->window : 0;
+
+    if (idx >= win_start && idx + nr <= ra->next)
+        return;
+    if (issued && nr < MAPPING_READ_MAX && idx >= win_start &&
+        idx <= ra->next) {
+        ra->window = nr + ahead;
+        ra->next = idx + nr + ahead;
+        return;
+    }
+    ra->window = 0;
+    ra->next = idx + nr;
+}
+
 DEFINE_SYSCALL(openat, int, dirfd, const char *, upath, unsigned long, flags)
 {
     bool cloexec;
