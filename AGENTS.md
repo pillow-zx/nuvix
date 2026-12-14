@@ -20,3 +20,4 @@
 - Builds and configuration: see [README.md](README.md#build-the-kernel).
 - Write or run tests only with explicit user authorization, including QEMU smoke tests. Omit skipped tests from the report when they were not authorized.
 - Use Git for version history and diffs. Do not create backup files such as `.bak` files or perform hash verification.
+- Follow Conventional Commits: write a concise subject describing the change, and include a body stating both the motivation and the before/after contrast.
