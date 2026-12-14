@@ -29,6 +29,7 @@
 #define PTE_G            (1 << 5)
 #define PTE_A            (1 << 6)
 #define PTE_D            (1 << 7)
+#define PTE_NONE         (1 << 8)
 
 #define PTE_TABLE        PTE_V
 #define PTE_LEAF         (PTE_R | PTE_W | PTE_X)
@@ -79,7 +80,7 @@ static __always_inline bool pte_none(pte_t entry)
 
 static __always_inline bool pte_valid(pte_t entry)
 {
-    return entry & PTE_V;
+    return entry & (PTE_V | PTE_NONE);
 }
 
 static __always_inline void pte_write(pte_t *entry, pte_t value)

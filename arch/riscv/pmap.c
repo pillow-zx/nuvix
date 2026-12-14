@@ -22,8 +22,11 @@ static inline pte_t *pmap_ptr(paddr_t paddr)
 
 static inline uint64_t pmap_to_pte(unsigned long prot)
 {
-    uint64_t flags = PTE_V | PTE_U | PTE_A;
+    uint64_t flags;
 
+    if (!prot)
+        return PTE_NONE;
+    flags = PTE_V | PTE_U | PTE_A;
     if (prot & PMAP_R)
         flags |= PTE_R;
     if (prot & PMAP_W)
@@ -222,6 +225,8 @@ void pmap_destroy(struct pmap *pmap)
 
 void pmap_switch(struct pmap *prev, struct pmap *next)
 {
+    if (prev == next)
+        return;
 #ifdef CONFIG_RISCV_ASID
     if (asid_switch(next))
         return;
