@@ -59,7 +59,7 @@ void mm_drop(struct mm_struct *mm)
     kfree(mm);
 }
 
-static int mm_clone_vma(struct mm_struct *dst, struct mm_struct *src,
+static int vma_clone(struct mm_struct *dst, struct mm_struct *src,
                         struct vm_struct *old)
 {
     struct vm_struct *vma __free(vma) = vma_alloc();
@@ -73,7 +73,7 @@ static int mm_clone_vma(struct mm_struct *dst, struct mm_struct *src,
     INIT_LIST_HEAD(&vma->mnode);
     vma->file = fget(old->file);
     ret = vma_insert(dst, vma);
-    if (WARN(ret, "mm_clone_vma failed to insert vma\n"))
+    if (WARN(ret, "vma_clone failed to insert vma\n"))
         return ret;
     if (!(old->flags & VM_SHARED)) {
         ret = pmap_copy(&dst->pmap, &src->pmap,
@@ -98,7 +98,7 @@ int mm_clone(struct mm_struct *dst, struct mm_struct *src)
     dst->sbrk = src->sbrk;
     dst->brk = src->brk;
     for_each_vma (old, src) {
-        ret = mm_clone_vma(dst, src, old);
+        ret = vma_clone(dst, src, old);
         if (ret)
             goto out;
     }
