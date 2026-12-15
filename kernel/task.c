@@ -601,7 +601,7 @@ static long wait_child(enum wait_mode mode, pid_t id, int options,
         if (ret || (options & WNOHANG))
             break;
         if (signal_pending(current)) {
-            ret = -EINTR;
+            ret = -ERESTARTSYS;
             break;
         }
         prepare_to_wait_locked(&child_wait, &wait, TASK_INTERRUPTIBLE);
@@ -679,6 +679,8 @@ DEFINE_SYSCALL(waitid, int, which, pid_t, id, siginfo_t *, infop, int, options,
         id = task_pid_nr(current, PIDTYPE_PGID);
 
     ret = wait_child(mode, id, options, &event);
+    if (ret < 0)
+        return ret;
     if (ret > 0) {
         info.si_signo = SIGCHLD;
         info.si_pid = event.pid;

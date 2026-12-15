@@ -25,7 +25,7 @@ static int mutex_lock_state(struct mutex *mutex, unsigned int state)
             break;
         }
         if (signal_pending_state(state, current)) {
-            ret = -EINTR;
+            ret = -ERESTARTSYS;
             break;
         }
         prepare_to_wait_locked(&mutex->wait, &wait, state);

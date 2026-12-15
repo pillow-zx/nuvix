@@ -62,7 +62,7 @@ static ssize_t pipe_read(struct kiocb *iocb, struct kiov *iov)
         ret = wait_event_interruptible(&pipe->wq, pipe->head != pipe->tail ||
                                                       !pipe->writers);
         if (ret)
-            return -EINTR;
+            return ret;
         ret = mutex_lock_interruptible(&pipe->mutex);
         if (ret)
             return ret;
@@ -133,10 +133,10 @@ static ssize_t pipe_write(struct kiocb *iocb, struct kiov *iov)
                 !pipe->readers ||
                     PIPE_BUF_SIZE - (pipe->head - pipe->tail) >= need);
             if (ret)
-                return done ? (ssize_t)done : -EINTR;
+                return done ? (ssize_t)done : ret;
             ret = mutex_lock_interruptible(&pipe->mutex);
             if (ret)
-                return ret;
+                return done ? (ssize_t)done : ret;
             continue;
         }
         offset = pipe->head & (PIPE_BUF_SIZE - 1);

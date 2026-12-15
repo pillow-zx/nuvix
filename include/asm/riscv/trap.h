@@ -12,6 +12,7 @@ struct task;
 
 struct trap_frame {
     unsigned long regs[32];
+    unsigned long a0;
     unsigned long sepc;
     unsigned long sstatus;
     unsigned long scause;

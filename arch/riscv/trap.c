@@ -98,6 +98,7 @@ static int do_page_fault(struct trap_frame *frame, unsigned long access)
 
 static void do_syscall(struct trap_frame *frame)
 {
+    frame->a0 = frame->regs[10];
     frame->sepc += 4;
     local_irq_enable();
     syscallarg(frame, 0) = syscall_dispatch(frame->regs[17], frame);

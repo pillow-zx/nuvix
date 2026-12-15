@@ -1,3 +1,4 @@
+#include <nuvix/errno.h>
 #include <nuvix/signal.h>
 #include <nuvix/task.h>
 #include <nuvix/preempt.h>
@@ -62,14 +63,31 @@ static void setup_signal_frame(struct trap_frame *frame,
     frame->regs[12] = (unsigned long)&usf->uc;
 }
 
+static inline void restart_syscall(struct trap_frame *frame,
+                                   const struct ksignal *signal)
+{
+    if (frame->scause != SCAUSE_ECALL_U ||
+        (long)frame->regs[10] != -ERESTARTSYS)
+        return;
+    if (signal && !(signal->action.sa_flags & SA_RESTART)) {
+        frame->regs[10] = -EINTR;
+        return;
+    }
+    frame->regs[10] = frame->a0;
+    frame->sepc -= 4;
+}
+
 void arch_do_signal(struct trap_frame *frame, const siginfo_t *fault)
 {
     struct ksignal signal;
+    bool delivered = false;
 
-    if (!fault && !signal_pending(current) &&
-        !task_test_flag(current, TF_SIGSUSPEND | TF_RESIGMASK))
-        return;
-    if (get_signal(&signal, fault))
+    if (fault || signal_pending(current) ||
+        task_test_flag(current, TF_SIGSUSPEND | TF_RESIGMASK))
+        delivered = get_signal(&signal, fault);
+
+    restart_syscall(frame, delivered ? &signal : NULL);
+    if (delivered)
         setup_signal_frame(frame, &signal);
 }
 

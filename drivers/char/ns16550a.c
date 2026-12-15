@@ -330,10 +330,8 @@ ssize_t ns16550a_write(const void *buffer, size_t count)
 
         ret = wait_event_interruptible(&port->tx_wait,
                                        kfifo_avail(&port->tx_fifo));
-        if (ret) {
-            ret = -EINTR;
+        if (ret)
             break;
-        }
         spin_lock_irqsave(&port->tx_wait.lock, flags);
         queued = kfifo_in(&port->tx_fifo, bytes + written, chunk);
         ns16550a_write_reg(port, UART_IER, UART_IER_RX | UART_IER_THRI);
@@ -363,7 +361,7 @@ int ns16550a_flush_output(void)
     ret = wait_event_interruptible(&port->tx_wait,
                                    kfifo_is_empty(&port->tx_fifo));
     if (ret)
-        return -EINTR;
+        return ret;
     while (!(ns16550a_read_reg(port, UART_LSR) & UART_LSR_TEMT))
         barrier();
     return 0;

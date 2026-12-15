@@ -133,7 +133,7 @@ static ssize_t tty_read(struct kiocb *iocb, struct kiov *iov)
     for (;;) {
         ret = wait_event_interruptible(&tty->rwait, tty->tail != tty->canon);
         if (ret)
-            return -EINTR;
+            return ret;
         ret = mutex_lock_interruptible(&tty->rlock);
         if (ret)
             return ret;
