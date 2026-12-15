@@ -6,6 +6,40 @@
 #include <nuvix/tick.h>
 #include <nuvix/wait.h>
 
+/*
+ * Per-CPU timer queue and lifecycle state machine.
+ *
+ * Every timer is permanently bound to timers[timer->cpu_id] and its state and
+ * rbtree membership are protected by base->drain.lock (IRQ-safe). Callbacks
+ * run in hard IRQ context with base->drain.lock released so they never block
+ * other CPUs' timer operations.
+ *
+ * States:
+ *   TIMER_IDLE     - Not queued and not executing; safe to re-arm or free.
+ *   TIMER_QUEUED   - Inserted in base->root, ordered by (deadline, sequence).
+ *   TIMER_RUNNING  - Popped in timer_tick(); callback is currently executing.
+ *   TIMER_REARM    - Callback called timer_rearm(); will be re-inserted when
+ *                    the callback returns unless cancelled in the meantime.
+ *   TIMER_DRAINING - Cancelled while RUNNING/REARM; suppresses rearm and wakes
+ *                    timer_cancel_sync() waiters once the callback returns.
+ *
+ * State transitions:
+ *
+ *                    timer_start()
+ *     TIMER_IDLE ----------------------> TIMER_QUEUED
+ *         ^                               |       |
+ *         |  timer_cancel() (removed)     |       | due in timer_tick()
+ *         +-------------------------------+       v
+ *         ^                                 TIMER_RUNNING
+ *         |                                   |       |
+ *         | callback returns                  |       | timer_rearm()
+ *         +-----------------------------------+       v
+ *         |                                      TIMER_REARM --> TIMER_QUEUED
+ *         |                                           |      (callback returns)
+ *         | callback returns + wake(drain)            | timer_cancel()
+ *         +----------- TIMER_DRAINING <---------------+
+ *                       (overrides RUNNING or REARM)
+ */
 struct timers {
     struct wait_queue drain;
     struct rb_root root;

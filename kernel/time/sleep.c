@@ -32,7 +32,9 @@ int sleep_until(uint64_t deadline)
     timer_init(&waiter.timer, current_cpu_id(), sleep_complete);
     timer_start(&waiter.timer, deadline);
     ret = wait_for_completion_interruptible(&waiter.done);
+    /* waiter lives on the stack; drain any in-flight callback before return. */
     timer_cancel_sync(&waiter.timer);
+    /* Timed sleeps do not auto-restart under SA_RESTART. */
     return ret == -ERESTARTSYS ? -EINTR : ret;
 }
 

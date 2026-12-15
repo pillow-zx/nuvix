@@ -16,10 +16,37 @@ static uint32_t tick_to_ns_shift;
 static uint32_t ns_to_tick_mult;
 static uint32_t ns_to_tick_shift;
 
+/*
+ * CLOCK_REALTIME anchor: wall-clock time is derived from
+ * rt_base_ns + ns(time_read() - rt_base_ticks). All reads and updates of
+ * rt_base_ns and rt_base_ticks must hold rt_lock with IRQs saved so concurrent
+ * clock_settime() cannot expose a torn pair.
+ */
 IFDEF(CONFIG_RTC_DEVICE, static DEFINE_SPINLOCK(rt_lock));
 IFDEF(CONFIG_RTC_DEVICE, static uint64_t rt_base_ns);
 IFDEF(CONFIG_RTC_DEVICE, static uint64_t rt_base_ticks);
 
+/*
+ * Compute a fixed-point scaling pair (mult, shift) such that:
+ *     (value * mult) >> shift  ~=  value * (to / from)
+ *
+ * What & why:
+ *   Converting between hardware counter ticks and nanoseconds on every clock
+ *   read or timer arm would otherwise require 64-bit/128-bit division, which
+ *   is expensive on RISC-V. Precomputing mult = (to << shift) / from once at
+ *   boot turns runtime conversion into a single widen-multiply and shift.
+ *
+ * How:
+ *   Pick the largest shift in [32, 1] (falling back to 0) for which mult fits
+ *   in uint32_t, maximizing fractional precision while keeping (u64 * u32)
+ *   well within 128-bit arithmetic.
+ *
+ * Rounding direction (round_up):
+ *   - tick -> ns uses round_up=false (floor) so CLOCK_MONOTONIC never jumps
+ *     ahead of real elapsed time or appears to go backwards.
+ *   - ns -> tick uses round_up=true (ceil, paired with shift bias in
+ *     time_ticks_from_ns()) so sleeps and timers never expire early.
+ */
 static void calc_mult_shift(uint32_t from, uint32_t to, bool round_up,
                             uint32_t *mult, uint32_t *shift)
 {

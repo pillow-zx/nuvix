@@ -14,6 +14,17 @@
 #include <nuvix/wait.h>
 #include <asm/trap.h>
 
+/*
+ * ITIMER_REAL delivery uses a dedicated kernel worker instead of calling
+ * send_signal() directly from itreal_callback(): proc->lock is acquired with
+ * plain spin_lock() (IRQs enabled) across the kernel, so taking it from hard
+ * IRQ context in timer_tick() would self-deadlock on the same CPU.
+ *
+ * itreal_callback() only rearms periodic timers and enqueues the proc onto
+ * itreal_list (holding a proc_get() reference until itreal_worker() finishes).
+ * itreal_mutex serializes setitimer/getitimer/proc_itreal_stop() so
+ * timer_cancel_sync() can safely sleep without racing with another caller.
+ */
 static DEFINE_MUTEX(itreal_mutex);
 static LIST_HEAD(itreal_list);
 static DEFINE_WAIT_QUEUE(itreal_wait);
@@ -80,6 +91,7 @@ static void itreal_read_locked(struct proc *proc, struct itimerval *val)
 
     if (rem) {
         time_timeval_from_ticks(rem, &val->it_value);
+        /* Never report {0, 0} for an armed timer that has < 1us left. */
         if (!val->it_value.tv_sec && !val->it_value.tv_usec)
             val->it_value.tv_usec = 1;
     } else {

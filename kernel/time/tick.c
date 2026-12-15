@@ -6,6 +6,10 @@
 #include <nuvix/time.h>
 #include <nuvix/timer.h>
 
+/*
+ * Each CPU's single hardware timer comparator is shared between the software
+ * timer queue and the scheduler; always program the earlier of the two.
+ */
 static inline uint64_t tick_next_deadline(void)
 {
     uint64_t timer = timer_next_deadline();
