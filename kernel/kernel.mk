@@ -22,6 +22,7 @@ obj-y += kernel/signal.c
 obj-y += kernel/time/time.c
 obj-y += kernel/time/tick.c
 obj-y += kernel/time/timer.c
+obj-y += kernel/time/itimer.c
 obj-y += kernel/time/sleep.c
 obj-y += kernel/sched/core.c
 

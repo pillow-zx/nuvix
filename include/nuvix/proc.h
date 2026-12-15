@@ -8,6 +8,7 @@
 #include <nuvix/resource.h>
 #include <nuvix/signal.h>
 #include <nuvix/spinlock.h>
+#include <nuvix/timer.h>
 
 enum proc_state {
     PROC_NORMAL,
@@ -38,6 +39,10 @@ struct proc {
     uint64_t cutime;
     uint64_t cstime;
     struct rlimit64 rlim[RLIM_NLIMITS];
+
+    struct timer itreal;
+    struct list_head itreal_node;
+    uint64_t itreal_incr;
 };
 
 static inline rlim_t proc_rlimit(const struct proc *proc,
@@ -59,6 +64,10 @@ int proc_add_thread(struct task *task);
 bool proc_remove_thread(struct task *task);
 
 bool proc_finish_stop_locked(struct task *task);
+
+void proc_itreal_init(struct proc *proc);
+
+void proc_itreal_stop(struct proc *proc);
 
 #define for_each_thread(proc, task)                                            \
     list_for_each_entry (task, &(proc)->threads, thread)

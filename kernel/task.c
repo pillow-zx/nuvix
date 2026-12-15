@@ -211,13 +211,23 @@ __noreturn void task_exit(int status)
     might_sleep();
     task->exit = status;
     if (task->proc) {
-        bool stopped;
+        struct proc *proc = task->proc;
+        struct task *thread;
+        bool stopped, last = true;
 
-        spin_lock(&task->proc->lock);
+        spin_lock(&proc->lock);
         task_set_flag(task, TF_EXITING);
         stopped = proc_finish_stop_locked(task);
         recalc_sigpending(task);
-        spin_unlock(&task->proc->lock);
+        for_each_thread (proc, thread) {
+            if (!task_test_flag(thread, TF_EXITING)) {
+                last = false;
+                break;
+            }
+        }
+        spin_unlock(&proc->lock);
+        if (last)
+            proc_itreal_stop(proc);
         if (stopped)
             wake_child_waiters();
         task_mm_release();

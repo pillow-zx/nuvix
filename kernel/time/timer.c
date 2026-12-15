@@ -24,20 +24,13 @@ void timer_init(struct timer *timer, unsigned int cpu_id,
     timer->state = TIMER_IDLE;
 }
 
-void timer_start(struct timer *timer, uint64_t deadline)
+static bool insert_timer_locked(struct timers *base, struct timer *timer,
+                                uint64_t deadline)
 {
-    unsigned int cpu_id = timer->cpu_id;
-    struct timers *base = &timers[cpu_id];
     struct rb_node **link = &base->root.rb_node;
     struct rb_node *parent = NULL;
-    unsigned long flags;
     bool first = true;
 
-    spin_lock_irqsave(&base->drain.lock, flags);
-    if (WARN(timer->state != TIMER_IDLE, "timer already active\n")) {
-        spin_unlock_irqrestore(&base->drain.lock, flags);
-        return;
-    }
     timer->deadline = deadline;
     timer->sequence = base->next_sequence++;
     while (*link) {
@@ -58,6 +51,22 @@ void timer_start(struct timer *timer, uint64_t deadline)
     if (first)
         base->first = timer;
     timer->state = TIMER_QUEUED;
+    return first;
+}
+
+void timer_start(struct timer *timer, uint64_t deadline)
+{
+    unsigned int cpu_id = timer->cpu_id;
+    struct timers *base = &timers[cpu_id];
+    unsigned long flags;
+    bool first;
+
+    spin_lock_irqsave(&base->drain.lock, flags);
+    if (WARN(timer->state != TIMER_IDLE, "timer already active\n")) {
+        spin_unlock_irqrestore(&base->drain.lock, flags);
+        return;
+    }
+    first = insert_timer_locked(base, timer, deadline);
     spin_unlock_irqrestore(&base->drain.lock, flags);
     if (first) {
         if (cpu_id == current_cpu_id())
@@ -65,6 +74,33 @@ void timer_start(struct timer *timer, uint64_t deadline)
         else
             IFDEF(CONFIG_SMP, cpu_send_resched(cpu_id));
     }
+}
+
+void timer_rearm(struct timer *timer, uint64_t deadline)
+{
+    struct timers *base = &timers[timer->cpu_id];
+    unsigned long flags;
+
+    spin_lock_irqsave(&base->drain.lock, flags);
+    if (timer->state == TIMER_RUNNING) {
+        timer->deadline = deadline;
+        timer->state = TIMER_REARM;
+    }
+    spin_unlock_irqrestore(&base->drain.lock, flags);
+}
+
+uint64_t timer_remaining(struct timer *timer, uint64_t now)
+{
+    struct timers *base = &timers[timer->cpu_id];
+    unsigned long flags;
+    uint64_t rem = 0;
+
+    spin_lock_irqsave(&base->drain.lock, flags);
+    if (timer->state == TIMER_QUEUED || timer->state == TIMER_RUNNING ||
+        timer->state == TIMER_REARM)
+        rem = timer->deadline > now ? timer->deadline - now : 1;
+    spin_unlock_irqrestore(&base->drain.lock, flags);
+    return rem;
 }
 
 static void remove_timer_locked(struct timers *base, struct timer *timer)
@@ -82,7 +118,8 @@ static int timer_cancel_locked(struct timers *base, struct timer *timer)
         timer->state = TIMER_IDLE;
         return 1;
     }
-    if (timer->state == TIMER_RUNNING || timer->state == TIMER_DRAINING) {
+    if (timer->state == TIMER_RUNNING || timer->state == TIMER_REARM ||
+        timer->state == TIMER_DRAINING) {
         timer->state = TIMER_DRAINING;
         return -EBUSY;
     }
@@ -162,10 +199,14 @@ uint64_t timer_tick(uint64_t now)
         timer->callback(timer);
 
         spin_lock_irqsave(&base->drain.lock, flags);
-        drain = timer->state == TIMER_DRAINING;
-        timer->state = TIMER_IDLE;
-        if (drain)
-            wake_up_all_locked(&base->drain);
+        if (timer->state == TIMER_REARM) {
+            insert_timer_locked(base, timer, timer->deadline);
+        } else {
+            drain = timer->state == TIMER_DRAINING;
+            timer->state = TIMER_IDLE;
+            if (drain)
+                wake_up_all_locked(&base->drain);
+        }
         spin_unlock_irqrestore(&base->drain.lock, flags);
     }
 }

@@ -5,6 +5,7 @@
 #include <nuvix/module.h>
 #include <nuvix/printk.h>
 #include <nuvix/rtc.h>
+#include <nuvix/spinlock.h>
 #include <nuvix/syscall.h>
 #include <nuvix/uaccess.h>
 #include <asm/trap.h>
@@ -15,6 +16,7 @@ static uint32_t tick_to_ns_shift;
 static uint32_t ns_to_tick_mult;
 static uint32_t ns_to_tick_shift;
 
+IFDEF(CONFIG_RTC_DEVICE, static DEFINE_SPINLOCK(rt_lock));
 IFDEF(CONFIG_RTC_DEVICE, static uint64_t rt_base_ns);
 IFDEF(CONFIG_RTC_DEVICE, static uint64_t rt_base_ticks);
 
@@ -134,31 +136,64 @@ int time_deadline_from_ns(uint64_t ns, uint64_t *deadline)
 #ifdef CONFIG_RTC_DEVICE
 int time_get_realtime(struct timespec64 *ts)
 {
-    uint64_t elapsed_ns, ns;
+    uint64_t base_ns, base_ticks, now, elapsed_ns, ns;
+    unsigned long flags;
     int ret;
 
-    ret = time_ns_from_ticks(time_read() - rt_base_ticks, &elapsed_ns);
+    spin_lock_irqsave(&rt_lock, flags);
+    base_ns = rt_base_ns;
+    base_ticks = rt_base_ticks;
+    now = time_read();
+    spin_unlock_irqrestore(&rt_lock, flags);
+
+    ret = time_ns_from_ticks(now - base_ticks, &elapsed_ns);
     if (ret)
         return ret;
-    if (check_add_overflow(rt_base_ns, elapsed_ns, &ns))
+    if (check_add_overflow(base_ns, elapsed_ns, &ns))
         return -EOVERFLOW;
     ts->tv_sec = ns / NSEC_PER_SEC;
     ts->tv_nsec = ns % NSEC_PER_SEC;
     return 0;
 }
 
+int time_set_realtime(const struct timespec64 *ts)
+{
+    uint64_t sec_ns, ns;
+    unsigned long flags;
+
+    if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
+        ts->tv_nsec >= (int64_t)NSEC_PER_SEC)
+        return -EINVAL;
+    if (check_mul_overflow((uint64_t)ts->tv_sec, (uint64_t)NSEC_PER_SEC,
+                           &sec_ns) ||
+        check_add_overflow(sec_ns, (uint64_t)ts->tv_nsec, &ns))
+        return -EOVERFLOW;
+
+    spin_lock_irqsave(&rt_lock, flags);
+    rt_base_ns = ns;
+    rt_base_ticks = time_read();
+    spin_unlock_irqrestore(&rt_lock, flags);
+    return 0;
+}
+
 int time_realtime_to_ticks(const struct timespec64 *ts, uint64_t *ticks)
 {
     struct timespec64 elapsed;
-    uint64_t delta;
+    uint64_t base_ns, base_ticks, delta;
+    unsigned long flags;
     int ret;
 
     if (ts->tv_sec < 0 || ts->tv_nsec < 0 ||
         ts->tv_nsec >= (int64_t)NSEC_PER_SEC)
         return -EINVAL;
 
-    elapsed.tv_sec = ts->tv_sec - (int64_t)(rt_base_ns / NSEC_PER_SEC);
-    elapsed.tv_nsec = ts->tv_nsec - (int64_t)(rt_base_ns % NSEC_PER_SEC);
+    spin_lock_irqsave(&rt_lock, flags);
+    base_ns = rt_base_ns;
+    base_ticks = rt_base_ticks;
+    spin_unlock_irqrestore(&rt_lock, flags);
+
+    elapsed.tv_sec = ts->tv_sec - (int64_t)(base_ns / NSEC_PER_SEC);
+    elapsed.tv_nsec = ts->tv_nsec - (int64_t)(base_ns % NSEC_PER_SEC);
     if (elapsed.tv_nsec < 0) {
         --elapsed.tv_sec;
         elapsed.tv_nsec += (int64_t)NSEC_PER_SEC;
@@ -170,7 +205,7 @@ int time_realtime_to_ticks(const struct timespec64 *ts, uint64_t *ticks)
     ret = ticks_from_timespec(&elapsed, &delta);
     if (ret)
         return ret;
-    if (check_add_overflow(rt_base_ticks, delta, &delta))
+    if (check_add_overflow(base_ticks, delta, &delta))
         return -EOVERFLOW;
     *ticks = delta;
     return 0;
@@ -193,6 +228,12 @@ int time_get_realtime(struct timespec64 *ts)
     return -ENODEV;
 }
 
+int time_set_realtime(const struct timespec64 *ts)
+{
+    (void)ts;
+    return -ENODEV;
+}
+
 int time_realtime_to_ticks(const struct timespec64 *ts, uint64_t *ticks)
 {
     (void)ts;
@@ -200,6 +241,17 @@ int time_realtime_to_ticks(const struct timespec64 *ts, uint64_t *ticks)
     return -ENODEV;
 }
 #endif
+
+DEFINE_SYSCALL(clock_settime, int, clock_id, const struct timespec64 *, uts)
+{
+    struct timespec64 ts;
+
+    if (clock_id != CLOCK_REALTIME)
+        return -EINVAL;
+    if (copy_from_user(&ts, uts, sizeof(ts)))
+        return -EFAULT;
+    return time_set_realtime(&ts);
+}
 
 DEFINE_SYSCALL(clock_gettime, int, clock_id, struct timespec64 *, result)
 {

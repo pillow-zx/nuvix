@@ -37,6 +37,7 @@ struct proc *proc_alloc(struct task *leader)
     INIT_LIST_HEAD(&proc->children);
     INIT_LIST_HEAD(&proc->sibling);
     proc_init_rlim(proc);
+    proc_itreal_init(proc);
     return proc;
 }
 

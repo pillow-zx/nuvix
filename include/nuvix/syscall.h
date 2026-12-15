@@ -51,6 +51,9 @@
     X(getrusage)                                                               \
     X(execve)                                                                  \
     X(nanosleep)                                                               \
+    X(getitimer)                                                               \
+    X(setitimer)                                                               \
+    X(clock_settime)                                                           \
     X(clock_gettime)                                                           \
     X(clock_nanosleep)                                                         \
     X(sched_getaffinity)                                                       \

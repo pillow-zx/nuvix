@@ -53,6 +53,9 @@
 #endif
 
 #define __NR_nanosleep       101
+#define __NR_getitimer       102
+#define __NR_setitimer       103
+#define __NR_clock_settime   112
 #define __NR_clock_gettime   113
 #define __NR_clock_nanosleep 115
 
