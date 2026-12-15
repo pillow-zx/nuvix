@@ -5,6 +5,7 @@
 #include <nuvix/list.h>
 #include <nuvix/pid.h>
 #include <nuvix/refcount.h>
+#include <nuvix/resource.h>
 #include <nuvix/signal.h>
 #include <nuvix/spinlock.h>
 
@@ -36,7 +37,14 @@ struct proc {
     uint64_t stime;
     uint64_t cutime;
     uint64_t cstime;
+    struct rlimit64 rlim[RLIM_NLIMITS];
 };
+
+static inline rlim_t proc_rlimit(const struct proc *proc,
+                                   unsigned int resource)
+{
+    return READ_ONCE(proc->rlim[resource].rlim_cur);
+}
 
 struct proc *proc_alloc(struct task *leader);
 

@@ -383,6 +383,10 @@ static int copy_proc(struct task *child, unsigned long uflags)
         child->proc = proc_alloc(child);
         if (!child->proc)
             return -ENOMEM;
+        spin_lock(&current->proc->lock);
+        memcpy(child->proc->rlim, current->proc->rlim,
+               sizeof(child->proc->rlim));
+        spin_unlock(&current->proc->lock);
     }
     return 0;
 }
@@ -738,6 +742,46 @@ DEFINE_SYSCALL(getrusage, int, who, struct rusage *, urusage)
 
     rusage_from_ticks(&ru, utime, stime);
     if (copy_to_user(urusage, &ru, sizeof(ru)))
+        return -EFAULT;
+    return 0;
+}
+
+DEFINE_SYSCALL(prlimit64, pid_t, pid, unsigned int, resource,
+               const struct rlimit64 *, unew, struct rlimit64 *, uold)
+{
+    struct rlimit64 new_rlim, old_rlim;
+    struct task *target __free(task_put) = NULL;
+    struct proc *proc;
+
+    if (pid < 0 || resource >= RLIM_NLIMITS)
+        return -EINVAL;
+    if (unew) {
+        if (copy_from_user(&new_rlim, unew, sizeof(new_rlim)))
+            return -EFAULT;
+        if (new_rlim.rlim_cur > new_rlim.rlim_max)
+            return -EINVAL;
+        if (resource == RLIMIT_NOFILE && new_rlim.rlim_max > BITS_PER_LONG)
+            return -EPERM;
+    }
+
+    if (pid) {
+        target = pid_lookup_task(pid, PIDTYPE_TID);
+        if (!target || !target->proc)
+            return -ESRCH;
+        proc = target->proc;
+    } else {
+        proc = current->proc;
+    }
+
+    spin_lock(&proc->lock);
+    old_rlim = proc->rlim[resource];
+    if (unew) {
+        WRITE_ONCE(proc->rlim[resource].rlim_cur, new_rlim.rlim_cur);
+        WRITE_ONCE(proc->rlim[resource].rlim_max, new_rlim.rlim_max);
+    }
+    spin_unlock(&proc->lock);
+
+    if (uold && copy_to_user(uold, &old_rlim, sizeof(old_rlim)))
         return -EFAULT;
     return 0;
 }

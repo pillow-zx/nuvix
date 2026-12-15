@@ -734,9 +734,11 @@ DEFINE_SYSCALL(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
     case F_DUPFD:
     case F_DUPFD_CLOEXEC: {
         int min = (int)arg;
+        rlim_t limit = proc_rlimit(current->proc, RLIMIT_NOFILE);
         int newfd;
 
-        if (min < 0 || (unsigned long)min >= BITS_PER_LONG)
+        if (min < 0 || (uint64_t)min >= limit ||
+            (unsigned long)min >= BITS_PER_LONG)
             return -EINVAL;
         newfd = fd_alloc_from(fdt, (unsigned long)min);
         if (newfd < 0)

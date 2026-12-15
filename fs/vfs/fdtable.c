@@ -42,23 +42,32 @@ void fdtable_put(struct fdtable *fdt)
     kfree(fdt);
 }
 
+static inline unsigned long fd_limit(void)
+{
+    rlim_t rlim = current->proc ? proc_rlimit(current->proc, RLIMIT_NOFILE)
+                                  : BITS_PER_LONG;
+
+    return rlim < BITS_PER_LONG ? (unsigned long)rlim : BITS_PER_LONG;
+}
+
 int fd_alloc_from(struct fdtable *fdt, unsigned long min)
 {
+    unsigned long limit = fd_limit();
     unsigned long flags;
     unsigned long fd;
 
-    if (WARN(min >= BITS_PER_LONG, "invalid fd lower bound %lu\n", min))
+    if (min >= limit)
         return -EMFILE;
 
     spin_lock_irqsave(&fdt->lock, flags);
 
-    fd = find_next_zero_bit(&fdt->bitmap, BITS_PER_LONG, min);
-    if (fd < BITS_PER_LONG)
+    fd = find_next_zero_bit(&fdt->bitmap, limit, min);
+    if (fd < limit)
         set_bit(fd, &fdt->bitmap);
 
     spin_unlock_irqrestore(&fdt->lock, flags);
 
-    return fd == BITS_PER_LONG ? -EMFILE : (int)fd;
+    return fd == limit ? -EMFILE : (int)fd;
 }
 
 int fd_alloc(struct fdtable *fdt)
@@ -218,7 +227,7 @@ DEFINE_SYSCALL(dup3, unsigned int, oldfd, unsigned int, newfd,
         return -EINVAL;
     if (oldfd == newfd)
         return -EINVAL;
-    if (oldfd >= BITS_PER_LONG || newfd >= BITS_PER_LONG)
+    if (oldfd >= BITS_PER_LONG || newfd >= fd_limit())
         return -EBADF;
 
     spin_lock_irqsave(&fdt->lock, irqflags);

@@ -105,6 +105,7 @@
 #define __NR_mmap            222
 #define __NR_mprotect        226
 #define __NR_wait4           260
+#define __NR_prlimit64       261
 #define __NR_renameat2       276
 #define __NR_getrandom       278
 #define __NR_syscalls        (__NR_getrandom + 1)

@@ -1,9 +1,26 @@
 #include <nuvix/proc.h>
+#include <nuvix/bitops.h>
 #include <nuvix/completion.h>
 #include <nuvix/errno.h>
+#include <nuvix/layout.h>
 #include <nuvix/sched.h>
 #include <nuvix/alloc.h>
 #include <nuvix/task.h>
+
+static void proc_init_rlim(struct proc *proc)
+{
+    for (unsigned int i = 0; i < RLIM_NLIMITS; ++i)
+        proc->rlim[i] = (struct rlimit64){RLIM64_INFINITY, RLIM64_INFINITY};
+    proc->rlim[RLIMIT_STACK] = (struct rlimit64){USTACK_SIZE, RLIM64_INFINITY};
+    proc->rlim[RLIMIT_CORE] = (struct rlimit64){0, RLIM64_INFINITY};
+    proc->rlim[RLIMIT_NPROC] = (struct rlimit64){PID_MAX, PID_MAX};
+    proc->rlim[RLIMIT_NOFILE] = (struct rlimit64){BITS_PER_LONG, BITS_PER_LONG};
+    proc->rlim[RLIMIT_MEMLOCK] = (struct rlimit64){64 * 1024, 64 * 1024};
+    proc->rlim[RLIMIT_SIGPENDING] = (struct rlimit64){64, 64};
+    proc->rlim[RLIMIT_MSGQUEUE] = (struct rlimit64){819200, 819200};
+    proc->rlim[RLIMIT_NICE] = (struct rlimit64){0, 0};
+    proc->rlim[RLIMIT_RTPRIO] = (struct rlimit64){0, 0};
+}
 
 struct proc *proc_alloc(struct task *leader)
 {
@@ -19,6 +36,7 @@ struct proc *proc_alloc(struct task *leader)
     INIT_LIST_HEAD(&proc->pending.list);
     INIT_LIST_HEAD(&proc->children);
     INIT_LIST_HEAD(&proc->sibling);
+    proc_init_rlim(proc);
     return proc;
 }
 
