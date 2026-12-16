@@ -54,7 +54,12 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
         ret = -ELOOP;
         goto fail;
     }
-    fops = S_ISBLK(inode->i_mode) ? &blkdev_file_operations : inode->i_fops;
+    if (S_ISBLK(inode->i_mode))
+        fops = &blkdev_file_operations;
+    else if (S_ISFIFO(inode->i_mode))
+        fops = &fifo_file_operations;
+    else
+        fops = inode->i_fops;
     if (!fops) {
         ret = -EOPNOTSUPP;
         goto fail;
@@ -295,14 +300,17 @@ DEFINE_SYSCALL(mknodat, int, dirfd, const char *, upath, umode_t, mode,
     case S_IFCHR:
     case S_IFBLK:
         break;
+    case S_IFIFO:
+        dev = 0;
+        break;
     case 0:
     case S_IFREG:
-    case S_IFIFO:
     case S_IFSOCK:
         return -EOPNOTSUPP;
     default:
         return -EINVAL;
     }
+    mode &= S_IFMT | 07777;
 
     path = get_pathname(upath);
     if (IS_ERR(path))
@@ -761,6 +769,9 @@ DEFINE_SYSCALL(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
                    (READ_ONCE(file->f_flags) & ~mask) | (arg & mask));
         return 0;
     }
+    case F_SETPIPE_SZ:
+    case F_GETPIPE_SZ:
+        return pipe_fcntl(file, cmd, arg);
     default:
         return -EINVAL;
     }
@@ -1097,6 +1108,8 @@ static ssize_t file_read(struct file *file, struct kiov *iov)
     struct kiocb iocb = {.file = file};
     ssize_t ret;
 
+    if (!file->f_ops->llseek)
+        return vfs_read(&iocb, iov);
     ret = mutex_lock_interruptible(&file->f_pos_lock);
     if (ret)
         return ret;
@@ -1113,11 +1126,13 @@ static ssize_t file_write(struct file *file, struct kiov *iov)
     struct kiocb iocb = {.file = file};
     ssize_t ret;
 
+    iocb.flags = kiocb_flags(file);
+    if (!file->f_ops->llseek)
+        return vfs_write(&iocb, iov);
     ret = mutex_lock_interruptible(&file->f_pos_lock);
     if (ret)
         return ret;
     iocb.pos = file->f_pos;
-    iocb.flags = kiocb_flags(file);
     ret = vfs_write(&iocb, iov);
     if (ret > 0)
         file->f_pos = iocb.pos;

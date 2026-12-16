@@ -42,6 +42,10 @@
 #define F_GETFL          3
 #define F_SETFL          4
 #define F_DUPFD_CLOEXEC  1030
+#define F_SETPIPE_SZ     1031
+#define F_GETPIPE_SZ     1032
+
+#define FIONREAD         0x541b
 
 #define FILE_READ(file)  (((file)->f_flags & O_ACCMODE) != O_WRONLY)
 #define FILE_WRITE(file) (((file)->f_flags & O_ACCMODE) != O_RDONLY)
@@ -50,6 +54,7 @@
 struct blkdev;
 struct file;
 struct inode;
+struct pipe;
 struct dentry;
 struct dirctx;
 struct super_block;
@@ -137,6 +142,7 @@ struct file {
     refcount_t f_count;
     const struct file_operations *f_ops;
     unsigned int f_flags;
+    unsigned int f_pipe;
     struct mutex f_pos_lock;
     int64_t f_pos;
     struct file_ra f_ra;
@@ -180,6 +186,7 @@ struct inode {
     dev_t i_rdev;
     const struct inode_operations *i_ops;
     const struct file_operations *i_fops;
+    struct pipe *i_pipe;
     struct mapping i_mapping;
     struct hlist_node i_hash;
     void *i_private;
@@ -219,6 +226,10 @@ struct dentry {
     unsigned int d_nlen;
     struct hlist_node d_hash;
 };
+
+extern const struct file_operations fifo_file_operations;
+
+long pipe_fcntl(struct file *file, unsigned int cmd, unsigned long arg);
 
 int simple_statfs(struct super_block *sb, struct statfs *buf);
 int simple_getattr(struct inode *inode, struct kstat *stat);

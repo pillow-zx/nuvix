@@ -47,6 +47,8 @@ void iput(struct inode *inode)
         inode->i_state = I_FREEING;
     spin_unlock(&icache_lock);
 
+    Assert(!inode->i_pipe, "inode %lu still has an attached pipe\n",
+           (unsigned long)inode->i_ino);
     if (cached) {
         inode->i_sb->s_ops->evict_inode(inode);
         spin_lock(&icache_lock);

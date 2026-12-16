@@ -47,9 +47,11 @@ struct inode *tmpfs_new_inode(struct super_block *sb, umode_t mode, dev_t dev)
     } else if (S_ISCHR(mode)) {
         inode->i_ops = &tmpfs_file_inode_operations;
         chardev_init(inode, dev);
-    } else {
+    } else if (S_ISBLK(mode)) {
         inode->i_ops = &tmpfs_file_inode_operations;
         inode->i_rdev = dev;
+    } else {
+        inode->i_ops = &tmpfs_file_inode_operations;
     }
     return inode;
 }

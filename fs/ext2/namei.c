@@ -64,14 +64,16 @@ int ext2_mknod(struct inode *dir, struct dentry *dentry, umode_t mode, dev_t dev
         ret = PTR_ERR(move(ip));
         goto out;
     }
-    if (S_ISCHR(mode))
-        chardev_init(inode, dev);
-    else
-        inode->i_rdev = dev;
-    if (MAJOR(dev) < 256 && MINOR(dev) < 256)
-        ext2_i(inode)->data[0] = dev;
-    else
-        ext2_i(inode)->data[1] = dev;
+    if (S_ISCHR(mode) || S_ISBLK(mode)) {
+        if (S_ISCHR(mode))
+            chardev_init(inode, dev);
+        else
+            inode->i_rdev = dev;
+        if (MAJOR(dev) < 256 && MINOR(dev) < 256)
+            ext2_i(inode)->data[0] = dev;
+        else
+            ext2_i(inode)->data[1] = dev;
+    }
     ext2_write_inode(inode, ip, off);
     ret = ext2_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
 out:

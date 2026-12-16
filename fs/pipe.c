@@ -1,7 +1,10 @@
+#include <nuvix/assert.h>
+#include <nuvix/bitops.h>
 #include <nuvix/errno.h>
 #include <nuvix/fs.h>
 #include <nuvix/math.h>
 #include <nuvix/signal.h>
+#include <nuvix/string.h>
 #include <nuvix/alloc.h>
 #include <nuvix/wait.h>
 #include <nuvix/fdtable.h>
@@ -10,20 +13,48 @@
 #include <nuvix/syscall.h>
 #include <asm/trap.h>
 
-#define PIPE_BUF_SIZE PAGE_SIZE
+#define PIPE_BUF   PAGE_SIZE
+#define PIPE_BUFSZ (16U * PAGE_SIZE)
+#define PIPE_MAXSZ MIN_T(unsigned int, BIT(20), (BIT(CONFIG_MAX_ORDER - 1)) * (unsigned int)PAGE_SIZE)
 
 struct pipe {
     struct mutex mutex;
     struct wait_queue wq;
     struct inode *inode;
     char *buffer;
+    unsigned int size;
     unsigned int head;
     unsigned int tail;
     unsigned int readers;
     unsigned int writers;
+    unsigned int r_counter;
+    unsigned int w_counter;
 };
 
 static atomic_t pipe_ino = ATOMIC_INIT(1);
+
+static struct pipe *pipe_create(void)
+{
+    struct pipe *pipe = kmalloc(sizeof(*pipe), ALLOC_WAIT | ALLOC_ZERO);
+
+    if (!pipe)
+        return NULL;
+    pipe->buffer = kmalloc(PIPE_BUFSZ, ALLOC_WAIT);
+    if (!pipe->buffer) {
+        kfree(pipe);
+        return NULL;
+    }
+    pipe->size = PIPE_BUFSZ;
+    mutex_init(&pipe->mutex);
+    wait_queue_init(&pipe->wq);
+    return pipe;
+}
+
+static void pipe_free(struct pipe *pipe)
+{
+    kfree(pipe->buffer);
+    kfree(pipe);
+}
 
 static void pipe_sigpipe(void)
 {
@@ -54,7 +85,7 @@ static ssize_t pipe_read(struct kiocb *iocb, struct kiov *iov)
             break;
         }
         spin_unlock_irqrestore(&pipe->wq.lock, flags);
-        if (file->f_flags & O_NONBLOCK) {
+        if (READ_ONCE(file->f_flags) & O_NONBLOCK) {
             mutex_unlock(&pipe->mutex);
             return -EAGAIN;
         }
@@ -69,15 +100,15 @@ static ssize_t pipe_read(struct kiocb *iocb, struct kiov *iov)
     }
 
     while (iov->count && pipe->head != pipe->tail) {
-        unsigned int offset = pipe->tail & (PIPE_BUF_SIZE - 1);
-        size_t count = MIN((size_t)(pipe->head - pipe->tail),
-                           (size_t)PIPE_BUF_SIZE - offset);
+        unsigned int offset = pipe->tail & (pipe->size - 1);
+        size_t count =
+            MIN_T(size_t, pipe->head - pipe->tail, pipe->size - offset);
         size_t copied;
 
         count = MIN(count, iov->count);
         copied = copy_to_kiov(pipe->buffer + offset, count, iov);
         spin_lock_irqsave(&pipe->wq.lock, flags);
-        pipe->tail += copied;
+        pipe->tail += (unsigned int)copied;
         spin_unlock_irqrestore(&pipe->wq.lock, flags);
         done += copied;
         if (copied != count) {
@@ -97,8 +128,6 @@ static ssize_t pipe_write(struct kiocb *iocb, struct kiov *iov)
 {
     struct file *file = iocb->file;
     struct pipe *pipe = file->f_private;
-    size_t total = iov->count;
-    bool atomic = total <= PIPE_BUF_SIZE;
     unsigned long flags;
     size_t done = 0;
     int ret;
@@ -108,10 +137,10 @@ static ssize_t pipe_write(struct kiocb *iocb, struct kiov *iov)
         return ret;
 
     while (iov->count) {
-        unsigned int offset;
-        size_t need;
-        size_t count;
-        size_t copied;
+        size_t need = iov->count <= PIPE_BUF ? iov->count : 1;
+        size_t avail;
+        size_t chunk;
+        size_t wrote = 0;
 
         spin_lock_irqsave(&pipe->wq.lock, flags);
         if (!pipe->readers) {
@@ -120,18 +149,17 @@ static ssize_t pipe_write(struct kiocb *iocb, struct kiov *iov)
             pipe_sigpipe();
             return done ? (ssize_t)done : -EPIPE;
         }
-        need = atomic ? iov->count : 1;
-        if (PIPE_BUF_SIZE - (pipe->head - pipe->tail) < need) {
+        avail = pipe->size - (pipe->head - pipe->tail);
+        if (avail < need) {
             spin_unlock_irqrestore(&pipe->wq.lock, flags);
-            if (file->f_flags & O_NONBLOCK) {
+            if (READ_ONCE(file->f_flags) & O_NONBLOCK) {
                 mutex_unlock(&pipe->mutex);
                 return done ? (ssize_t)done : -EAGAIN;
             }
             mutex_unlock(&pipe->mutex);
             ret = wait_event_interruptible(
-                &pipe->wq,
-                !pipe->readers ||
-                    PIPE_BUF_SIZE - (pipe->head - pipe->tail) >= need);
+                &pipe->wq, !pipe->readers ||
+                               pipe->size - (pipe->head - pipe->tail) >= need);
             if (ret)
                 return done ? (ssize_t)done : ret;
             ret = mutex_lock_interruptible(&pipe->mutex);
@@ -139,20 +167,28 @@ static ssize_t pipe_write(struct kiocb *iocb, struct kiov *iov)
                 return done ? (ssize_t)done : ret;
             continue;
         }
-        offset = pipe->head & (PIPE_BUF_SIZE - 1);
-        count = MIN((size_t)(PIPE_BUF_SIZE - (pipe->head - pipe->tail)),
-                    (size_t)PIPE_BUF_SIZE - offset);
-        count = MIN(count, iov->count);
         spin_unlock_irqrestore(&pipe->wq.lock, flags);
 
-        copied = copy_from_kiov(pipe->buffer + offset, count, iov);
+        chunk = MIN(avail, iov->count);
+        while (wrote < chunk) {
+            unsigned int offset =
+                (pipe->head + (unsigned int)wrote) & (pipe->size - 1);
+            size_t count = MIN(chunk - wrote, (size_t)pipe->size - offset);
+            size_t copied = copy_from_kiov(pipe->buffer + offset, count, iov);
 
-        spin_lock_irqsave(&pipe->wq.lock, flags);
-        pipe->head += copied;
-        spin_unlock_irqrestore(&pipe->wq.lock, flags);
-        done += copied;
-        wake_up_all(&pipe->wq);
-        if (copied != count) {
+            wrote += copied;
+            if (copied != count)
+                break;
+        }
+
+        if (wrote) {
+            spin_lock_irqsave(&pipe->wq.lock, flags);
+            pipe->head += (unsigned int)wrote;
+            spin_unlock_irqrestore(&pipe->wq.lock, flags);
+            done += wrote;
+            wake_up_all(&pipe->wq);
+        }
+        if (wrote != chunk) {
             mutex_unlock(&pipe->mutex);
             return done ? (ssize_t)done : -EFAULT;
         }
@@ -162,26 +198,30 @@ static ssize_t pipe_write(struct kiocb *iocb, struct kiov *iov)
     return (ssize_t)done;
 }
 
-static int pipe_release(struct file *file)
+static bool pipe_drop_endpoint(struct pipe *pipe, struct file *file)
 {
-    struct pipe *pipe = file->f_private;
     unsigned long flags;
     bool dead;
 
     spin_lock_irqsave(&pipe->wq.lock, flags);
     if (FILE_READ(file))
         --pipe->readers;
-    else
+    if (FILE_WRITE(file))
         --pipe->writers;
     dead = !pipe->readers && !pipe->writers;
     if (!dead)
         wake_up_all_locked(&pipe->wq);
     spin_unlock_irqrestore(&pipe->wq.lock, flags);
+    return dead;
+}
 
-    if (dead) {
+static int pipe_release(struct file *file)
+{
+    struct pipe *pipe = file->f_private;
+
+    if (pipe_drop_endpoint(pipe, file)) {
         iput(pipe->inode);
-        kfree(pipe->buffer);
-        kfree(pipe);
+        pipe_free(pipe);
     }
     return 0;
 }
@@ -197,11 +237,11 @@ static poll_t pipe_poll(struct file *file, struct poll_table *table)
     if (FILE_READ(file)) {
         if (pipe->head != pipe->tail)
             mask |= POLLIN;
-        if (!pipe->writers)
-            mask |= POLLIN | POLLHUP;
+        if (!pipe->writers && file->f_pipe != pipe->w_counter)
+            mask |= POLLHUP;
     }
     if (FILE_WRITE(file)) {
-        if (pipe->head - pipe->tail < PIPE_BUF_SIZE)
+        if (pipe->size - (pipe->head - pipe->tail) >= PIPE_BUF)
             mask |= POLLOUT;
         if (!pipe->readers)
             mask |= POLLERR;
@@ -210,12 +250,245 @@ static poll_t pipe_poll(struct file *file, struct poll_table *table)
     return mask;
 }
 
+static long pipe_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+    struct pipe *pipe = file->f_private;
+    unsigned long flags;
+    int count;
+
+    switch (cmd) {
+    case FIONREAD:
+        spin_lock_irqsave(&pipe->wq.lock, flags);
+        count = (int)(pipe->head - pipe->tail);
+        spin_unlock_irqrestore(&pipe->wq.lock, flags);
+        if (copy_to_user((int *)arg, &count, sizeof(count)))
+            return -EFAULT;
+        return 0;
+    default:
+        return -ENOTTY;
+    }
+}
+
+static unsigned int pipe_round_size(unsigned long arg)
+{
+    unsigned int size;
+
+    if (arg > (1UL << 31))
+        return 0;
+    size = (unsigned int)arg;
+    if (size <= PIPE_BUF)
+        return PIPE_BUF;
+    return 1U << fls(size - 1);
+}
+
+static long pipe_set_size(struct pipe *pipe, unsigned long arg)
+{
+    unsigned int size = pipe_round_size(arg);
+    unsigned int old_size;
+    unsigned int used;
+    unsigned long flags;
+    char *old_buf;
+    char *new_buf;
+
+    if (!size)
+        return -EINVAL;
+    if (size > PIPE_MAXSZ)
+        return -ENOMEM;
+
+    used = pipe->head - pipe->tail;
+    if (size < used)
+        return -EBUSY;
+    if (size == pipe->size)
+        return (long)size;
+
+    new_buf = kmalloc(size, ALLOC_WAIT);
+    if (!new_buf)
+        return -ENOMEM;
+
+    if (used) {
+        unsigned int offset = pipe->tail & (pipe->size - 1);
+        unsigned int first = MIN(used, pipe->size - offset);
+
+        memcpy(new_buf, pipe->buffer + offset, first);
+        if (used > first)
+            memcpy(new_buf + first, pipe->buffer, used - first);
+    }
+
+    old_buf = pipe->buffer;
+    old_size = pipe->size;
+
+    spin_lock_irqsave(&pipe->wq.lock, flags);
+    pipe->buffer = new_buf;
+    pipe->size = size;
+    pipe->head = used;
+    pipe->tail = 0;
+    if (size > old_size)
+        wake_up_all_locked(&pipe->wq);
+    spin_unlock_irqrestore(&pipe->wq.lock, flags);
+
+    kfree(old_buf);
+    return (long)size;
+}
+
+static void fifo_detach(struct inode *inode, struct file *file,
+                        struct pipe *pipe)
+{
+    bool dead;
+
+    mutex_lock(&inode->i_mutex);
+    dead = pipe_drop_endpoint(pipe, file);
+    if (dead)
+        inode->i_pipe = NULL;
+    mutex_unlock(&inode->i_mutex);
+
+    if (dead)
+        pipe_free(pipe);
+}
+
+static int fifo_open(struct file *file)
+{
+    struct inode *inode = file->f_inode;
+    unsigned int accmode = file->f_flags & O_ACCMODE;
+    bool nonblock = !!(file->f_flags & O_NONBLOCK);
+    struct pipe *pipe;
+    unsigned int counter = 0;
+    unsigned long flags;
+    bool wait = false;
+    int ret;
+
+    file->f_pipe = 0;
+
+    ret = mutex_lock_interruptible(&inode->i_mutex);
+    if (ret)
+        return ret;
+
+    pipe = inode->i_pipe;
+    if (!pipe) {
+        if (accmode == O_WRONLY && nonblock) {
+            mutex_unlock(&inode->i_mutex);
+            return -ENXIO;
+        }
+        pipe = pipe_create();
+        if (!pipe) {
+            mutex_unlock(&inode->i_mutex);
+            return -ENOMEM;
+        }
+        inode->i_pipe = pipe;
+    }
+
+    spin_lock_irqsave(&pipe->wq.lock, flags);
+    switch (accmode) {
+    case O_RDONLY:
+        pipe->r_counter++;
+        if (pipe->readers++ == 0)
+            wake_up_all_locked(&pipe->wq);
+        if (!pipe->writers) {
+            if (nonblock) {
+                file->f_pipe = pipe->w_counter;
+            } else {
+                counter = pipe->w_counter;
+                wait = true;
+            }
+        }
+        break;
+    case O_WRONLY:
+        if (nonblock && !pipe->readers) {
+            spin_unlock_irqrestore(&pipe->wq.lock, flags);
+            mutex_unlock(&inode->i_mutex);
+            return -ENXIO;
+        }
+        pipe->w_counter++;
+        if (pipe->writers++ == 0)
+            wake_up_all_locked(&pipe->wq);
+        if (!pipe->readers) {
+            counter = pipe->r_counter;
+            wait = true;
+        }
+        break;
+    case O_RDWR:
+        pipe->r_counter++;
+        pipe->w_counter++;
+        pipe->readers++;
+        pipe->writers++;
+        if (pipe->readers == 1 || pipe->writers == 1)
+            wake_up_all_locked(&pipe->wq);
+        break;
+    default:
+        break;
+    }
+    spin_unlock_irqrestore(&pipe->wq.lock, flags);
+
+    file->f_private = pipe;
+    mutex_unlock(&inode->i_mutex);
+
+    if (wait) {
+        if (accmode == O_RDONLY)
+            ret = wait_event_interruptible(
+                &pipe->wq, pipe->writers > 0 || pipe->w_counter != counter);
+        else
+            ret = wait_event_interruptible(
+                &pipe->wq, pipe->readers > 0 || pipe->r_counter != counter);
+        if (ret) {
+            fifo_detach(inode, file, pipe);
+            file->f_private = NULL;
+            return ret;
+        }
+    }
+
+    return 0;
+}
+
+static int fifo_release(struct file *file)
+{
+    fifo_detach(file->f_inode, file, file->f_private);
+    return 0;
+}
+
+const struct file_operations fifo_file_operations = {
+    .open = fifo_open,
+    .read = pipe_read,
+    .write = pipe_write,
+    .poll = pipe_poll,
+    .ioctl = pipe_ioctl,
+    .release = fifo_release,
+};
+
 static const struct file_operations pipe_fops = {
     .read = pipe_read,
     .write = pipe_write,
     .poll = pipe_poll,
+    .ioctl = pipe_ioctl,
     .release = pipe_release,
 };
+
+long pipe_fcntl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+    struct pipe *pipe;
+    long ret;
+
+    if (file->f_ops != &pipe_fops && file->f_ops != &fifo_file_operations)
+        return -EBADF;
+    pipe = file->f_private;
+
+    ret = mutex_lock_interruptible(&pipe->mutex);
+    if (ret)
+        return ret;
+
+    switch (cmd) {
+    case F_SETPIPE_SZ:
+        ret = pipe_set_size(pipe, arg);
+        break;
+    case F_GETPIPE_SZ:
+        ret = (long)pipe->size;
+        break;
+    default:
+        ret = -EINVAL;
+        break;
+    }
+
+    mutex_unlock(&pipe->mutex);
+    return ret;
+}
 
 static int pipe_getattr(struct inode *inode, struct kstat *stat)
 {
@@ -224,7 +497,7 @@ static int pipe_getattr(struct inode *inode, struct kstat *stat)
     stat->mode = (inode->i_mode & S_IFMT) | 0777;
     stat->nlink = inode->i_nlink;
     stat->size = 0;
-    stat->blksize = PIPE_BUF_SIZE;
+    stat->blksize = PIPE_BUF;
     mutex_unlock(&inode->i_mutex);
     return 0;
 }
@@ -262,18 +535,15 @@ static struct file *pipe_file(unsigned int flags, struct pipe *pipe)
 static int pipe_alloc(struct file **rfile, struct file **wfile,
                       unsigned int flags)
 {
-    struct pipe *pipe = kmalloc(sizeof(*pipe), ALLOC_WAIT | ALLOC_ZERO);
+    struct pipe *pipe = pipe_create();
     struct file *r;
     struct file *w;
 
     if (!pipe)
         return -ENOMEM;
     pipe->inode = i_alloc(&pipe_sb);
-    pipe->buffer = kmalloc(PIPE_BUF_SIZE, ALLOC_WAIT);
-    if (!pipe->inode || !pipe->buffer)
+    if (!pipe->inode)
         goto nomem;
-    mutex_init(&pipe->mutex);
-    wait_queue_init(&pipe->wq);
     pipe->inode->i_ino = (uint64_t)atomic_inc_return(&pipe_ino);
     pipe->inode->i_mode = S_IFIFO | 0600;
     pipe->inode->i_nlink = 1;
@@ -281,6 +551,8 @@ static int pipe_alloc(struct file **rfile, struct file **wfile,
     pipe->inode->i_fops = &pipe_fops;
     pipe->readers = 1;
     pipe->writers = 1;
+    pipe->r_counter = 1;
+    pipe->w_counter = 1;
 
     r = pipe_file(O_RDONLY | (flags & O_NONBLOCK), pipe);
     if (!r)
@@ -297,8 +569,7 @@ static int pipe_alloc(struct file **rfile, struct file **wfile,
 
 nomem:
     iput(pipe->inode);
-    kfree(pipe->buffer);
-    kfree(pipe);
+    pipe_free(pipe);
     return -ENOMEM;
 }
 
