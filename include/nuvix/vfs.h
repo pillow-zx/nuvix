@@ -25,7 +25,6 @@ struct file_system_type {
 void vfs_register(struct file_system_type *type);
 
 const struct file_system_type *vfs_find_type(const char *name);
-const struct file_system_type *vfs_next_type(const struct file_system_type *type);
 
 struct super_block *vfs_open_super(struct blkdev *dev, const struct file_system_type *type, unsigned int flags);
 void vfs_close_super(struct super_block *sb, unsigned int flags);

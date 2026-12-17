@@ -21,6 +21,11 @@ static __always_inline void arch_clear_ipi(void)
 
 void arch_cpu_init(void);
 
+#ifdef CONFIG_PROC_FS
+struct procfs_buf;
+int arch_cpuinfo(struct procfs_buf *buf, unsigned int cpu);
+#endif
+
 #define wfi()                                                                  \
     do {                                                                       \
         __asm__ volatile("wfi" ::: "memory");                                  \

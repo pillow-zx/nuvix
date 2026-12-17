@@ -2,6 +2,8 @@
 #include <nuvix/errno.h>
 #include <nuvix/mapping.h>
 #include <nuvix/printk.h>
+#include <nuvix/procfs.h>
+#include <nuvix/module.h>
 #include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/vfs.h>
@@ -23,14 +25,19 @@ const struct file_system_type *vfs_find_type(const char *name)
     return NULL;
 }
 
-const struct file_system_type *vfs_next_type(const struct file_system_type *type)
+#ifdef CONFIG_PROC_FS
+static int filesystems_show(struct procfs_buf *buf, void *data)
 {
-    const struct list_head *next = type ? type->node.next : filesystems.next;
+    struct file_system_type *type;
 
-    if (next == &filesystems)
-        return NULL;
-    return list_entry(next, struct file_system_type, node);
+    (void)data;
+    list_for_each_entry (type, &filesystems, node)
+        procfs_printf(buf, "%s\t%s\n", type->nodev ? "nodev" : "", type->name);
+    return 0;
 }
+
+PROC_FILE_INIT(filesystems, 0444, filesystems_show);
+#endif
 
 static struct super_block *open_super(struct blkdev *dev,
                                       const struct file_system_type *type,

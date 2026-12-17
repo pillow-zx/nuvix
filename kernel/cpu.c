@@ -5,6 +5,7 @@
 #include <nuvix/dtb.h>
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
+#include <nuvix/procfs.h>
 #include <nuvix/task.h>
 #include <nuvix/sched.h>
 #include <nuvix/tick.h>
@@ -86,3 +87,19 @@ static int cpu_startup(void)
     return ret;
 }
 MODULE_INIT(cpu_startup, 90);
+
+#ifdef CONFIG_PROC_FS
+static int cpuinfo_show(struct procfs_buf *buf, void *data)
+{
+    (void)data;
+    for (unsigned int cpu = 0; cpu < nr_cpus; ++cpu) {
+        int ret = arch_cpuinfo(buf, cpu);
+
+        if (ret < 0)
+            return ret;
+    }
+    return 0;
+}
+
+PROC_FILE_INIT(cpuinfo, 0444, cpuinfo_show);
+#endif

@@ -4,6 +4,7 @@
 #include <nuvix/math.h>
 #include <nuvix/module.h>
 #include <nuvix/printk.h>
+#include <nuvix/procfs.h>
 #include <nuvix/rtc.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/syscall.h>
@@ -320,3 +321,19 @@ static int time_init(void)
     return 0;
 }
 MODULE_INIT(time_init, 40);
+
+#ifdef CONFIG_PROC_FS
+static int uptime_show(struct procfs_buf *buf, void *data)
+{
+    struct timespec64 ts;
+    unsigned long cs;
+
+    (void)data;
+    time_get_monotonic(&ts);
+    cs = (unsigned long)(ts.tv_nsec / (NSEC_PER_SEC / 100));
+    return procfs_printf(buf, "%lld.%c%c 0.00\n", (long long)ts.tv_sec,
+                       (char)('0' + cs / 10), (char)('0' + cs % 10));
+}
+
+PROC_FILE_INIT(uptime, 0444, uptime_show);
+#endif

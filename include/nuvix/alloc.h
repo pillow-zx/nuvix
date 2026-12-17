@@ -13,8 +13,6 @@
 unsigned long managed_pages(void);
 
 #ifdef CONFIG_PROC_FS
-void buddy_meminfo(unsigned long *total, unsigned long *free);
-void buddy_free_areas(unsigned long counts[CONFIG_MAX_ORDER]);
 unsigned long slab_pages(void);
 #endif
 

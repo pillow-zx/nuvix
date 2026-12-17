@@ -5,6 +5,8 @@
 #include <nuvix/macro.h>
 #include <nuvix/assert.h>
 
+#define PROC_INIT_ORDER 81
+
 struct module_initcall {
     int (*init)(void);
     const char *name;
@@ -18,12 +20,6 @@ struct module_initcall {
             .name = #fn,                                                       \
     }
 
-/*
- * Built-in initialization after the MMU switch, on the boot CPU with IRQs off.
- * Order is a decimal literal from 0 to 999, or a macro expanding to one, with
- * no leading zeroes. Equal priorities must be independent. Priority 999 is
- * reserved for publishing the kernel initialization task.
- */
 #define MODULE_INIT(fn, order)                                                 \
     static_assert((order) >= 0 && (order) <= 999,                              \
                   "module initialization order must be in [0, 999]");          \
@@ -45,7 +41,17 @@ struct module_initcall {
     }                                                                          \
     MODULE_INIT(name##_init, order)
 
-/* Called once after enabling the MMU. Panics on the first initialization error. */
+#ifdef CONFIG_PROC_FS
+#define PROC_FILE_INIT(fname, perm, fn)                                        \
+    static int __proc_##fname##_init(void)                                     \
+    {                                                                          \
+        return procfs_create(#fname, (perm), NULL, (fn), NULL) ? 0 : -ENOMEM;  \
+    }                                                                          \
+    MODULE_INIT(__proc_##fname##_init, PROC_INIT_ORDER)
+#else
+#define PROC_FILE_INIT(fname, perm, show_fn) struct __proc_##fname##_unused
+#endif
+
 void module_init(void);
 
 #endif /* _NUVIX_MODULE_H */

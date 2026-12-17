@@ -12,6 +12,8 @@
 #include <nuvix/module.h>
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
+#include <nuvix/procfs.h>
+#include <nuvix/module.h>
 #include <nuvix/range.h>
 #include <nuvix/sched.h>
 #include <nuvix/spinlock.h>
@@ -313,25 +315,39 @@ unsigned long managed_pages(void)
 }
 
 #ifdef CONFIG_PROC_FS
-static unsigned long pcpu_free_pages(void)
+static int meminfo_show(struct procfs_buf *buf, void *data)
 {
-    unsigned long total = 0;
+    unsigned long total = nr_managed;
+    unsigned long free = 0;
 
     for (unsigned int cpu = 0; cpu < nr_cpus; ++cpu)
-        total += load_relaxed(&pcpus[cpu].count);
-    return total;
+        free += load_relaxed(&pcpus[cpu].count);
+    free += buddy_snapshot(NULL);
+
+    (void)data;
+#define INFO(x) ((unsigned long long)(x) * (PAGE_SIZE / 1024))
+    procfs_printf(buf, "MemTotal:     %llu kB\n", INFO(total));
+    procfs_printf(buf, "MemFree:      %llu kB\n", INFO(free));
+    procfs_printf(buf, "MemAvailable: %llu kB\n", INFO(free));
+    procfs_printf(buf, "Slab:         %llu kB\n", INFO(slab_pages()));
+#undef INFO
+    return 0;
 }
 
-void buddy_meminfo(unsigned long *total, unsigned long *free)
+static int buddyinfo_show(struct procfs_buf *buf, void *data)
 {
-    *total = nr_managed;
-    *free = buddy_snapshot(NULL) + pcpu_free_pages();
-}
+    unsigned long counts[CONFIG_MAX_ORDER];
 
-void buddy_free_areas(unsigned long counts[CONFIG_MAX_ORDER])
-{
+    (void)data;
     buddy_snapshot(counts);
+    procfs_puts(buf, "Node 0, zone   Normal");
+    for (unsigned int order = 0; order < CONFIG_MAX_ORDER; ++order)
+        procfs_printf(buf, " %lu", counts[order]);
+    return procfs_putc(buf, '\n');
 }
+
+PROC_FILE_INIT(meminfo, 0444, meminfo_show);
+PROC_FILE_INIT(buddyinfo, 0444, buddyinfo_show);
 #endif
 
 static void buddy_release(struct range r)

@@ -7,6 +7,8 @@
 #include <nuvix/mm.h>
 #include <nuvix/pmap.h>
 #include <nuvix/proc.h>
+#include <nuvix/procfs.h>
+#include <nuvix/module.h>
 #include <nuvix/syscall.h>
 #include <nuvix/trace.h>
 #include <nuvix/uaccess.h>
@@ -29,17 +31,26 @@ bool sched_is_idle(void)
 #endif
 
 #ifdef CONFIG_PROC_FS
-void sched_stats(uint64_t *switches, unsigned int *runnable)
+static int stat_show(struct procfs_buf *buf, void *data)
 {
-    *switches = 0;
-    *runnable = 0;
+    uint64_t switches = 0;
+    unsigned int runnable = 0;
+
+    (void)data;
     for (unsigned int id = 0; id < nr_cpus; ++id) {
         struct rq *rq = cpu_rq(id);
 
-        *switches += READ_ONCE(rq->nr_switches);
-        *runnable += atomic_read(&rq->nr_runnable);
+        switches += READ_ONCE(rq->nr_switches);
+        runnable += atomic_read(&rq->nr_runnable);
     }
+    procfs_printf(buf, "ctxt %llu\n", (unsigned long long)switches);
+    procfs_printf(buf, "processes %llu\n",
+                (unsigned long long)pid_procs_created());
+    procfs_printf(buf, "procs_running %u\n", runnable);
+    return 0;
 }
+
+PROC_FILE_INIT(stat, 0444, stat_show);
 #endif
 
 #ifdef CONFIG_SMP

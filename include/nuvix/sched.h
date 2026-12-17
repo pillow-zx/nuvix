@@ -22,10 +22,6 @@ bool sched_is_idle(void);
 /* Boot-only, once after cpu_init() and tick_init(), before concurrent rq use. */
 void sched_init(void);
 
-#ifdef CONFIG_PROC_FS
-void sched_stats(uint64_t *switches, unsigned int *runnable);
-#endif
-
 /*
  * Boot-only registration of a prepared NEW kernel task. Takes a permanent
  * scheduler reference.
