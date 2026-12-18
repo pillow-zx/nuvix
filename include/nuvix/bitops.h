@@ -195,4 +195,23 @@ static __always_inline __const uint64_t ror64(uint64_t word, unsigned int shift)
     return (word >> (shift & 63)) | (word << ((-shift) & 63));
 }
 
+#ifndef __HAVE_ARCH_BSWAP
+static __always_inline __const uint16_t bswap16(uint16_t x)
+{
+    return (uint16_t)((x >> 8) | (x << 8));
+}
+
+static __always_inline __const uint32_t bswap32(uint32_t x)
+{
+    return ((x & 0x000000ffu) << 24) | ((x & 0x0000ff00u) << 8) |
+           ((x & 0x00ff0000u) >> 8) | ((x & 0xff000000u) >> 24);
+}
+
+static __always_inline __const uint64_t bswap64(uint64_t x)
+{
+    return ((uint64_t)bswap32((uint32_t)x) << 32) |
+           (uint64_t)bswap32((uint32_t)(x >> 32));
+}
+#endif
+
 #endif /* ifndef _NUVIX_BITOPS_H */
