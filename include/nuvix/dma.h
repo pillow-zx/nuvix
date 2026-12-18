@@ -1,6 +1,7 @@
 #ifndef _NUVIX_DMA_H
 #define _NUVIX_DMA_H
 
+#include <nuvix/cleanup.h>
 #include <nuvix/ctypes.h>
 #include <asm/barrier.h>
 #include <asm/dma.h>
@@ -34,6 +35,7 @@ void *dma_alloc_coherent(unsigned int order, dma_t *dma_addr);
  * @pre All device access to @p cpu_addr has ended.
  */
 void dma_free_coherent(void *cpu_addr);
+DECLARE_FREE(dma_coherent, void *, if (_T) dma_free_coherent(_T));
 
 /**
  * Map a region [@p offset, @p offset + @p length) within @p page for DMA and
