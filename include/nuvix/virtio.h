@@ -3,6 +3,7 @@
 
 #include <nuvix/device.h>
 
+#define VIRTIO_ID_NET   1
 #define VIRTIO_ID_BLOCK 2
 #define VIRTIO_ID_RNG   4
 #define VIRTIO_ID_GPU   16
@@ -51,6 +52,8 @@ extern const struct bus virtio_bus;
 
 int virtio_dev_ready(struct virtio_dev *dev);
 
+int virtio_config_read8(struct virtio_dev *dev, unsigned int offset,
+                        uint8_t *value);
 int virtio_config_read32(struct virtio_dev *dev, unsigned int offset,
                          uint32_t *value);
 int virtio_config_read64(struct virtio_dev *dev, unsigned int offset,

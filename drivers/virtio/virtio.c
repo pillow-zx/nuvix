@@ -281,6 +281,23 @@ static int config_read(struct virtio_dev *dev, unsigned int offset, void *buf,
     return -EAGAIN;
 }
 
+int virtio_config_read8(struct virtio_dev *dev, unsigned int offset,
+                        uint8_t *value)
+{
+    if (offset >= dev->config_size)
+        return -EINVAL;
+    for (unsigned int i = 0; i < MMIO_CONFIG_POLLS; ++i) {
+        uint32_t generation = mmio_read(dev, MMIO_CONFIG_GENERATION);
+        uint8_t result = readb((const volatile char *)dev->base + MMIO_CONFIG + offset);
+
+        if (generation == mmio_read(dev, MMIO_CONFIG_GENERATION)) {
+            *value = result;
+            return 0;
+        }
+    }
+    return -EAGAIN;
+}
+
 int virtio_config_read32(struct virtio_dev *dev, unsigned int offset,
                          uint32_t *value)
 {
