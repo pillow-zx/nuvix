@@ -2,139 +2,252 @@
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
 
-static int append(char *buf, int *len, char c)
+#define FMT_ALT   (1U << 0)
+#define FMT_ZERO  (1U << 1)
+#define FMT_UPPER (1U << 2)
+
+enum fmt_length {
+    FMT_INT,
+    FMT_LONG,
+    FMT_LLONG,
+    FMT_SIZE,
+};
+
+struct fmt_buf {
+    char *buf;
+    size_t size;
+    int len;
+    int err;
+};
+
+struct fmt_spec {
+    unsigned int flags;
+    unsigned int width;
+    enum fmt_length length;
+    unsigned int base;
+    char sign;
+};
+
+static void buf_putc(struct fmt_buf *out, char c)
 {
-    if (*len == __INT_MAX__)
-        return -EOVERFLOW;
-    if (buf)
-        buf[*len] = c;
-    ++*len;
-    return 0;
+    if (out->err)
+        return;
+    if (out->len == __INT_MAX__) {
+        out->err = -EOVERFLOW;
+        return;
+    }
+    if (out->buf && out->size && (size_t)out->len < out->size - 1)
+        out->buf[out->len] = c;
+    ++out->len;
 }
 
-/* Build digits backwards, then copy them in their printed order. */
-static int number(char *buf, int *len, unsigned long long value,
-                  unsigned int base)
+static void buf_pad(struct fmt_buf *out, char c, unsigned int count)
 {
-    const char digits[] = "0123456789abcdef";
+    while (count-- && !out->err)
+        buf_putc(out, c);
+}
+
+static void buf_puts(struct fmt_buf *out, const char *s, size_t n)
+{
+    while (n-- && !out->err)
+        buf_putc(out, *s++);
+}
+
+static void parse_spec(const char **fmtp, struct fmt_spec *spec)
+{
+    const char *fmt = *fmtp;
+
+    *spec = (struct fmt_spec){0};
+    for (;; ++fmt) {
+        if (*fmt == '#')
+            spec->flags |= FMT_ALT;
+        else if (*fmt == '0')
+            spec->flags |= FMT_ZERO;
+        else
+            break;
+    }
+    while (*fmt >= '0' && *fmt <= '9') {
+        spec->width = spec->width * 10 + (unsigned int)(*fmt - '0');
+        ++fmt;
+    }
+    if (*fmt == 'z') {
+        spec->length = FMT_SIZE;
+        ++fmt;
+    } else if (*fmt == 'l') {
+        ++fmt;
+        if (*fmt == 'l') {
+            spec->length = FMT_LLONG;
+            ++fmt;
+        } else {
+            spec->length = FMT_LONG;
+        }
+    }
+    *fmtp = fmt;
+}
+
+static long long arg_signed(va_list *args, enum fmt_length length)
+{
+    switch (length) {
+    case FMT_SIZE:
+        return va_arg(*args, ssize_t);
+    case FMT_LLONG:
+        return va_arg(*args, long long);
+    case FMT_LONG:
+        return va_arg(*args, long);
+    default:
+        return va_arg(*args, int);
+    }
+}
+
+static unsigned long long arg_unsigned(va_list *args, enum fmt_length length)
+{
+    switch (length) {
+    case FMT_SIZE:
+        return va_arg(*args, size_t);
+    case FMT_LLONG:
+        return va_arg(*args, unsigned long long);
+    case FMT_LONG:
+        return va_arg(*args, unsigned long);
+    default:
+        return va_arg(*args, unsigned int);
+    }
+}
+
+static void format_string(struct fmt_buf *out, const char *s,
+                          unsigned int width)
+{
+    size_t slen = 0;
+
+    if (!s)
+        s = "(null)";
+    while (s[slen])
+        ++slen;
+    if (width > slen)
+        buf_pad(out, ' ', width - (unsigned int)slen);
+    buf_puts(out, s, slen);
+}
+
+static void format_number(struct fmt_buf *out, unsigned long long value,
+                          const struct fmt_spec *spec)
+{
+    const char *digits =
+        (spec->flags & FMT_UPPER) ? "0123456789ABCDEF" : "0123456789abcdef";
     char tmp[3 * sizeof(value)];
     char *end = tmp + sizeof(tmp);
     char *p = end;
+    char prefix[2];
+    unsigned int prefix_len = 0;
+    unsigned int num_len;
+    unsigned int pad_len = 0;
+
+    if (spec->sign) {
+        prefix[prefix_len++] = spec->sign;
+    } else if ((spec->flags & FMT_ALT) && spec->base == 16) {
+        prefix[prefix_len++] = '0';
+        prefix[prefix_len++] = (spec->flags & FMT_UPPER) ? 'X' : 'x';
+    }
 
     do {
-        *--p = digits[value % base];
-        value /= base;
+        *--p = digits[value % spec->base];
+        value /= spec->base;
     } while (value);
 
-    while (p != end) {
-        int ret = append(buf, len, *p++);
+    num_len = (unsigned int)(end - p);
+    if (spec->width > prefix_len + num_len)
+        pad_len = spec->width - (prefix_len + num_len);
 
-        if (ret < 0)
-            return ret;
+    if (!(spec->flags & FMT_ZERO))
+        buf_pad(out, ' ', pad_len);
+    buf_puts(out, prefix, prefix_len);
+    if (spec->flags & FMT_ZERO)
+        buf_pad(out, '0', pad_len);
+    buf_puts(out, p, num_len);
+}
+
+int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
+{
+    struct fmt_buf out = {.buf = buf, .size = size};
+    va_list ap;
+
+    va_copy(ap, args);
+    while (*fmt && !out.err) {
+        struct fmt_spec spec;
+
+        if (*fmt != '%') {
+            buf_putc(&out, *fmt++);
+            continue;
+        }
+        ++fmt;
+        parse_spec(&fmt, &spec);
+        switch (*fmt) {
+        case '%':
+            buf_putc(&out, '%');
+            break;
+        case 'c':
+            if (spec.width > 1)
+                buf_pad(&out, ' ', spec.width - 1);
+            buf_putc(&out, (char)va_arg(ap, int));
+            break;
+        case 's':
+            format_string(&out, va_arg(ap, const char *), spec.width);
+            break;
+        case 'd': {
+            long long value = arg_signed(&ap, spec.length);
+            unsigned long long magnitude = (unsigned long long)value;
+
+            spec.base = 10;
+            if (value < 0) {
+                spec.sign = '-';
+                magnitude = 0ULL - magnitude;
+            }
+            format_number(&out, magnitude, &spec);
+            break;
+        }
+        case 'u':
+        case 'x':
+        case 'X': {
+            unsigned long long value = arg_unsigned(&ap, spec.length);
+
+            spec.base = *fmt == 'u' ? 10 : 16;
+            if (*fmt == 'X')
+                spec.flags |= FMT_UPPER;
+            if (!value)
+                spec.flags &= ~FMT_ALT;
+            format_number(&out, value, &spec);
+            break;
+        }
+        case 'p':
+            spec.base = 16;
+            spec.flags |= FMT_ALT;
+            format_number(&out, (uintptr_t)va_arg(ap, void *), &spec);
+            break;
+        default:
+            out.err = -EINVAL;
+            break;
+        }
+        if (*fmt)
+            ++fmt;
     }
-    return 0;
+    va_end(ap);
+
+    if (out.buf && out.size)
+        out.buf[(size_t)out.len < out.size ? (size_t)out.len : out.size - 1] =
+            '\0';
+    return out.err ? out.err : out.len;
 }
 
 int vsprintf(char *buf, const char *fmt, va_list args)
 {
-    int len = 0;
-    int ret = 0;
+    return vsnprintf(buf, buf ? SIZE_MAX : 0, fmt, args);
+}
 
-    while (*fmt) {
-        if (*fmt != '%') {
-            ret = append(buf, &len, *fmt++);
-        } else {
-            bool alternate = false;
-            unsigned int length = 0;
+int snprintf(char *buf, size_t size, const char *fmt, ...)
+{
+    va_list args;
+    int len;
 
-            ++fmt;
-            if (*fmt == '#') {
-                alternate = true;
-                ++fmt;
-            }
-            while (length < 2 && *fmt == 'l') {
-                ++length;
-                ++fmt;
-            }
-            switch (*fmt) {
-            case '%':
-                ret = append(buf, &len, '%');
-                break;
-            case 'c':
-                ret = append(buf, &len, (char)va_arg(args, int));
-                break;
-            case 's': {
-                const char *s = va_arg(args, const char *);
-
-                if (!s)
-                    s = "(null)";
-                while (*s) {
-                    ret = append(buf, &len, *s++);
-                    if (ret < 0)
-                        break;
-                }
-                break;
-            }
-            case 'd': {
-                long long value;
-                unsigned long long magnitude;
-
-                if (length == 2)
-                    value = va_arg(args, long long);
-                else if (length == 1)
-                    value = va_arg(args, long);
-                else
-                    value = va_arg(args, int);
-                magnitude = (unsigned long long)value;
-                if (value < 0) {
-                    ret = append(buf, &len, '-');
-                    /* Unsigned subtraction also handles the signed minimum. */
-                    magnitude = 0ULL - magnitude;
-                }
-                if (ret == 0)
-                    ret = number(buf, &len, magnitude, 10);
-                break;
-            }
-            case 'u':
-            case 'x': {
-                unsigned long long value;
-                unsigned int base = *fmt == 'x' ? 16 : 10;
-
-                if (length == 2)
-                    value = va_arg(args, unsigned long long);
-                else if (length == 1)
-                    value = va_arg(args, unsigned long);
-                else
-                    value = va_arg(args, unsigned int);
-                if (alternate && base == 16 && value) {
-                    ret = append(buf, &len, '0');
-                    if (ret == 0)
-                        ret = append(buf, &len, 'x');
-                }
-                if (ret == 0)
-                    ret = number(buf, &len, value, base);
-                break;
-            }
-            case 'p':
-                ret = append(buf, &len, '0');
-                if (ret == 0)
-                    ret = append(buf, &len, 'x');
-                if (ret == 0)
-                    ret =
-                        number(buf, &len, (uintptr_t)va_arg(args, void *), 16);
-                break;
-            default:
-                ret = -EINVAL;
-                break;
-            }
-            if (*fmt)
-                ++fmt;
-        }
-        if (ret < 0)
-            break;
-    }
-
-    if (buf)
-        buf[len] = '\0';
-    return ret < 0 ? ret : len;
+    va_start(args, fmt);
+    len = vsnprintf(buf, size, fmt, args);
+    va_end(args);
+    return len;
 }

@@ -81,25 +81,22 @@ DEFINE_SYSCALL(syslog, int, type, char *, buf, int, len)
 int vprintk(const char *fmt, va_list args)
 {
     char buf[1024];
-    va_list num;
     int len;
+    int out_len;
 
-    va_copy(num, args);
-    len = vsprintf(NULL, fmt, num);
-    va_end(num);
-    if (len >= (int)sizeof(buf))
-        len = -EOVERFLOW;
-    if (len >= 0)
-        len = vsprintf(buf, fmt, args);
+    len = vsnprintf(buf, sizeof(buf), fmt, args);
+    if (len < 0)
+        return len;
+    out_len = len < (int)sizeof(buf) ? len : (int)sizeof(buf) - 1;
 
-    IFDEF(CONFIG_TRACE_SYSRING, if (len > 0) sysring_write(buf, len));
+    IFDEF(CONFIG_TRACE_SYSRING, if (out_len > 0) sysring_write(buf, out_len));
 
-    for (int i = 0; i < len; ++i) {
+    for (int i = 0; i < out_len; ++i) {
         if (buf[i] == '\n')
             putchar('\r');
         putchar((unsigned char)buf[i]);
     }
-    return len;
+    return out_len;
 }
 
 int printk(const char *fmt, ...)

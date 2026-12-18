@@ -2,6 +2,7 @@
 #define _NUVIX_PRINTK_H
 
 #include <nuvix/compiler.h>
+#include <nuvix/ctypes.h>
 #include <nuvix/stdarg.h>
 #include <nuvix/macro.h>
 
@@ -23,6 +24,9 @@ static inline int getchar(void)
     return c;
 }
 
+int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
+    __printf(3, 0);
+int snprintf(char *buf, size_t size, const char *fmt, ...) __printf(3, 4);
 int vsprintf(char *buf, const char *fmt, va_list args) __printf(2, 0);
 int vprintk(const char *fmt, va_list args) __printf(1, 0);
 int printk(const char *fmt, ...) __printf(1, 2);
