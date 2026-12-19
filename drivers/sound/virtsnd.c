@@ -209,7 +209,7 @@ static int virtsnd_params(struct virtsnd *snd)
 
 static void virtsnd_tx_done(struct virtqueue *vq)
 {
-    struct virtsnd *snd = vq->dev->dev.drvdata;
+    struct virtsnd *snd = vq->dev->dev.priv;
     struct virtsnd_pcm_status *pcm;
     unsigned long flags, pending;
     uint32_t len;
@@ -487,10 +487,10 @@ static int virtsnd_probe(struct device *device)
     wait_queue_init(&snd->wait);
     init_completion(&snd->control_done);
     init_completion(&snd->tx_idle);
-    device->drvdata = snd;
+    device->priv = snd;
     ret = virtio_dev_ready(dev);
     if (ret) {
-        device->drvdata = NULL;
+        device->priv = NULL;
         dma_free_coherent(snd->buffer);
         goto free;
     }

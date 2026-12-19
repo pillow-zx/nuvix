@@ -11,7 +11,7 @@ void device_register(struct device *dev)
 {
     dev->state = DEV_UNBOUND;
     dev->drv = NULL;
-    dev->drvdata = NULL;
+    dev->priv = NULL;
     list_add_tail(&dev->node, &devices);
 }
 
@@ -44,7 +44,7 @@ static int devices_init(void)
         dev->drv = matched;
         ret = dev->bus->probe(dev);
         if (ret) {
-            dev->drvdata = NULL;
+            dev->priv = NULL;
             dev->drv = NULL;
             pr_err("device %s (%s): driver %s probe failed (%d)\n", dev->name,
                    dev->bus->name, matched->name, ret);

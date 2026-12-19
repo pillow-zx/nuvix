@@ -15,7 +15,6 @@ struct driver;
 
 struct bus {
     const char *name;
-    /* Identity only; no hardware access or resource allocation. */
     bool (*match)(const struct device *dev, const struct driver *drv);
     int (*probe)(struct device *dev);
 };
@@ -30,9 +29,8 @@ struct device {
     const char *name;
     const struct bus *bus;
     enum dev_state state;
-    /* Selected before probe; retained on success and cleared on failure. */
     const struct driver *drv;
-    void *drvdata;
+    void *priv;
 };
 
 struct driver {
@@ -42,10 +40,6 @@ struct driver {
     int (*probe)(struct device *dev);
 };
 
-/*
- * Boot-only, before SMP, with local IRQs off. Registration only records objects;
- * objects and all referenced descriptions live for the kernel lifetime.
- */
 void device_register(struct device *dev);
 void driver_register(struct driver *drv);
 

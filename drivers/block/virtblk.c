@@ -421,10 +421,10 @@ static int virtblk_probe(struct device *device)
     }
     blk->vq = dev->vqs[0];
     blk->bdev.ops = &virtblk_ops;
-    device->drvdata = blk;
+    device->priv = blk;
     ret = virtio_dev_ready(dev);
     if (ret) {
-        device->drvdata = NULL;
+        device->priv = NULL;
         dma_free_coherent(wire);
         return ret;
     }

@@ -290,7 +290,7 @@ static int ns16550a_probe(struct device *dev)
     irq_enable(port->irq);
     ns16550a_write_reg(port, UART_IER, UART_IER_RX);
 
-    dev->drvdata = port;
+    dev->priv = port;
     ns16550a = port;
     return 0;
 

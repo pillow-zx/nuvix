@@ -56,7 +56,7 @@ static void virtinput_queue(struct virtinput *dev, struct input_event *event)
 
 static void virtinput_done(struct virtqueue *vq)
 {
-    struct virtinput *dev = vq->dev->dev.drvdata;
+    struct virtinput *dev = vq->dev->dev.priv;
     struct input_event *event;
     unsigned long flags;
     uint32_t len;
@@ -197,12 +197,12 @@ static int virtinput_probe(struct device *device)
     if (!source->buffers)
         return -ENOMEM;
     source->eventq = dev->vqs[0];
-    device->drvdata = source;
+    device->priv = source;
     for (unsigned int i = 0; i < VIRTINPUT_EVENTS; ++i)
         virtinput_queue(source, &source->buffers[i]);
     ret = virtio_dev_ready(dev);
     if (ret) {
-        device->drvdata = NULL;
+        device->priv = NULL;
         dma_free_coherent(source->buffers);
         return ret;
     }
