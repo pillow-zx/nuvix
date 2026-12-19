@@ -17,6 +17,8 @@ int vq_add(struct virtqueue *vq, const struct vq_sg *sg, unsigned int n_out,
     unsigned int head, next;
     unsigned long flags;
 
+    Assert(count > 0 && cookie != NULL, "invalid virtqueue add\n");
+
     spin_lock_irqsave(&vq->lock, flags);
     if (count > vq->num_free) {
         spin_unlock_irqrestore(&vq->lock, flags);

@@ -170,7 +170,7 @@ static int virtio_probe(struct device *device)
 
     ret = virtio_reset(dev);
     if (ret)
-        goto fail;
+        return ret;
     mmio_write(dev, MMIO_STATUS, VIRTIO_STATUS_ACK);
     mmio_write(dev, MMIO_STATUS, VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER);
     ret = virtio_negotiate(dev);
@@ -191,8 +191,11 @@ fail:
         irq_unregister(dev->irq);
     mmio_write(dev, MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
     Assert(!virtio_reset(dev), "virtio reset did not complete\n");
-    for (unsigned int i = 0; i < dev->nvqs; ++i)
+    for (unsigned int i = 0; i < dev->nvqs; ++i) {
         vq_destroy(dev->vqs[i]);
+        dev->vqs[i] = NULL;
+    }
+    dev->nvqs = 0;
     return ret;
 }
 
@@ -206,8 +209,12 @@ int vq_create(struct virtio_dev *dev, unsigned int num,
               void (*callback)(struct virtqueue *))
 {
     struct virtqueue *vq __free(kfree) = NULL;
-    size_t avail_offset, used_offset;
+    size_t avail_offset, used_offset, used_end;
     dma_t dma_addr;
+
+    Assert(dev->nvqs < VIRTIO_MAX_VQS, "too many virtqueues\n");
+    Assert(IS_POWER_OF_2(num) && num <= UINT16_MAX,
+           "invalid virtqueue size %u\n", num);
 
     mmio_write(dev, MMIO_QUEUE_SEL, dev->nvqs);
     if (num > mmio_read(dev, MMIO_QUEUE_NUM_MAX))
@@ -220,6 +227,9 @@ int vq_create(struct virtio_dev *dev, unsigned int num,
     used_offset = ALIGN_UP(avail_offset + sizeof(struct vring_avail) +
                                (num + 1) * sizeof(uint16_t),
                            (size_t)ALIGNOF(struct vring_used));
+    used_end = used_offset + sizeof(struct vring_used) +
+               num * sizeof(struct vring_used_elem) + sizeof(uint16_t);
+    Assert(used_end <= PAGE_SIZE, "virtqueue size %u exceeds page\n", num);
     vq->desc = dma_alloc_coherent(0, &dma_addr);
     if (!vq->desc)
         return -ENOMEM;
@@ -267,6 +277,10 @@ int virtio_dev_ready(struct virtio_dev *dev)
 static int config_read(struct virtio_dev *dev, unsigned int offset, void *buf,
                        size_t length)
 {
+    Assert(IS_ALIGNED(offset, sizeof(uint32_t)) &&
+               IS_ALIGNED(length, sizeof(uint32_t)),
+           "unaligned virtio config read offset=%u length=%zu\n", offset,
+           length);
     if (offset > dev->config_size || length > dev->config_size - offset)
         return -EINVAL;
     for (unsigned int i = 0; i < MMIO_CONFIG_POLLS; ++i) {
@@ -288,7 +302,8 @@ int virtio_config_read8(struct virtio_dev *dev, unsigned int offset,
         return -EINVAL;
     for (unsigned int i = 0; i < MMIO_CONFIG_POLLS; ++i) {
         uint32_t generation = mmio_read(dev, MMIO_CONFIG_GENERATION);
-        uint8_t result = readb((const volatile char *)dev->base + MMIO_CONFIG + offset);
+        uint8_t result =
+            readb((const volatile char *)dev->base + MMIO_CONFIG + offset);
 
         if (generation == mmio_read(dev, MMIO_CONFIG_GENERATION)) {
             *value = result;
