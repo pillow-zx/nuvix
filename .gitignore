@@ -28,6 +28,7 @@
 !drivers/rtc/*.[chsSl]
 !drivers/sound/*.[chsSl]
 !drivers/virtio/*.[chsSl]
+!drivers/net/*.[chsSl]
 !fs/*/
 !fs/*.[chsSl]
 !fs/vfs/*.[chsSl]

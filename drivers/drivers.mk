@@ -17,4 +17,6 @@ obj-$(CONFIG_VIRTIO_RNG) += drivers/rng/virtrng.c
 obj-$(CONFIG_VIRTIO_SND) += drivers/sound/virtsnd.c
 obj-$(CONFIG_VIRTIO_GPU) += drivers/gpu/virtgpu.c
 obj-$(CONFIG_VIRTIO_INPUT) += drivers/input/virtinput.c
+obj-$(CONFIG_NET) += drivers/net/loopback.c
+obj-$(CONFIG_VIRTIO_NET) += drivers/net/virtnet.c
 

@@ -37,4 +37,9 @@ config VIRTIO_INPUT
 	bool "virtio-input"
 	default y
 
+config VIRTIO_NET
+	depends on VIRTIO && NET
+	bool "virtio-net"
+	default y
+
 endmenu
