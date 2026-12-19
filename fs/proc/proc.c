@@ -82,7 +82,7 @@ static struct procfs_entry *procfs_alloc_entry(const char *name, umode_t mode)
     if (namelen > VFS_NAME_MAX)
         return NULL;
 
-    pde = kmalloc(sizeof(*pde) + namelen + 1, ALLOC_WAIT | ALLOC_ZERO);
+    pde = kmalloc(sizeof(*pde) + namelen + 1, ALLOC_NOWAIT | ALLOC_ZERO);
     if (!pde)
         return NULL;
     pde->mode = mode;

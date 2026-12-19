@@ -128,7 +128,7 @@ ssize_t vfs_write(struct kiocb *iocb, struct kiov *iov)
 {
     if (!iocb->file->f_ops->write)
         return -EINVAL;
-    if (!iov->count)
+    if (!iov->count && !S_ISSOCK(iocb->file->f_inode->i_mode))
         return 0;
     return iocb->file->f_ops->write(iocb, iov);
 }
