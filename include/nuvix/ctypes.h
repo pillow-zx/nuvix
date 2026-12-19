@@ -34,6 +34,24 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 
+typedef int8_t __i8;
+typedef int16_t __i16;
+typedef int32_t __i32;
+typedef int64_t __i64;
+
+typedef uint8_t __u8;
+typedef uint16_t __u16;
+typedef uint32_t __u32;
+typedef uint64_t __u64;
+
+typedef uint16_t __le16;
+typedef uint32_t __le32;
+typedef uint64_t __le64;
+
+typedef uint16_t __be16;
+typedef uint32_t __be32;
+typedef uint64_t __be64;
+
 #define NULL ((void *)0)
 
 typedef __SIZE_TYPE__ size_t;
@@ -41,6 +59,9 @@ typedef __PTRDIFF_TYPE__ ssize_t;
 
 #define SIZE_MAX  ((size_t)-1)
 #define SSIZE_MAX ((ssize_t)(SIZE_MAX >> 1))
+
+#define ISIZE_MAX SSIZE_MAX
+#define USIZE_MAX SIZE_MAX
 
 typedef ssize_t isize;
 typedef size_t usize;

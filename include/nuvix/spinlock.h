@@ -15,8 +15,9 @@ typedef struct {
     IFDEF(CONFIG_DEBUG_LOCK, struct task *owner);
 } spinlock_t;
 
+#define DECLARE_SPINLOCK(name) spinlock_t name
 #define SPINLOCK_INITIALIZER  {.locked = ATOMIC_INIT(0)}
-#define DEFINE_SPINLOCK(name) spinlock_t name = SPINLOCK_INITIALIZER
+#define DEFINE_SPINLOCK(name) DECLARE_SPINLOCK(name) = SPINLOCK_INITIALIZER
 
 static inline void spin_lock_init(spinlock_t *lock)
 {

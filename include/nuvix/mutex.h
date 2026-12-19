@@ -9,9 +9,10 @@ struct mutex {
     struct task *owner;
 };
 
+#define DECLARE_MUTEX(name) struct mutex name
 #define MUTEX_INITIALIZER(name)                                                \
     {.wait = WAIT_QUEUE_INITIALIZER((name).wait), .owner = NULL}
-#define DEFINE_MUTEX(name) struct mutex name = MUTEX_INITIALIZER(name)
+#define DEFINE_MUTEX(name) DECLARE_MUTEX(name) = MUTEX_INITIALIZER(name)
 
 /* Exclusive initialization before use; cannot reinitialize an active mutex. */
 void mutex_init(struct mutex *mutex);
