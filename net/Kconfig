@@ -1,0 +1,7 @@
+menu "Networking support"
+
+config NET
+	bool "Networking support"
+	default y
+
+endmenu

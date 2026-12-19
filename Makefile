@@ -58,6 +58,7 @@ KCONFIG_SOURCES += arch/$(ARCH)/Kconfig
 KCONFIG_SOURCES += mm/Kconfig
 KCONFIG_SOURCES += drivers/Kconfig
 KCONFIG_SOURCES += fs/Kconfig
+KCONFIG_SOURCES += net/Kconfig
 
 DEFCONFIG       ?= defconfig
 KCONFIG_CONFIG  := .config
@@ -203,6 +204,7 @@ include mm/mm.mk
 include lib/lib.mk
 include drivers/drivers.mk
 include fs/fs.mk
+include net/net.mk
 
 # Object collection, generic rules, and the kernel image.
 #
@@ -260,7 +262,7 @@ endif # NEED_ARCH
 PHONY += clean distclean
 
 clean:
-	$(Q)find arch kernel mm lib drivers fs -type f \
+	$(Q)find arch kernel mm lib drivers fs net -type f \
 		\( -name '*.o' -o -name '*.d' \) -delete
 	$(Q)rm -f nuvix nuvix.asm nuvix.sym nuvix.bin arch/*/kernel.lds \
 		include/generated/offsets.h include/generated/offsets.s \

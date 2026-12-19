@@ -106,6 +106,15 @@
     IFDEF(CONFIG_FUTEX, X(futex))                                              \
     IFDEF(CONFIG_FUTEX, X(set_robust_list))                                    \
     IFDEF(CONFIG_FUTEX, X(get_robust_list))                                    \
+    IFDEF(CONFIG_NET, X(socket))                                               \
+    IFDEF(CONFIG_NET, X(bind))                                                 \
+    IFDEF(CONFIG_NET, X(connect))                                              \
+    IFDEF(CONFIG_NET, X(getsockname))                                          \
+    IFDEF(CONFIG_NET, X(getpeername))                                          \
+    IFDEF(CONFIG_NET, X(sendto))                                               \
+    IFDEF(CONFIG_NET, X(recvfrom))                                             \
+    IFDEF(CONFIG_NET, X(setsockopt))                                           \
+    IFDEF(CONFIG_NET, X(getsockopt))                                           \
     X(getrandom)
 
 #ifndef __ASSEMBLER__

@@ -46,6 +46,7 @@
 !lib/*/*.[chsSl]
 !LICENSES/*
 !mm/*.[chsSl]
+!net/*.[chsSl]
 !scripts/*/
 !scripts/*.awk
 !scripts/*/*.[chsSl]

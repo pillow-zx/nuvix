@@ -1,0 +1,9 @@
+obj-$(CONFIG_NET) += net/netbuff.c
+obj-$(CONFIG_NET) += net/netdev.c
+obj-$(CONFIG_NET) += net/eth.c
+obj-$(CONFIG_NET) += net/arp.c
+obj-$(CONFIG_NET) += net/route.c
+obj-$(CONFIG_NET) += net/ipv4.c
+obj-$(CONFIG_NET) += net/icmp.c
+obj-$(CONFIG_NET) += net/udp.c
+obj-$(CONFIG_NET) += net/sock.c

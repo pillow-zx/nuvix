@@ -100,6 +100,19 @@
 #define __NR_getgid          176
 #define __NR_getegid         177
 #define __NR_gettid          178
+
+#ifdef CONFIG_NET
+#define __NR_socket          198
+#define __NR_bind            200
+#define __NR_connect         203
+#define __NR_getsockname     204
+#define __NR_getpeername     205
+#define __NR_sendto          206
+#define __NR_recvfrom        207
+#define __NR_setsockopt      208
+#define __NR_getsockopt      209
+#endif
+
 #define __NR_brk             214
 #define __NR_munmap          215
 #define __NR_mremap          216
