@@ -66,7 +66,7 @@ static void virtnet_wire_init(struct virtnet_wire *wire, struct virtqueue *vq,
     wire->dma = dma;
 }
 
-static int virtnet_transmit_rx(struct virtnet *vnet, unsigned int idx)
+static int virtnet_xmit_rx(struct virtnet *vnet, unsigned int idx)
 {
     struct vq_sg sg = {
         .addr = vnet->rx.dma + (dma_t)idx * VIRTNET_SLOT_SIZE,
@@ -125,7 +125,7 @@ static void virtnet_rx_done(struct virtqueue *vq)
         if (nb)
             list_add_tail(&nb->node, &received);
 
-        if (!WARN(virtnet_transmit_rx(vnet, idx) != 0,
+        if (!WARN(virtnet_xmit_rx(vnet, idx) != 0,
                   "failed to repost rx slot %u\n", idx))
             reposted = true;
     }
@@ -230,23 +230,6 @@ static int virtnet_read_mac(struct virtio_dev *dev, uint8_t mac[ETH_ALEN])
     return 0;
 }
 
-static int virtnet_prime_rx(struct virtnet *vnet)
-{
-    unsigned long flags;
-    int ret = 0;
-
-    spin_lock_irqsave(&vnet->rx.lock, flags);
-    for (unsigned int i = 0; i < VIRTNET_RX_SLOTS; ++i) {
-        ret = virtnet_transmit_rx(vnet, i);
-        if (ret)
-            break;
-    }
-    if (!ret)
-        vq_kick(vnet->rx.netvq);
-    spin_unlock_irqrestore(&vnet->rx.lock, flags);
-    return ret;
-}
-
 static int virtnet_probe(struct device *device)
 {
     static unsigned int eth_index;
@@ -290,20 +273,22 @@ static int virtnet_probe(struct device *device)
     vnet->ndev.mtu = ETH_MTU_DEFAULT;
     vnet->ndev.ops = &virtnet_ops;
 
-    device->priv = vnet;
-    ret = netdev_register(&vnet->ndev);
-    if (ret)
-        goto err;
-
-    ret = virtio_dev_ready(dev);
-    if (ret) {
-        netdev_unregister(&vnet->ndev);
-        goto err;
+    for (unsigned int i = 0; i < VIRTNET_RX_SLOTS; ++i) {
+        ret = virtnet_xmit_rx(vnet, i);
+        if (ret)
+            return ret;
     }
 
-    ret = virtnet_prime_rx(vnet);
-    if (ret)
-        pr_warn("failed to prime %s rx queue (%d)\n", vnet->ndev.name, ret);
+    device->priv = vnet;
+    ret = virtio_dev_ready(dev);
+    if (ret) {
+        device->priv = NULL;
+        return ret;
+    }
+    vq_kick(vnet->rx.netvq);
+
+    ret = netdev_register(&vnet->ndev);
+    Assert(!ret, "failed to register %s (%d)\n", vnet->ndev.name, ret);
 
     eth_index++;
     pr_info("registered %s mac=%02x:%02x:%02x:%02x:%02x:%02x mtu=%u\n",
@@ -315,10 +300,6 @@ static int virtnet_probe(struct device *device)
     keep(tx_bufs);
     keep(vnet);
     return 0;
-
-err:
-    device->priv = NULL;
-    return ret;
 }
 
 static struct virtio_driver virtnet_driver = {

@@ -33,7 +33,6 @@ struct netdev {
 };
 
 int netdev_register(struct netdev *dev);
-void netdev_unregister(struct netdev *dev);
 struct netdev *netdev_find(const char *name);
 
 void netdev_open(struct netdev *dev);

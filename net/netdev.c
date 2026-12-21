@@ -1,7 +1,6 @@
 #define pr_fmt(fmt) "net: " fmt
 
 #include "eth.h"
-#include "ipv4.h"
 
 #include <nuvix/assert.h>
 #include <nuvix/cleanup.h>
@@ -60,17 +59,6 @@ int netdev_register(struct netdev *dev)
     list_add_tail(&dev->node, &netdevs);
     spin_unlock_irqrestore(&netdevs_lock, flags);
     return 0;
-}
-
-void netdev_unregister(struct netdev *dev)
-{
-    unsigned long flags;
-
-    spin_lock_irqsave(&netdevs_lock, flags);
-    list_del_init(&dev->node);
-    spin_unlock_irqrestore(&netdevs_lock, flags);
-
-    ipv4dev_detach(dev);
 }
 
 struct netdev *netdev_find(const char *name)
