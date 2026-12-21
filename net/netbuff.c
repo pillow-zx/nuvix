@@ -14,6 +14,7 @@ struct netbuff *netbuff_alloc(size_t capacity, unsigned long flags)
     if (!nb)
         return NULL;
 
+    refcount_set(&nb->ref, 1);
     INIT_LIST_HEAD(&nb->node);
     nb->dev = NULL;
     nb->pkt_type = NETBUFF_PKT_HOST;
@@ -26,12 +27,11 @@ struct netbuff *netbuff_alloc(size_t capacity, unsigned long flags)
 
 struct netbuff *netbuff_copy(const struct netbuff *nb, unsigned long flags)
 {
-    size_t capacity = (size_t)(nb->end - nb->head);
     size_t headroom = netbuff_headroom(nb);
     size_t len = netbuff_len(nb);
     struct netbuff *copy;
 
-    copy = netbuff_alloc(capacity, flags);
+    copy = netbuff_alloc(headroom + len, flags);
     if (!copy)
         return NULL;
 
@@ -49,5 +49,7 @@ struct netbuff *netbuff_copy(const struct netbuff *nb, unsigned long flags)
 
 void netbuff_free(struct netbuff *nb)
 {
+    if (!nb || !refcount_dec_and_test(&nb->ref))
+        return;
     kfree(nb);
 }

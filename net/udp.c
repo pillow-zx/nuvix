@@ -439,10 +439,8 @@ static ssize_t udp_recvfrom(struct sock *sk, struct kiov *iov,
         if (!list_empty(&usk->queue)) {
             nb = list_first_entry(&usk->queue, struct netbuff, node);
             if (flags & MSG_PEEK) {
-                nb = netbuff_copy(nb, ALLOC_NOWAIT);
+                nb = netbuff_get(nb);
                 spin_unlock_irqrestore(&usk->wq.lock, irqflags);
-                if (!nb)
-                    return -ENOMEM;
             } else {
                 list_del_init(&nb->node);
                 usk->rx_bytes -= sizeof(*nb) + netbuff_len(nb);

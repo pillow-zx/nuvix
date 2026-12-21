@@ -6,6 +6,7 @@
 #include <nuvix/ctypes.h>
 #include <nuvix/cleanup.h>
 #include <nuvix/list.h>
+#include <nuvix/refcount.h>
 
 enum netbuff_pkt_type {
     NETBUFF_PKT_HOST = 0,
@@ -17,6 +18,7 @@ enum netbuff_pkt_type {
 struct netdev;
 
 struct netbuff {
+    refcount_t ref;
     struct list_head node;
     struct netdev *dev;
     uint8_t pkt_type;
@@ -56,6 +58,13 @@ static __always_inline void netbuff_reserve(struct netbuff *nb, size_t len)
         return;
     nb->data += len;
     nb->tail += len;
+}
+
+static __always_inline struct netbuff *netbuff_get(struct netbuff *nb)
+{
+    if (nb)
+        refcount_inc(&nb->ref);
+    return nb;
 }
 
 static __always_inline void *netbuff_put(struct netbuff *nb, size_t len)
