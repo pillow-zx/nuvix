@@ -254,7 +254,7 @@ static int ns16550a_probe(struct device *dev)
     const struct platform_device *pdev = to_platform_device(dev);
     const struct resource *mem = platform_get_resource(pdev, RES_MEM, 0);
     const struct resource *irq_res = platform_get_resource(pdev, RES_IRQ, 0);
-    struct ns16550a_port *port;
+    struct ns16550a_port *port __free(kfree) = NULL;
     size_t offset;
     int ret;
 
@@ -280,23 +280,21 @@ static int ns16550a_probe(struct device *dev)
     kfifo_init(&port->tx_fifo, port->tx_buffer, sizeof(port->tx_buffer));
     ret = pmap_map_io(UART_VBASE, mem->start - offset, PAGE_SIZE);
     if (ret)
-        goto port;
+        return ret;
     port->base = (volatile uint8_t *)(UART_VBASE + offset);
     ns16550a_hw_init(port);
 
     ret = irq_register(port->irq, ns16550a_irq, port);
     if (ret)
-        goto port;
+        return ret;
     irq_enable(port->irq);
     ns16550a_write_reg(port, UART_IER, UART_IER_RX);
 
     dev->priv = port;
     ns16550a = port;
-    return 0;
 
-port:
-    kfree(port);
-    return ret;
+    keep(port);
+    return 0;
 }
 
 ssize_t ns16550a_read(void *buffer, size_t count)
