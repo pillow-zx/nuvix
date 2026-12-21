@@ -181,7 +181,8 @@ static int sock_route_ioctl(unsigned int cmd, unsigned long arg)
     } else if (cmd == SIOCADDRT && gateway) {
         struct routeresult res;
 
-        if (route_lookup(gateway, &res) == 0 && res.hop == gateway)
+        if (route_lookup(gateway, &res) == 0 && res.type == RT_UNICAST &&
+            res.hop == gateway)
             dev = res.dev;
     }
 
@@ -541,7 +542,7 @@ DEFINE_SYSCALL(sendto, unsigned int, fd, const void *, ubuf, size_t, len,
         return PTR_ERR(sk);
     if (len && !access_ok(ubuf, len))
         return -EFAULT;
-    if (uaddr && addrlen) {
+    if (uaddr) {
         ret = sock_copy_addr_in(uaddr, addrlen, &addr);
         if (ret)
             return ret;

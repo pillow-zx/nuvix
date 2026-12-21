@@ -5,6 +5,7 @@
 #include <nuvix/spinlock.h>
 
 #include "arp.h"
+#include "eth.h"
 #include "icmp.h"
 #include "inet.h"
 #include "ipv4.h"
@@ -141,24 +142,31 @@ struct netdev *ipv4dev_find(__be32 addr)
     return NULL;
 }
 
-void ipv4dev_detach(struct netdev *dev)
+struct netdev *ipv4dev_default(__be32 *addr)
 {
     struct ipv4dev *idev;
     unsigned long flags;
 
     spin_lock_irqsave(&ipv4devs.lock, flags);
-    idev = dev->ip_ptr;
-    if (idev) {
-        list_del_init(&idev->node);
-        dev->ip_ptr = NULL;
+    list_for_each_entry (idev, &ipv4devs.list, node) {
+        unsigned int dflags = READ_ONCE(idev->dev->flags);
+
+        if (!(dflags & IFF_UP) || (dflags & IFF_LOOPBACK))
+            continue;
+        if (!idev->addr)
+            continue;
+        if (addr)
+            *addr = idev->addr;
+        spin_unlock_irqrestore(&ipv4devs.lock, flags);
+        return idev->dev;
     }
     spin_unlock_irqrestore(&ipv4devs.lock, flags);
-
-    kfree(idev);
+    return NULL;
 }
 
-static bool ipv4_can_deliver(const struct netdev *dev, __be32 src, __be32 dst)
+static int ipv4_can_deliver(struct netbuff *nb, __be32 src, __be32 dst)
 {
+    const struct netdev *dev = nb->dev;
     bool from_lo = (READ_ONCE(dev->flags) & IFF_LOOPBACK) != 0;
     struct netdev *dst_dev;
     __be32 dev_ip;
@@ -166,15 +174,20 @@ static bool ipv4_can_deliver(const struct netdev *dev, __be32 src, __be32 dst)
 
     ipv4dev_get(dev, &dev_ip, &dev_mask);
     if (!ipv4_valid(src, dev_ip, dev_mask, from_lo))
-        return false;
+        return -EINVAL;
+
+    if (ipv4_is_lbcast(dst) || ipv4_is_subnet_bcast(dst, dev_ip, dev_mask)) {
+        nb->pkt_type = NETBUFF_PKT_BROADCAST;
+        return 0;
+    }
 
     dst_dev = ipv4dev_find(dst);
     if (!dst_dev)
-        return false;
+        return -EHOSTUNREACH;
     if (!from_lo &&
         (ipv4_is_loopback(dst) || (READ_ONCE(dst_dev->flags) & IFF_LOOPBACK)))
-        return false;
-    return true;
+        return -EINVAL;
+    return 0;
 }
 
 void ipv4_rcv(struct netbuff *nb)
@@ -208,7 +221,7 @@ void ipv4_rcv(struct netbuff *nb)
     src = ip->src;
     dst = ip->dst;
     proto = ip->protocol;
-    if (!ipv4_can_deliver(nbuff->dev, src, dst))
+    if (ipv4_can_deliver(nbuff, src, dst) != 0)
         return;
     netbuff_pull(nbuff, ihl);
 
@@ -218,10 +231,11 @@ void ipv4_rcv(struct netbuff *nb)
         keep(nbuff);
         return;
     case IPPROTO_UDP:
-        udp_rcv(nbuff, src, dst);
+        udp_rcv(nbuff, ip, tot_len);
         keep(nbuff);
         return;
     default:
+        icmp_unreach(nbuff, ip, tot_len, ICMP_PROT_UNREACH);
         return;
     }
 }
@@ -264,5 +278,7 @@ int ipv4_xmit(struct netbuff *nb, const struct routeresult *rt, __be32 src,
     ip->dst = dst;
     ip->csum = inet_cksum(ip, IPV4_HLEN_MIN);
 
+    if (rt->type == RT_BROADCAST)
+        return eth_xmit(rt->dev, nb, eth_broadcast, ETH_P_IP);
     return arp_xmit(rt->dev, rt->hop, nb);
 }

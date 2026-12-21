@@ -85,7 +85,7 @@ __be32 ipv4dev_netmask(const struct netdev *dev);
 int ipv4dev_set_addr(struct netdev *dev, __be32 addr);
 int ipv4dev_set_netmask(struct netdev *dev, __be32 netmask);
 struct netdev *ipv4dev_find(__be32 addr);
-void ipv4dev_detach(struct netdev *dev);
+struct netdev *ipv4dev_default(__be32 *addr);
 
 void ipv4_rcv(struct netbuff *nb);
 int ipv4_xmit(struct netbuff *nb, const struct routeresult *rt, __be32 src,

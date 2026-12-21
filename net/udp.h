@@ -6,6 +6,7 @@
 #include <nuvix/ctypes.h>
 #include <nuvix/netbuff.h>
 
+struct ipv4hdr;
 struct sock;
 
 struct udphdr {
@@ -18,6 +19,6 @@ struct udphdr {
 static_assert(sizeof(struct udphdr) == 8, "invalid udp_hdr layout");
 
 struct sock *udpsock_create(void);
-void udp_rcv(struct netbuff *nb, __be32 src, __be32 dst);
+void udp_rcv(struct netbuff *nb, const struct ipv4hdr *oip, size_t olen);
 
 #endif /* _NUVIX_NET_UDP_H */

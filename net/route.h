@@ -4,8 +4,15 @@
 #include <nuvix/ctypes.h>
 #include <nuvix/netdev.h>
 
+enum route_type {
+    RT_UNICAST = 0,
+    RT_LOCAL,
+    RT_BROADCAST,
+};
+
 struct routeresult {
     struct netdev *dev;
+    enum route_type type;
     __be32 hop;
     __be32 src;
 };

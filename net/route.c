@@ -104,8 +104,41 @@ int route_lookup(__be32 dst, struct routeresult *res)
 
     if (!dst || !res)
         return -EINVAL;
-    if (ipv4_is_zeronet(dst) || ipv4_is_multicast(dst) || ipv4_is_lbcast(dst))
+    if (ipv4_is_zeronet(dst) || ipv4_is_multicast(dst))
         return -ENETUNREACH;
+
+    if (ipv4_is_lbcast(dst)) {
+        struct netdev *bdev = NULL;
+        __be32 src = 0;
+
+        spin_lock_irqsave(&rttable.lock, flags);
+        for (unsigned int i = 0; i < ROUTE_TABLE_SIZE; ++i) {
+            struct routentry *e = &rttable.table[i];
+            unsigned int dflags;
+
+            if (!e->valid || e->mask != 0)
+                continue;
+            dflags = READ_ONCE(e->dev->flags);
+            if (!(dflags & IFF_UP) || (dflags & IFF_LOOPBACK))
+                continue;
+            bdev = e->dev;
+            break;
+        }
+        spin_unlock_irqrestore(&rttable.lock, flags);
+
+        if (bdev)
+            src = ipv4dev_addr(bdev);
+        if (!src) {
+            bdev = ipv4dev_default(&src);
+            if (!bdev)
+                return -ENETUNREACH;
+        }
+        res->dev = bdev;
+        res->hop = dst;
+        res->src = src;
+        res->type = RT_BROADCAST;
+        return 0;
+    }
 
     local = ipv4dev_find(dst);
     if (local || ipv4_is_loopback(dst)) {
@@ -116,6 +149,7 @@ int route_lookup(__be32 dst, struct routeresult *res)
         res->dev = lo;
         res->hop = dst;
         res->src = local ? dst : ipv4dev_addr(lo);
+        res->type = RT_LOCAL;
         if (!res->src)
             return -EADDRNOTAVAIL;
         return 0;
@@ -151,7 +185,7 @@ int route_lookup(__be32 dst, struct routeresult *res)
 
     if (!res->src)
         return -EADDRNOTAVAIL;
-    if (ipv4_is_subnet_bcast(dst, res->src, dev_mask))
-        return -EACCES;
+    res->type = ipv4_is_subnet_bcast(dst, res->src, dev_mask) ? RT_BROADCAST
+                                                              : RT_UNICAST;
     return 0;
 }

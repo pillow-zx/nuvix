@@ -14,16 +14,17 @@
 #include <nuvix/timer.h>
 #include <nuvix/wait.h>
 
+#include "icmp.h"
 #include "inet.h"
 #include "ipv4.h"
 #include "route.h"
 #include "sock.h"
 #include "udp.h"
 
-#define UDP_RX_QUEUE_MAX 64U
-#define UDP_PORT_MIN     49152U
-#define UDP_PORT_MAX     65535U
-#define UDP_PAYLOAD_MAX  (0xffffU - IPV4_HLEN_MIN - sizeof(struct udphdr))
+#define UDP_BCAST_BATCH 32U
+#define UDP_PORT_MIN    49152U
+#define UDP_PORT_MAX    65535U
+#define UDP_PAYLOAD_MAX (0xffffU - IPV4_HLEN_MIN - sizeof(struct udphdr))
 
 struct udpcb {
     __be32 src_ip;
@@ -38,7 +39,7 @@ struct udpsock {
     struct list_head node;
     struct wait_queue wq;
     struct list_head queue;
-    unsigned int count;
+    size_t rx_bytes;
     __be32 local_ip;
     __be16 local_port;
     __be32 peer_ip;
@@ -60,26 +61,6 @@ static struct {
     .socks = LIST_INIT_HEAD(udptable.socks),
     .port = UDP_PORT_MIN,
 };
-
-static __be16 udp_cksum(__be32 src, __be32 dst, const void *data, size_t len)
-{
-    struct {
-        __be32 src;
-        __be32 dst;
-        __u8 zero;
-        __u8 proto;
-        __be16 len;
-    } __packed pseudo = {
-        .src = src,
-        .dst = dst,
-        .zero = 0,
-        .proto = IPPROTO_UDP,
-        .len = htons(len),
-    };
-    uint32_t sum = inet_cksum_partial(&pseudo, sizeof(pseudo), 0);
-
-    return inet_cksum_finish(inet_cksum_partial(data, len, sum));
-}
 
 static bool udp_port_conflict_locked(__be32 ip, __be16 port, bool reuse)
 {
@@ -169,8 +150,9 @@ static int udp_bind(struct sock *sk, const struct sockaddr_storage *addr,
             spin_unlock_irqrestore(&udptable.lock, flags);
             return -EADDRINUSE;
         }
-    } else if (udp_port_conflict_locked(ip, port,
-                (load_relaxed(&sk->flags) & SOCK_F_REUSEADDR) != 0)) {
+    } else if (udp_port_conflict_locked(
+                   ip, port,
+                   (load_relaxed(&sk->flags) & SOCK_F_REUSEADDR) != 0)) {
         spin_unlock_irqrestore(&udptable.lock, flags);
         return -EADDRINUSE;
     }
@@ -219,6 +201,9 @@ static int udp_connect(struct sock *sk, const struct sockaddr_storage *addr,
     ret = route_lookup(dst_ip, &rt);
     if (ret)
         return ret;
+    if (rt.type == RT_BROADCAST &&
+        !(load_relaxed(&sk->flags) & SOCK_F_BROADCAST))
+        return -EACCES;
 
     spin_lock_irqsave(&udptable.lock, flags);
     if (usk->bound_ip && ipv4_is_loopback(usk->local_ip) &&
@@ -332,6 +317,9 @@ static ssize_t udp_sendto(struct sock *sk, struct kiov *iov, unsigned int flags,
     ret = route_lookup(dst_ip, &rt);
     if (ret)
         return ret;
+    if (rt.type == RT_BROADCAST &&
+        !(load_relaxed(&sk->flags) & SOCK_F_BROADCAST))
+        return -EACCES;
 
     ulen = sizeof(*hdr) + len;
     if (IPV4_HLEN_MIN + ulen > READ_ONCE(rt.dev->mtu))
@@ -362,7 +350,7 @@ static ssize_t udp_sendto(struct sock *sk, struct kiov *iov, unsigned int flags,
     hdr->dst = dst_port;
     hdr->len = htons(ulen);
     hdr->csum = 0;
-    csum = udp_cksum(src_ip, dst_ip, hdr, ulen);
+    csum = inet_cksum_pseudo(src_ip, dst_ip, IPPROTO_UDP, hdr, ulen);
     hdr->csum = csum ? csum : htons(0xffffU);
 
     ret = ipv4_xmit(nb, &rt, src_ip, dst_ip, IPPROTO_UDP);
@@ -457,7 +445,7 @@ static ssize_t udp_recvfrom(struct sock *sk, struct kiov *iov,
                     return -ENOMEM;
             } else {
                 list_del_init(&nb->node);
-                usk->count--;
+                usk->rx_bytes -= sizeof(*nb) + netbuff_len(nb);
                 spin_unlock_irqrestore(&usk->wq.lock, irqflags);
             }
             break;
@@ -520,7 +508,7 @@ static void udp_drain(struct udpsock *usk)
 
     spin_lock_irqsave(&usk->wq.lock, flags);
     list_splice_init(&usk->queue, &dropped);
-    usk->count = 0;
+    usk->rx_bytes = 0;
     spin_unlock_irqrestore(&usk->wq.lock, flags);
 
     list_for_each_entry_safe (nb, tmp, &dropped, node) {
@@ -615,16 +603,80 @@ static struct udpsock *udp_lookup(__be32 src, __be16 sport, __be32 dst,
     return best;
 }
 
-void udp_rcv(struct netbuff *nb, __be32 src, __be32 dst)
+static int udp_enqueue(struct udpsock *usk, struct netbuff *nb)
+{
+    size_t charge = sizeof(*nb) + netbuff_len(nb);
+    uint32_t limit = load_relaxed(&usk->sk.rcvbuf);
+    unsigned long flags;
+
+    spin_lock_irqsave(&usk->wq.lock, flags);
+    if (usk->rx_bytes && usk->rx_bytes + charge > limit) {
+        spin_unlock_irqrestore(&usk->wq.lock, flags);
+        return -ENOBUFS;
+    }
+    list_add_tail(&nb->node, &usk->queue);
+    usk->rx_bytes += charge;
+    wake_up_all_locked(&usk->wq);
+    spin_unlock_irqrestore(&usk->wq.lock, flags);
+    return 0;
+}
+
+static void udp_rcv_bcast(struct netbuff *nb, __be32 src, __be16 sport,
+                          __be32 dst, __be16 dport)
+{
+    struct udpsock *targets[UDP_BCAST_BATCH];
+    struct udpsock *usk;
+    unsigned int count = 0;
+    unsigned long flags;
+
+    spin_lock_irqsave(&udptable.lock, flags);
+    list_for_each_entry (usk, &udptable.socks, node) {
+        if (usk->local_port != dport)
+            continue;
+        if (usk->local_ip && usk->local_ip != dst)
+            continue;
+        if (usk->peer_port && (usk->peer_ip != src || usk->peer_port != sport))
+            continue;
+        if (count >= UDP_BCAST_BATCH)
+            break;
+        sock_get(&usk->sk);
+        targets[count++] = usk;
+    }
+    spin_unlock_irqrestore(&udptable.lock, flags);
+
+    for (unsigned int i = 0; i < count; ++i) {
+        struct netbuff *pkt;
+
+        if (i + 1 < count) {
+            pkt = netbuff_copy(nb, ALLOC_NOWAIT);
+            if (!pkt) {
+                sock_put(&targets[i]->sk);
+                continue;
+            }
+        } else {
+            pkt = nb;
+            nb = NULL;
+        }
+        if (udp_enqueue(targets[i], pkt) != 0)
+            netbuff_free(pkt);
+        sock_put(&targets[i]->sk);
+    }
+
+    if (nb)
+        netbuff_free(nb);
+}
+
+void udp_rcv(struct netbuff *nb, const struct ipv4hdr *oip, size_t olen)
 {
     struct netbuff *nbuff __free(netbuff) = nb;
     const struct udphdr *hdr;
     struct udpsock *usk;
     struct udpcb *cb;
     uint16_t ulen;
+    __be32 src = oip->src;
+    __be32 dst = oip->dst;
     __be16 sport;
     __be16 dport;
-    unsigned long flags;
 
     if (netbuff_len(nbuff) < sizeof(*hdr))
         return;
@@ -635,33 +687,31 @@ void udp_rcv(struct netbuff *nb, __be32 src, __be32 dst)
         return;
 
     netbuff_trim(nbuff, ulen);
-    if (hdr->csum != 0 && udp_cksum(src, dst, hdr, ulen) != 0)
+    if (hdr->csum != 0 &&
+        inet_cksum_pseudo(src, dst, IPPROTO_UDP, hdr, ulen) != 0)
         return;
 
     sport = hdr->src;
     dport = hdr->dst;
     netbuff_pull(nbuff, sizeof(*hdr));
 
-    usk = udp_lookup(src, sport, dst, dport);
-    if (!usk)
-        return;
-
     cb = (struct udpcb *)nbuff->cb;
     cb->src_ip = src;
     cb->src_port = sport;
 
-    spin_lock_irqsave(&usk->wq.lock, flags);
-    if (usk->count >= UDP_RX_QUEUE_MAX) {
-        spin_unlock_irqrestore(&usk->wq.lock, flags);
-        sock_put(&usk->sk);
+    if (nbuff->pkt_type == NETBUFF_PKT_BROADCAST) {
+        udp_rcv_bcast(nbuff, src, sport, dst, dport);
+        keep(nbuff);
         return;
     }
-    list_add_tail(&nbuff->node, &usk->queue);
-    usk->count++;
-    wake_up_all_locked(&usk->wq);
-    spin_unlock_irqrestore(&usk->wq.lock, flags);
 
+    usk = udp_lookup(src, sport, dst, dport);
+    if (!usk) {
+        icmp_unreach(nbuff, oip, olen, ICMP_PORT_UNREACH);
+        return;
+    }
+
+    if (udp_enqueue(usk, nbuff) == 0)
+        keep(nbuff);
     sock_put(&usk->sk);
-    keep(nbuff);
-    return;
 }
