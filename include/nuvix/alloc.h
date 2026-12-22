@@ -29,6 +29,8 @@ DECLARE_FREE(page, struct page *, if (_T) free_pages(_T))
 
 void *kmalloc(size_t size, unsigned long flags) __malloc __alloc_size(1);
 
+size_t ksize(const void *ptr);
+
 void kfree(const void *ptr);
 
 DECLARE_FREE(kfree, void *, if (_T) kfree(_T))

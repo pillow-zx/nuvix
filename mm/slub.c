@@ -306,6 +306,30 @@ void *kmalloc(size_t size, unsigned long flags)
     return ptr;
 }
 
+size_t ksize(const void *ptr)
+{
+    struct page *page;
+
+    if (unlikely(!ptr))
+        return 0;
+    page = phys_to_page(__pa((uintptr_t)ptr));
+
+#ifdef CONFIG_DEBUG_ALLOC
+    Assert(page && (page->type == PAGE_SLAB || page->type == PAGE_KMALLOC),
+           "invalid ksize object=%p\n", (void *)ptr);
+#endif
+
+    if (unlikely(page->type == PAGE_KMALLOC)) {
+#ifdef CONFIG_DEBUG_ALLOC
+        Assert((uintptr_t)ptr == __va(page_to_phys(page)),
+               "invalid large ksize object=%p\n", (void *)ptr);
+#endif
+        return (size_t)PAGE_SIZE << page->order;
+    }
+
+    return page->slab.cache->size;
+}
+
 void kfree(const void *ptr)
 {
     struct page *page;
