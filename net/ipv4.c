@@ -227,12 +227,10 @@ void ipv4_rcv(struct netbuff *nb)
 
     switch (proto) {
     case IPPROTO_ICMP:
-        icmp_rcv(nbuff, src, dst);
-        keep(nbuff);
+        icmp_rcv(move(nbuff), src, dst);
         return;
     case IPPROTO_UDP:
-        udp_rcv(nbuff, ip, tot_len);
-        keep(nbuff);
+        udp_rcv(move(nbuff), ip, tot_len);
         return;
     default:
         icmp_unreach(nbuff, ip, tot_len, ICMP_PROT_UNREACH);

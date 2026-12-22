@@ -687,8 +687,7 @@ void udp_rcv(struct netbuff *nb, const struct ipv4hdr *oip, size_t olen)
     cb->src_port = sport;
 
     if (nbuff->pkt_type == NETBUFF_PKT_BROADCAST) {
-        udp_bcast(nbuff, src, sport, dst, dport);
-        keep(nbuff);
+        udp_bcast(move(nbuff), src, sport, dst, dport);
         return;
     }
 
