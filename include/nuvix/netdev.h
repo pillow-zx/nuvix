@@ -14,6 +14,7 @@
 #define ETH_ALEN        6
 #define ETH_HLEN        14
 #define ETH_MTU_DEFAULT 1500
+#define NET_IP_ALIGN    2
 
 struct ipv4dev;
 struct netdev;

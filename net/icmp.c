@@ -54,11 +54,12 @@ static void icmp_echo_reply(const struct netbuff *req, __be32 src, __be32 dst)
     if (route_lookup(src, &rt) || rt.type == RT_BROADCAST)
         return;
 
-    reply = netbuff_alloc(ETH_HLEN + IPV4_HLEN_MIN + len, ALLOC_NOWAIT);
+    reply = netbuff_alloc(NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN + len,
+                          ALLOC_NOWAIT);
     if (!reply)
         return;
 
-    netbuff_reserve(reply, ETH_HLEN + IPV4_HLEN_MIN);
+    netbuff_reserve(reply, NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN);
     hdr = netbuff_put(reply, len);
 
     memcpy(hdr, req->data, len);
@@ -113,11 +114,12 @@ void icmp_unreach(const struct netbuff *nb, const struct ipv4hdr *oip,
         return;
 
     len = sizeof(*hdr) + quote;
-    reply = netbuff_alloc(ETH_HLEN + IPV4_HLEN_MIN + len, ALLOC_NOWAIT);
+    reply = netbuff_alloc(NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN + len,
+                          ALLOC_NOWAIT);
     if (!reply)
         return;
 
-    netbuff_reserve(reply, ETH_HLEN + IPV4_HLEN_MIN);
+    netbuff_reserve(reply, NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN);
     hdr = netbuff_put(reply, len);
 
     hdr->type = ICMP_DEST_UNREACH;

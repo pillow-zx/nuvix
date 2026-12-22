@@ -91,10 +91,11 @@ static struct netbuff *virtnet_copy_rx(struct virtnet *vnet, unsigned int idx,
     frame = vnet->rx.bufs + (size_t)idx * VIRTNET_SLOT_SIZE +
             sizeof(struct virtnet_hdr);
 
-    nb = netbuff_alloc(framesz, ALLOC_NOWAIT);
+    nb = netbuff_alloc(NET_IP_ALIGN + framesz, ALLOC_NOWAIT);
     if (!nb)
         return NULL;
 
+    netbuff_reserve(nb, NET_IP_ALIGN);
     dst = netbuff_put(nb, framesz);
 
     memcpy(dst, frame, framesz);

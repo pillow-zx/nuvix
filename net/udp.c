@@ -335,11 +335,12 @@ static ssize_t udp_sendto(struct sock *sk, struct kiov *iov, unsigned int flags,
     src_port = usk->local_port;
     spin_unlock_irqrestore(&udptable.lock, irqflags);
 
-    nb = netbuff_alloc(ETH_HLEN + IPV4_HLEN_MIN + ulen, ALLOC_WAIT);
+    nb = netbuff_alloc(NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN + ulen,
+                       ALLOC_WAIT);
     if (!nb)
         return -ENOMEM;
 
-    netbuff_reserve(nb, ETH_HLEN + IPV4_HLEN_MIN);
+    netbuff_reserve(nb, NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN);
     hdr = netbuff_put(nb, ulen);
 
     if (len && copy_from_kiov((uint8_t *)hdr + sizeof(*hdr), len, iov) != len) {

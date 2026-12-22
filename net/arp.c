@@ -141,11 +141,11 @@ static int arp_send(struct netdev *dev, uint16_t oper,
     struct netbuff *nb;
     struct arphdr *arp;
 
-    nb = netbuff_alloc(ETH_HLEN + sizeof(*arp), ALLOC_NOWAIT);
+    nb = netbuff_alloc(NET_IP_ALIGN + ETH_HLEN + sizeof(*arp), ALLOC_NOWAIT);
     if (!nb)
         return -ENOMEM;
 
-    netbuff_reserve(nb, ETH_HLEN);
+    netbuff_reserve(nb, NET_IP_ALIGN + ETH_HLEN);
     arp = netbuff_put(nb, sizeof(*arp));
 
     arp->htype = htons(ARP_HRD_ETHER);
