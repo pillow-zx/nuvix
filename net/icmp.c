@@ -1,12 +1,48 @@
 #include <nuvix/alloc.h>
 #include <nuvix/math.h>
 #include <nuvix/netdev.h>
+#include <nuvix/spinlock.h>
 #include <nuvix/string.h>
+#include <nuvix/time.h>
 
 #include "icmp.h"
 #include "inet.h"
 #include "ipv4.h"
 #include "route.h"
+
+#define ICMP_ERR_PPS_LIMIT 10U
+
+static struct {
+    DECLARE_SPINLOCK(lock);
+    uint64_t last;
+    unsigned int count;
+} icmp_err_rl = {
+    .lock = SPINLOCK_INITIALIZER,
+};
+
+static bool icmp_err_allow(void)
+{
+    uint64_t window = time_ticks_from_ms(MSEC_PER_SEC);
+    uint64_t now;
+    unsigned long flags;
+    bool allow = false;
+
+    if (!window)
+        return true;
+
+    spin_lock_irqsave(&icmp_err_rl.lock, flags);
+    now = time_read();
+    if (!icmp_err_rl.last || now - icmp_err_rl.last >= window) {
+        icmp_err_rl.last = now;
+        icmp_err_rl.count = 1;
+        allow = true;
+    } else if (icmp_err_rl.count < ICMP_ERR_PPS_LIMIT) {
+        icmp_err_rl.count++;
+        allow = true;
+    }
+    spin_unlock_irqrestore(&icmp_err_rl.lock, flags);
+    return allow;
+}
 
 static void icmp_echo_reply(const struct netbuff *req, __be32 src, __be32 dst)
 {
@@ -70,7 +106,7 @@ void icmp_unreach(const struct netbuff *nb, const struct ipv4hdr *oip,
 
     ihl = (size_t)oip->ihl * 4U;
     quote = MIN(olen, ihl + 8U);
-    if (quote < IPV4_HLEN_MIN)
+    if (quote < IPV4_HLEN_MIN || !icmp_err_allow())
         return;
 
     if (route_lookup(oip->src, &rt) || rt.type == RT_BROADCAST)
