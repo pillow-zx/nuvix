@@ -44,29 +44,40 @@ static bool icmp_err_allow(void)
     return allow;
 }
 
-static void icmp_echo_reply(const struct netbuff *req, __be32 src, __be32 dst)
+static void icmp_echo_reply(struct netbuff *nb, __be32 src, __be32 dst)
 {
-    size_t len = netbuff_len(req);
+    size_t len = netbuff_len(nb);
     struct routeresult rt;
     struct netbuff *reply;
     struct icmphdr *hdr;
+    uint32_t sum;
 
-    if (route_lookup(src, &rt) || rt.type == RT_BROADCAST)
+    if (route_lookup(src, &rt) || rt.type == RT_BROADCAST) {
+        netbuff_free(nb);
         return;
+    }
 
-    reply = netbuff_alloc(NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN + len,
-                          ALLOC_NOWAIT);
-    if (!reply)
-        return;
+    if (refcount_read(&nb->ref) == 1 &&
+        netbuff_headroom(nb) >= ETH_HLEN + IPV4_HLEN_MIN) {
+        reply = nb;
+    } else {
+        reply = netbuff_alloc(NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN + len,
+                              ALLOC_NOWAIT);
+        if (!reply) {
+            netbuff_free(nb);
+            return;
+        }
+        netbuff_reserve(reply, NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN);
+        memcpy(netbuff_put(reply, len), nb->data, len);
+        netbuff_free(nb);
+    }
 
-    netbuff_reserve(reply, NET_IP_ALIGN + ETH_HLEN + IPV4_HLEN_MIN);
-    hdr = netbuff_put(reply, len);
-
-    memcpy(hdr, req->data, len);
+    hdr = (struct icmphdr *)reply->data;
     hdr->type = ICMP_ECHOREPLY;
     hdr->code = 0;
-    hdr->csum = 0;
-    hdr->csum = inet_cksum(hdr, len);
+    sum = ntohs(hdr->csum) + ((ICMP_ECHO - ICMP_ECHOREPLY) << 8);
+    sum = (sum & 0xffffU) + (sum >> 16);
+    hdr->csum = htons((uint16_t)sum);
 
     ipv4_xmit(reply, &rt, dst, src, IPPROTO_ICMP);
 }
@@ -83,8 +94,10 @@ void icmp_rcv(struct netbuff *nb, __be32 src, __be32 dst)
         goto out;
 
     hdr = (const struct icmphdr *)nb->data;
-    if (hdr->type == ICMP_ECHO && hdr->code == 0)
+    if (hdr->type == ICMP_ECHO && hdr->code == 0) {
         icmp_echo_reply(nb, src, dst);
+        return;
+    }
 
 out:
     netbuff_free(nb);
