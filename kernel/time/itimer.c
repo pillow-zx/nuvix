@@ -1,39 +1,31 @@
 #include <nuvix/cpu.h>
 #include <nuvix/errno.h>
 #include <nuvix/math.h>
-#include <nuvix/module.h>
 #include <nuvix/mutex.h>
 #include <nuvix/proc.h>
-#include <nuvix/sched.h>
 #include <nuvix/signal.h>
 #include <nuvix/syscall.h>
 #include <nuvix/task.h>
 #include <nuvix/time.h>
 #include <nuvix/timer.h>
 #include <nuvix/uaccess.h>
-#include <nuvix/wait.h>
+#include <nuvix/workqueue.h>
 #include <asm/trap.h>
 
-/*
- * ITIMER_REAL delivery uses a dedicated kernel worker instead of calling
- * send_signal() directly from itreal_callback(): proc->lock is acquired with
- * plain spin_lock() (IRQs enabled) across the kernel, so taking it from hard
- * IRQ context in timer_tick() would self-deadlock on the same CPU.
- *
- * itreal_callback() only rearms periodic timers and enqueues the proc onto
- * itreal_list (holding a proc_get() reference until itreal_worker() finishes).
- * itreal_mutex serializes setitimer/getitimer/proc_itreal_stop() so
- * timer_cancel_sync() can safely sleep without racing with another caller.
- */
 static DEFINE_MUTEX(itreal_mutex);
-static LIST_HEAD(itreal_list);
-static DEFINE_WAIT_QUEUE(itreal_wait);
+
+static void itreal_work_fn(struct work *work)
+{
+    struct proc *proc = container_of(work, struct proc, itreal_work);
+    siginfo_t info = {.si_signo = SIGALRM, .si_code = SI_KERNEL};
+
+    send_signal(proc, NULL, &info);
+}
 
 static void itreal_callback(struct timer *timer)
 {
     struct proc *proc = container_of(timer, struct proc, itreal);
     uint64_t incr = READ_ONCE(proc->itreal_incr);
-    unsigned long flags;
 
     if (incr) {
         uint64_t next;
@@ -42,19 +34,13 @@ static void itreal_callback(struct timer *timer)
             next = UINT64_MAX;
         timer_rearm(timer, next);
     }
-    spin_lock_irqsave(&itreal_wait.lock, flags);
-    if (list_empty(&proc->itreal_node)) {
-        proc_get(proc);
-        list_add_tail(&proc->itreal_node, &itreal_list);
-        wake_up_one_locked(&itreal_wait);
-    }
-    spin_unlock_irqrestore(&itreal_wait.lock, flags);
+    workqueue_enqueue(syswq, &proc->itreal_work);
 }
 
 void proc_itreal_init(struct proc *proc)
 {
     timer_init(&proc->itreal, current_cpu_id(), itreal_callback);
-    INIT_LIST_HEAD(&proc->itreal_node);
+    workqueue_init(&proc->itreal_work, itreal_work_fn);
     proc->itreal_incr = 0;
 }
 
@@ -64,6 +50,7 @@ void proc_itreal_stop(struct proc *proc)
     timer_cancel_sync(&proc->itreal);
     WRITE_ONCE(proc->itreal_incr, 0);
     mutex_unlock(&itreal_mutex);
+    workqueue_cancel(syswq, &proc->itreal_work);
 }
 
 static int ticks_from_timeval(const struct timeval *tv, uint64_t *ticks)
@@ -158,38 +145,3 @@ DEFINE_SYSCALL(setitimer, int, which, const struct itimerval *, unew,
         return -EFAULT;
     return 0;
 }
-
-static int itreal_worker(void *arg)
-{
-    (void)arg;
-    for (;;) {
-        struct proc *proc = NULL;
-        unsigned long flags;
-
-        wait_event(&itreal_wait, !list_empty(&itreal_list));
-        spin_lock_irqsave(&itreal_wait.lock, flags);
-        if (!list_empty(&itreal_list)) {
-            proc = list_first_entry(&itreal_list, struct proc, itreal_node);
-            list_del_init(&proc->itreal_node);
-        }
-        spin_unlock_irqrestore(&itreal_wait.lock, flags);
-        if (proc) {
-            siginfo_t info = {.si_signo = SIGALRM, .si_code = SI_KERNEL};
-
-            send_signal(proc, NULL, &info);
-            proc_put(proc);
-        }
-    }
-    return 0;
-}
-
-static int itimer_init(void)
-{
-    struct task *worker __free(task_put) = ktask_alloc(itreal_worker, NULL);
-
-    if (!worker)
-        return -ENOMEM;
-    sched_publish(worker);
-    return 0;
-}
-MODULE_INIT(itimer_init, 100);

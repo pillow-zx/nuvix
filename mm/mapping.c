@@ -1,6 +1,5 @@
 #include <nuvix/assert.h>
 #include <nuvix/atomic.h>
-#include <nuvix/completion.h>
 #include <nuvix/errno.h>
 #include <nuvix/mapping.h>
 #include <nuvix/mm.h>
@@ -9,11 +8,10 @@
 #include <nuvix/module.h>
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
-#include <nuvix/sched.h>
 #include <nuvix/alloc.h>
-#include <nuvix/task.h>
 #include <nuvix/time.h>
 #include <nuvix/wait.h>
+#include <nuvix/workqueue.h>
 
 struct mapping_cache {
     struct list_head dirty;
@@ -34,8 +32,17 @@ static struct mapping_cache cache = {
     .mutex = MUTEX_INITIALIZER(cache.mutex),
     .wait = WAIT_QUEUE_INITIALIZER(cache.wait),
 };
-static DEFINE_MUTEX(wbmutex);
-static DEFINE_COMPLETION(completion);
+
+static void mapping_flusher(struct work *work);
+
+static struct {
+    DECLARE_MUTEX(wbmutex);
+    struct workqueue *wq;
+    DECLARE_WORK_TIMEOUT(work);
+} mwbmanager = {
+    .wbmutex = MUTEX_INITIALIZER(mwbmanager.wbmutex),
+    .work = WORK_TIMEOUT_INITIALIZER(mwbmanager.work, mapping_flusher),
+};
 
 void mapping_init(struct mapping *m, const struct mapping_operations *ops,
                   struct mutex *mutex, unsigned int flags)
@@ -132,14 +139,7 @@ static inline void mapping_link(struct cache_page *cp)
 
 static void mapping_kick_flusher(void)
 {
-    unsigned long flags;
-
-    spin_lock_irqsave(&completion.wait.lock, flags);
-    if (!completion.done) {
-        completion.done = 1;
-        wake_up_one_locked(&completion.wait);
-    }
-    spin_unlock_irqrestore(&completion.wait.lock, flags);
+    workqueue_requeue_timeout(mwbmanager.wq, &mwbmanager.work, 0);
 }
 
 unsigned long mapping_reclaim(unsigned long target)
@@ -651,7 +651,7 @@ static void mapping_write_all(void)
     struct cache_page *pages[MAPPING_WRITE_MAX];
     unsigned int remaining;
 
-    assert_mutex_locked(&wbmutex);
+    assert_mutex_locked(&mwbmanager.wbmutex);
     mutex_lock(&cache.mutex);
     remaining = cache.nr_dirty;
     mutex_unlock(&cache.mutex);
@@ -683,12 +683,12 @@ static void mapping_write_all(void)
 
 void mapping_wblock(void)
 {
-    mutex_lock(&wbmutex);
+    mutex_lock(&mwbmanager.wbmutex);
 }
 
 void mapping_wbunlock(void)
 {
-    mutex_unlock(&wbmutex);
+    mutex_unlock(&mwbmanager.wbmutex);
 }
 
 void mapping_sync(void)
@@ -698,32 +698,28 @@ void mapping_sync(void)
     mapping_write_all();
 }
 
-static int mapping_flusher(void *arg)
+static void mapping_flusher(struct work *work)
 {
     uint64_t period = time_ticks_from_ms(30 * MSEC_PER_SEC);
 
-    (void)arg;
-    for (;;) {
-        (void)wait_for_completion_until(&completion, time_read() + period);
-        mutex_lock(&wbmutex);
-        mapping_write_all();
-        mutex_unlock(&wbmutex);
-    }
-    return 0;
+    (void)work;
+    mutex_lock(&mwbmanager.wbmutex);
+    mapping_write_all();
+    mutex_unlock(&mwbmanager.wbmutex);
+    workqueue_enqueue_timeout(mwbmanager.wq, &mwbmanager.work, period);
 }
 
 static int mapping_cache_init(void)
 {
-    struct task *flusher __free(task_put) = NULL;
-
     cache.min_clean = CLAMP(managed_pages() / 16, 64UL, 512UL);
     cache.max_dirty = MAX(managed_pages() / 8, 16UL);
     cache.limit = cache.max_dirty * 2;
 
-    flusher = ktask_alloc(mapping_flusher, NULL);
-    if (!flusher)
+    mwbmanager.wq = workqueue_create("writeback", 1);
+    if (!mwbmanager.wq)
         return -ENOMEM;
-    sched_publish(flusher);
+    workqueue_enqueue_timeout(mwbmanager.wq, &mwbmanager.work,
+                              time_ticks_from_ms(30 * MSEC_PER_SEC));
     return 0;
 }
 MODULE_INIT(mapping_cache_init, 100);

@@ -1,11 +1,10 @@
 #include <nuvix/alloc.h>
 #include <nuvix/byteorder.h>
 #include <nuvix/errno.h>
-#include <nuvix/module.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/string.h>
 #include <nuvix/time.h>
-#include <nuvix/timer.h>
+#include <nuvix/workqueue.h>
 
 #include "arp.h"
 #include "eth.h"
@@ -39,7 +38,8 @@ static struct {
     struct arpentry table[ARP_TABLE_SIZE];
 } arptable = {.lock = SPINLOCK_INITIALIZER};
 
-static struct timer arp_timer;
+static void arp_work_fn(struct work *work);
+static DEFINE_WORK_TIMEOUT(arp_work, arp_work_fn);
 
 static bool eth_mac_valid(const uint8_t mac[ETH_ALEN])
 {
@@ -303,11 +303,12 @@ int arp_xmit(struct netdev *dev, __be32 hop, struct netbuff *nb)
         arp_drop_list(&dropped);
         if (send_req)
             arp_send(dev, ARP_OP_REQ, eth_broadcast, zero_mac, hop);
+        workqueue_enqueue_timeout(syswq, &arp_work, retry);
     }
     return 0;
 }
 
-static void arp_timer_fn(struct timer *timer)
+static void arp_work_fn(struct work *work)
 {
     static const uint8_t zero_mac[ETH_ALEN] = {0};
 
@@ -320,15 +321,19 @@ static void arp_timer_fn(struct timer *timer)
     uint64_t retry = time_ticks_from_ms(ARP_RETRY_MS);
     uint64_t now;
     unsigned long flags;
+    bool pending = false;
 
+    (void)work;
     spin_lock_irqsave(&arptable.lock, flags);
     now = time_read();
     for (unsigned int i = 0; i < ARP_TABLE_SIZE; ++i) {
         struct arpentry *e = &arptable.table[i];
 
         arp_expire_entry(e, now, &dropped);
-        if (e->state == ARP_PENDING && e->dev &&
-            (READ_ONCE(e->dev->flags) & IFF_UP) &&
+        if (e->state != ARP_PENDING)
+            continue;
+        pending = true;
+        if (e->dev && (READ_ONCE(e->dev->flags) & IFF_UP) &&
             (!e->timestart || now - e->timestart >= retry)) {
             retries[nretries].dev = e->dev;
             retries[nretries].ip = e->ip;
@@ -343,14 +348,6 @@ static void arp_timer_fn(struct timer *timer)
         arp_send(retries[i].dev, ARP_OP_REQ, eth_broadcast, zero_mac,
                  retries[i].ip);
 
-    timer_rearm(timer, time_read() + retry);
+    if (pending)
+        workqueue_enqueue_timeout(syswq, &arp_work, retry);
 }
-
-static int arp_init(void)
-{
-    timer_init(&arp_timer, 0, arp_timer_fn);
-    timer_start(&arp_timer, time_read() + time_ticks_from_ms(ARP_RETRY_MS));
-    return 0;
-}
-
-MODULE_INIT(arp_init, 951);

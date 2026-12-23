@@ -9,6 +9,7 @@
 #include <nuvix/signal.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/timer.h>
+#include <nuvix/workqueue.h>
 
 enum proc_state {
     PROC_NORMAL,
@@ -41,7 +42,7 @@ struct proc {
     struct rlimit64 rlim[RLIM_NLIMITS];
 
     struct timer itreal;
-    struct list_head itreal_node;
+    struct work itreal_work;
     uint64_t itreal_incr;
 };
 

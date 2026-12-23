@@ -3,29 +3,29 @@
 #include "eth.h"
 
 #include <nuvix/assert.h>
-#include <nuvix/cleanup.h>
 #include <nuvix/errno.h>
-#include <nuvix/module.h>
 #include <nuvix/netdev.h>
 #include <nuvix/printk.h>
-#include <nuvix/sched.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/string.h>
-#include <nuvix/task.h>
-#include <nuvix/wait.h>
+#include <nuvix/workqueue.h>
 
 #define NET_RX_QUEUE_MAX 256U
 
 static DEFINE_SPINLOCK(netdevs_lock);
 static LIST_HEAD(netdevs);
 
+static void netdev_rx_work(struct work *work);
+
 static struct netdev_rxstation {
-    struct wait_queue wq;
+    DECLARE_SPINLOCK(lock);
     struct list_head queue;
     unsigned int count;
+    struct work work;
 } netdev_rxstation = {
-    .wq = WAIT_QUEUE_INITIALIZER(netdev_rxstation.wq),
+    .lock = SPINLOCK_INITIALIZER,
     .queue = LIST_INIT_HEAD(netdev_rxstation.queue),
+    .work = WORK_INITIALIZER(netdev_rxstation.work, netdev_rx_work),
 };
 
 static struct netdev *netdev_find_locked(const char *name)
@@ -104,52 +104,33 @@ void netdev_rx(struct netbuff *nb)
 {
     unsigned long flags;
 
-    spin_lock_irqsave(&netdev_rxstation.wq.lock, flags);
+    spin_lock_irqsave(&netdev_rxstation.lock, flags);
     if (netdev_rxstation.count >= NET_RX_QUEUE_MAX) {
-        spin_unlock_irqrestore(&netdev_rxstation.wq.lock, flags);
+        spin_unlock_irqrestore(&netdev_rxstation.lock, flags);
         netbuff_free(nb);
         return;
     }
     list_add_tail(&nb->node, &netdev_rxstation.queue);
     netdev_rxstation.count++;
-    wake_up_one_locked(&netdev_rxstation.wq);
-    spin_unlock_irqrestore(&netdev_rxstation.wq.lock, flags);
+    spin_unlock_irqrestore(&netdev_rxstation.lock, flags);
+    workqueue_enqueue(syswq, &netdev_rxstation.work);
 }
 
-static int netdev_ktask(void *arg)
+static void netdev_rx_work(struct work *work)
 {
-    (void)arg;
+    LIST_HEAD(batch);
+    struct netbuff *nb;
+    struct netbuff *tmp;
+    unsigned long flags;
 
-    for (;;) {
-        LIST_HEAD(batch);
-        struct netbuff *nb;
-        struct netbuff *tmp;
-        unsigned long flags;
+    (void)work;
+    spin_lock_irqsave(&netdev_rxstation.lock, flags);
+    list_splice_init(&netdev_rxstation.queue, &batch);
+    netdev_rxstation.count = 0;
+    spin_unlock_irqrestore(&netdev_rxstation.lock, flags);
 
-        wait_event(&netdev_rxstation.wq, !list_empty(&netdev_rxstation.queue));
-
-        spin_lock_irqsave(&netdev_rxstation.wq.lock, flags);
-        list_splice_init(&netdev_rxstation.queue, &batch);
-        netdev_rxstation.count = 0;
-        spin_unlock_irqrestore(&netdev_rxstation.wq.lock, flags);
-
-        list_for_each_entry_safe (nb, tmp, &batch, node) {
-            list_del_init(&nb->node);
-            eth_rcv(nb);
-        }
+    list_for_each_entry_safe (nb, tmp, &batch, node) {
+        list_del_init(&nb->node);
+        eth_rcv(nb);
     }
-    return 0;
 }
-
-static int net_init(void)
-{
-    struct task *netd __free(task_put) = NULL;
-
-    netd = ktask_alloc(netdev_ktask, NULL);
-    if (!netd)
-        return -ENOMEM;
-    sched_publish(netd);
-    return 0;
-}
-
-MODULE_INIT(net_init, 950);
