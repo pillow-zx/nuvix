@@ -65,7 +65,7 @@ static bool insert_timer_locked(struct timers *base, struct timer *timer,
     struct rb_node *parent = NULL;
     bool first = true;
 
-    timer->deadline = deadline;
+    WRITE_ONCE(timer->deadline, deadline);
     timer->sequence = base->next_sequence++;
     while (*link) {
         struct timer *queued = rb_entry(*link, struct timer, node);
@@ -88,6 +88,14 @@ static bool insert_timer_locked(struct timers *base, struct timer *timer,
     return first;
 }
 
+static void remove_timer_locked(struct timers *base, struct timer *timer)
+{
+    if (base->first == timer)
+        base->first = rb_entry_safe(rb_next(&timer->node), struct timer, node);
+    rb_erase(&timer->node, &base->root);
+    RB_CLEAR_NODE(&timer->node);
+}
+
 void timer_start(struct timer *timer, uint64_t deadline)
 {
     unsigned int cpu_id = timer->cpu_id;
@@ -103,10 +111,12 @@ void timer_start(struct timer *timer, uint64_t deadline)
     first = insert_timer_locked(base, timer, deadline);
     spin_unlock_irqrestore(&base->drain.lock, flags);
     if (first) {
+        preempt_disable();
         if (cpu_id == current_cpu_id())
             tick_reprogram();
         else
             IFDEF(CONFIG_SMP, cpu_send_resched(cpu_id));
+        preempt_enable();
     }
 }
 
@@ -117,8 +127,58 @@ void timer_rearm(struct timer *timer, uint64_t deadline)
 
     spin_lock_irqsave(&base->drain.lock, flags);
     if (timer->state == TIMER_RUNNING) {
-        timer->deadline = deadline;
+        WRITE_ONCE(timer->deadline, deadline);
         timer->state = TIMER_REARM;
+    }
+    spin_unlock_irqrestore(&base->drain.lock, flags);
+}
+
+void timer_reschedule(struct timer *timer, uint64_t deadline)
+{
+    unsigned int cpu_id = timer->cpu_id;
+    struct timers *base = &timers[cpu_id];
+    unsigned long flags;
+    bool first = false;
+
+    spin_lock_irqsave(&base->drain.lock, flags);
+    switch (timer->state) {
+    case TIMER_IDLE:
+        first = insert_timer_locked(base, timer, deadline);
+        break;
+    case TIMER_QUEUED:
+        remove_timer_locked(base, timer);
+        first = insert_timer_locked(base, timer, deadline);
+        break;
+    case TIMER_RUNNING:
+    case TIMER_REARM:
+        WRITE_ONCE(timer->deadline, deadline);
+        timer->state = TIMER_REARM;
+        break;
+    case TIMER_DRAINING:
+        break;
+    }
+    spin_unlock_irqrestore(&base->drain.lock, flags);
+    if (first) {
+        preempt_disable();
+        if (cpu_id == current_cpu_id())
+            tick_reprogram();
+        else
+            IFDEF(CONFIG_SMP, cpu_send_resched(cpu_id));
+        preempt_enable();
+    }
+}
+
+void timer_cancel_pending(struct timer *timer)
+{
+    struct timers *base = &timers[timer->cpu_id];
+    unsigned long flags;
+
+    spin_lock_irqsave(&base->drain.lock, flags);
+    if (timer->state == TIMER_QUEUED) {
+        remove_timer_locked(base, timer);
+        timer->state = TIMER_IDLE;
+    } else if (timer->state == TIMER_REARM) {
+        timer->state = TIMER_RUNNING;
     }
     spin_unlock_irqrestore(&base->drain.lock, flags);
 }
@@ -135,14 +195,6 @@ uint64_t timer_remaining(struct timer *timer, uint64_t now)
         rem = timer->deadline > now ? timer->deadline - now : 1;
     spin_unlock_irqrestore(&base->drain.lock, flags);
     return rem;
-}
-
-static void remove_timer_locked(struct timers *base, struct timer *timer)
-{
-    if (base->first == timer)
-        base->first = rb_entry_safe(rb_next(&timer->node), struct timer, node);
-    rb_erase(&timer->node, &base->root);
-    RB_CLEAR_NODE(&timer->node);
 }
 
 static int timer_cancel_locked(struct timers *base, struct timer *timer)

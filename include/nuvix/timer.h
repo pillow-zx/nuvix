@@ -26,6 +26,12 @@ struct timer {
     enum timer_state state; /**< Current lifecycle state. */
 };
 
+#define TIMER_INITIALIZER(name, cb)                                            \
+    {.node = {.rb_parent = &(name).node},                                      \
+     .cpu_id = 0,                                                              \
+     .callback = (cb),                                                         \
+     .state = TIMER_IDLE}
+
 /**
  * Initialize @p timer in TIMER_IDLE state, binding it permanently to @p cpu_id
  * and @p callback.
@@ -51,6 +57,10 @@ void timer_start(struct timer *timer, uint64_t deadline);
  * @pre Called only from within @p timer->callback.
  */
 void timer_rearm(struct timer *timer, uint64_t deadline);
+
+void timer_reschedule(struct timer *timer, uint64_t deadline);
+
+void timer_cancel_pending(struct timer *timer);
 
 /**
  * Query how many ticks remain until @p timer expires relative to @p now.

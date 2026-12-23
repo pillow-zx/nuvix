@@ -14,10 +14,11 @@ struct wait_entry {
     struct task *task;
 };
 
+#define DECLARE_WAIT_QUEUE(name) struct wait_queue name
 #define WAIT_QUEUE_INITIALIZER(name)                                           \
     {.lock = SPINLOCK_INITIALIZER, .waiters = LIST_INIT_HEAD((name).waiters)}
 #define DEFINE_WAIT_QUEUE(name)                                                \
-    struct wait_queue name = WAIT_QUEUE_INITIALIZER(name)
+    DECLARE_WAIT_QUEUE(name) = WAIT_QUEUE_INITIALIZER(name)
 
 void wait_queue_init(struct wait_queue *queue);
 

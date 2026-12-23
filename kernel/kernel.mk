@@ -12,6 +12,7 @@ obj-y += kernel/task.c
 obj-y += kernel/wait.c
 obj-y += kernel/mutex.c
 obj-y += kernel/completion.c
+obj-y += kernel/workqueue.c
 obj-y += kernel/execve.c
 obj-y += kernel/elf.c
 obj-y += kernel/syscall.c
