@@ -202,6 +202,7 @@ void workqueue_timeout_fn(struct timer *timer)
     if ((work->flags & WORK_TIMER) && !(work->flags & WORK_DRAINING) &&
         time_read() >= READ_ONCE(twork->timer.deadline)) {
         work->flags &= ~WORK_TIMER;
+        timer_cancel_pending(timer);
         if (!(work->flags & WORK_RUNNING)) {
             list_add_tail(&work->node, &wq->pending);
             wake_up_one_locked(&wq->wait);
