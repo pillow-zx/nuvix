@@ -6,12 +6,8 @@
 #include <nuvix/list.h>
 #include <nuvix/math.h>
 #include <nuvix/netdev.h>
-#include <nuvix/preempt.h>
-#include <nuvix/signal.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/string.h>
-#include <nuvix/time.h>
-#include <nuvix/timer.h>
 #include <nuvix/wait.h>
 
 #include "icmp.h"
@@ -237,16 +233,15 @@ static int udp_getsockname(struct sock *sk, struct sockaddr_storage *addr,
                            socklen_t *addrlen)
 {
     struct udpsock *usk = to_udpsock(sk);
-    struct sockaddr_ipv4 *in = (struct sockaddr_ipv4 *)addr;
     unsigned long flags;
+    __be32 ip;
+    __be16 port;
 
-    memset(in, 0, sizeof(*in));
     spin_lock_irqsave(&udptable.lock, flags);
-    in->family = AF_INET;
-    in->port = usk->local_port;
-    in->addr = usk->local_ip;
+    ip = usk->local_ip;
+    port = usk->local_port;
     spin_unlock_irqrestore(&udptable.lock, flags);
-    *addrlen = sizeof(*in);
+    sock_addr_set(addr, addrlen, ip, port);
     return 0;
 }
 
@@ -254,20 +249,18 @@ static int udp_getpeername(struct sock *sk, struct sockaddr_storage *addr,
                            socklen_t *addrlen)
 {
     struct udpsock *usk = to_udpsock(sk);
-    struct sockaddr_ipv4 *in = (struct sockaddr_ipv4 *)addr;
     unsigned long flags;
+    __be32 ip;
     __be16 port;
 
-    memset(in, 0, sizeof(*in));
     spin_lock_irqsave(&udptable.lock, flags);
+    ip = usk->peer_ip;
     port = usk->peer_port;
-    in->family = AF_INET;
-    in->port = port;
-    in->addr = usk->peer_ip;
     spin_unlock_irqrestore(&udptable.lock, flags);
-    if (port)
-        *addrlen = sizeof(*in);
-    return port ? 0 : -ENOTCONN;
+    if (!port)
+        return -ENOTCONN;
+    sock_addr_set(addr, addrlen, ip, port);
+    return 0;
 }
 
 static ssize_t udp_sendto(struct sock *sk, struct kiov *iov, unsigned int flags,
@@ -363,60 +356,11 @@ static ssize_t udp_sendto(struct sock *sk, struct kiov *iov, unsigned int flags,
     return len;
 }
 
-struct udp_waiter {
-    struct timer timer;
-    struct task *task;
-};
-
-static void udp_wait_timeout(struct timer *timer)
+static bool udp_recv_ready(const void *ctx)
 {
-    struct udp_waiter *w = container_of(timer, struct udp_waiter, timer);
+    const struct udpsock *usk = ctx;
 
-    sched_wake(w->task);
-}
-
-static int udp_wait(struct udpsock *usk, uint64_t deadline)
-{
-    struct udp_waiter waiter;
-    struct wait_entry entry;
-    unsigned long flags;
-    int ret = 0;
-
-    if (deadline == UINT64_MAX)
-        return wait_event_interruptible(&usk->wq, !list_empty(&usk->queue));
-
-    might_sleep();
-    waiter.task = current;
-    timer_init(&waiter.timer, current_cpu_id(), udp_wait_timeout);
-    timer_start(&waiter.timer, deadline);
-    wait_entry_init(&entry);
-
-    for (;;) {
-        preempt_disable();
-        spin_lock_irqsave(&usk->wq.lock, flags);
-        finish_wait_locked(&usk->wq, &entry);
-        prepare_to_wait_locked(&usk->wq, &entry, TASK_INTERRUPTIBLE);
-        if (!list_empty(&usk->queue)) {
-            finish_wait_locked(&usk->wq, &entry);
-            break;
-        }
-        if (signal_pending_state(TASK_INTERRUPTIBLE, current)) {
-            finish_wait_locked(&usk->wq, &entry);
-            ret = -EINTR;
-            break;
-        }
-        if (time_read() >= deadline) {
-            finish_wait_locked(&usk->wq, &entry);
-            ret = -EAGAIN;
-            break;
-        }
-        spin_unlock_irqrestore(&usk->wq.lock, flags);
-        sched_park();
-    }
-    spin_unlock_irqrestore(&usk->wq.lock, flags);
-    preempt_enable();
-    timer_cancel_sync(&waiter.timer);
-    return ret;
+    return !list_empty(&usk->queue);
 }
 
 static ssize_t udp_recvfrom(struct sock *sk, struct kiov *iov,
@@ -426,8 +370,7 @@ static ssize_t udp_recvfrom(struct sock *sk, struct kiov *iov,
     struct udpsock *usk = to_udpsock(sk);
     struct netbuff *nb = NULL;
     struct udpcb *cb;
-    uint64_t rcvtimeo = load_relaxed(&sk->rcvtimeo);
-    uint64_t deadline = UINT64_MAX;
+    uint64_t deadline = sock_deadline(load_relaxed(&sk->rcvtimeo));
     unsigned long irqflags;
     size_t full;
     size_t copy;
@@ -435,8 +378,6 @@ static ssize_t udp_recvfrom(struct sock *sk, struct kiov *iov,
 
     if (flags & MSG_OOB)
         return -EOPNOTSUPP;
-    if (rcvtimeo && check_add_overflow(time_read(), rcvtimeo, &deadline))
-        deadline = UINT64_MAX;
 
     for (;;) {
         spin_lock_irqsave(&usk->wq.lock, irqflags);
@@ -458,7 +399,7 @@ static ssize_t udp_recvfrom(struct sock *sk, struct kiov *iov,
         }
         spin_unlock_irqrestore(&usk->wq.lock, irqflags);
 
-        ret = udp_wait(usk, deadline);
+        ret = sock_wait(&usk->wq, udp_recv_ready, usk, deadline);
         if (ret)
             return ret;
     }
@@ -471,15 +412,8 @@ static ssize_t udp_recvfrom(struct sock *sk, struct kiov *iov,
     }
 
     if (addr) {
-        struct sockaddr_ipv4 *in = (struct sockaddr_ipv4 *)addr;
-
         cb = (struct udpcb *)nb->cb;
-        memset(in, 0, sizeof(*in));
-        in->family = AF_INET;
-        in->port = cb->src_port;
-        in->addr = cb->src_ip;
-        if (addrlen)
-            *addrlen = sizeof(*in);
+        sock_addr_set(addr, addrlen, cb->src_ip, cb->src_port);
     }
 
     netbuff_free(nb);

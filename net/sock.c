@@ -7,13 +7,20 @@
 #include <nuvix/fs.h>
 #include <nuvix/math.h>
 #include <nuvix/netdev.h>
+#include <nuvix/pid.h>
+#include <nuvix/preempt.h>
+#include <nuvix/proc.h>
+#include <nuvix/signal.h>
+#include <nuvix/spinlock.h>
 #include <nuvix/stat.h>
 #include <nuvix/string.h>
 #include <nuvix/syscall.h>
 #include <nuvix/task.h>
 #include <nuvix/time.h>
+#include <nuvix/timer.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/vfs.h>
+#include <nuvix/wait.h>
 
 #include "arp.h"
 #include "inet.h"
@@ -58,6 +65,98 @@ void sock_put(struct sock *sk)
         sk->ops->destroy(sk);
     else
         kfree(sk);
+}
+
+struct sock_waiter {
+    struct timer timer;
+    struct task *task;
+};
+
+static void sock_wait_timeout(struct timer *timer)
+{
+    struct sock_waiter *w = container_of(timer, struct sock_waiter, timer);
+
+    sched_wake(w->task);
+}
+
+uint64_t sock_deadline(uint64_t timeo)
+{
+    uint64_t deadline;
+
+    if (!timeo || check_add_overflow(time_read(), timeo, &deadline))
+        return UINT64_MAX;
+    return deadline;
+}
+
+int sock_wait(struct wait_queue *wq, sock_ready_fn ready, const void *ctx,
+              uint64_t deadline)
+{
+    struct sock_waiter waiter;
+    struct wait_entry entry;
+    unsigned long flags;
+    int ret = 0;
+
+    if (deadline == UINT64_MAX)
+        return wait_event_interruptible(wq, ready(ctx));
+
+    might_sleep();
+    waiter.task = current;
+    timer_init(&waiter.timer, current_cpu_id(), sock_wait_timeout);
+    timer_start(&waiter.timer, deadline);
+    wait_entry_init(&entry);
+
+    for (;;) {
+        preempt_disable();
+        spin_lock_irqsave(&wq->lock, flags);
+        finish_wait_locked(wq, &entry);
+        prepare_to_wait_locked(wq, &entry, TASK_INTERRUPTIBLE);
+        if (ready(ctx)) {
+            finish_wait_locked(wq, &entry);
+            break;
+        }
+        if (signal_pending_state(TASK_INTERRUPTIBLE, current)) {
+            finish_wait_locked(wq, &entry);
+            ret = -EINTR;
+            break;
+        }
+        if (time_read() >= deadline) {
+            finish_wait_locked(wq, &entry);
+            ret = -EAGAIN;
+            break;
+        }
+        spin_unlock_irqrestore(&wq->lock, flags);
+        sched_park();
+    }
+    spin_unlock_irqrestore(&wq->lock, flags);
+    preempt_enable();
+    timer_cancel_sync(&waiter.timer);
+    return ret;
+}
+
+void sock_addr_set(struct sockaddr_storage *addr, socklen_t *addrlen, __be32 ip,
+                   __be16 port)
+{
+    struct sockaddr_ipv4 *in = (struct sockaddr_ipv4 *)addr;
+
+    memset(in, 0, sizeof(*in));
+    in->family = AF_INET;
+    in->port = port;
+    in->addr = ip;
+    if (addrlen)
+        *addrlen = sizeof(*in);
+}
+
+void sock_sigpipe(unsigned int flags)
+{
+    siginfo_t info = {0};
+
+    if (flags & MSG_NOSIGNAL)
+        return;
+
+    info.si_signo = SIGPIPE;
+    info.si_code = SI_USER;
+    info.si_pid = task_pid_nr(current, PIDTYPE_TGID);
+    send_signal(current->proc, current, &info);
 }
 
 static int sock_netdev_ioctl(unsigned int cmd, unsigned long arg)

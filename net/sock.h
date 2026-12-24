@@ -1,6 +1,7 @@
 #ifndef _NUVIX_NET_SOCK_H
 #define _NUVIX_NET_SOCK_H
 
+#include <nuvix/byteorder.h>
 #include <nuvix/cleanup.h>
 #include <nuvix/ctypes.h>
 #include <nuvix/kiov.h>
@@ -16,6 +17,9 @@
 #define SOCK_BUF_MAX     (256U * 1024U)
 
 struct sock;
+struct wait_queue;
+
+typedef bool (*sock_ready_fn)(const void *ctx);
 
 // clang-format off
 struct sock_operations {
@@ -62,5 +66,12 @@ void sock_init(struct sock *sk, const struct sock_operations *ops,
 struct sock *sock_get(struct sock *sk);
 void sock_put(struct sock *sk);
 DECLARE_FREE(sock, struct sock *, if (_T) sock_put(_T))
+
+uint64_t sock_deadline(uint64_t timeo);
+int sock_wait(struct wait_queue *wq, sock_ready_fn ready, const void *ctx,
+              uint64_t deadline);
+void sock_addr_set(struct sockaddr_storage *addr, socklen_t *addrlen, __be32 ip,
+                   __be16 port);
+void sock_sigpipe(unsigned int flags);
 
 #endif /* _NUVIX_NET_SOCK_H */
