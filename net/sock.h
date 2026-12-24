@@ -19,21 +19,26 @@ struct sock;
 
 // clang-format off
 struct sock_operations {
-    int         (*bind)         (struct sock *sk, const struct sockaddr_storage *addr, socklen_t addrlen);
-    int         (*connect)      (struct sock *sk, const struct sockaddr_storage *addr, socklen_t addrlen);
-    int         (*getsockname)  (struct sock *sk, struct sockaddr_storage *addr, socklen_t *addrlen);
-    int         (*getpeername)  (struct sock *sk, struct sockaddr_storage *addr, socklen_t *addrlen);
-    ssize_t     (*sendto)       (struct sock *sk, struct kiov *iov, unsigned int flags,
-                                const struct sockaddr_storage *addr, socklen_t addrlen);
-    ssize_t     (*recvfrom)     (struct sock *sk, struct kiov *iov, unsigned int flags,
-                                struct sockaddr_storage *addr, socklen_t *addrlen);
-    int         (*setsockopt)   (struct sock *sk, int level, int optname,
-                                const void *optval, socklen_t optlen);
-    int         (*getsockopt)   (struct sock *sk, int level, int optname,
-                                void *optval, socklen_t *optlen);
-    poll_t      (*poll)         (struct sock *sk, struct poll_table *table);
-    void        (*close)        (struct sock *sk);
-    void        (*destroy)      (struct sock *sk);
+    int             (*bind)         (struct sock *sk, const struct sockaddr_storage *addr, socklen_t addrlen);
+    int             (*listen)       (struct sock *sk, int backlog);
+    struct sock *   (*accept)       (struct sock *sk, unsigned int flags,
+                                    struct sockaddr_storage *addr, socklen_t *addrlen);
+    int             (*connect)      (struct sock *sk, const struct sockaddr_storage *addr,
+                                    socklen_t addrlen, unsigned int flags);
+    int             (*getsockname)  (struct sock *sk, struct sockaddr_storage *addr, socklen_t *addrlen);
+    int             (*getpeername)  (struct sock *sk, struct sockaddr_storage *addr, socklen_t *addrlen);
+    ssize_t         (*sendto)       (struct sock *sk, struct kiov *iov, unsigned int flags,
+                                    const struct sockaddr_storage *addr, socklen_t addrlen);
+    ssize_t         (*recvfrom)     (struct sock *sk, struct kiov *iov, unsigned int flags,
+                                    struct sockaddr_storage *addr, socklen_t *addrlen);
+    int             (*setsockopt)   (struct sock *sk, int level, int optname,
+                                    const void *optval, socklen_t optlen);
+    int             (*getsockopt)   (struct sock *sk, int level, int optname,
+                                    void *optval, socklen_t *optlen);
+    int             (*shutdown)     (struct sock *sk, int how);
+    poll_t          (*poll)         (struct sock *sk, struct poll_table *table);
+    void            (*close)        (struct sock *sk);
+    void            (*destroy)      (struct sock *sk);
 };
 // clang-format on
 

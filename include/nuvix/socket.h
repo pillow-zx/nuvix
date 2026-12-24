@@ -22,6 +22,14 @@
 #define MSG_PEEK       0x02
 #define MSG_TRUNC      0x20
 #define MSG_DONTWAIT   0x40
+#define MSG_WAITALL    0x100
+#define MSG_NOSIGNAL   0x4000
+
+#define SHUT_RD        0
+#define SHUT_WR        1
+#define SHUT_RDWR      2
+
+#define SOMAXCONN      128
 
 #define SIOCADDRT      0x890B
 #define SIOCDELRT      0x890C

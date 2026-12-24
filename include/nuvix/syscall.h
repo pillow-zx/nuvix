@@ -108,6 +108,8 @@
     IFDEF(CONFIG_FUTEX, X(get_robust_list))                                    \
     IFDEF(CONFIG_NET, X(socket))                                               \
     IFDEF(CONFIG_NET, X(bind))                                                 \
+    IFDEF(CONFIG_NET, X(listen))                                               \
+    IFDEF(CONFIG_NET, X(accept))                                               \
     IFDEF(CONFIG_NET, X(connect))                                              \
     IFDEF(CONFIG_NET, X(getsockname))                                          \
     IFDEF(CONFIG_NET, X(getpeername))                                          \
@@ -115,6 +117,8 @@
     IFDEF(CONFIG_NET, X(recvfrom))                                             \
     IFDEF(CONFIG_NET, X(setsockopt))                                           \
     IFDEF(CONFIG_NET, X(getsockopt))                                           \
+    IFDEF(CONFIG_NET, X(shutdown))                                             \
+    IFDEF(CONFIG_NET, X(accept4))                                              \
     X(getrandom)
 
 #ifndef __ASSEMBLER__

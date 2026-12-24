@@ -104,6 +104,8 @@
 #ifdef CONFIG_NET
 #define __NR_socket          198
 #define __NR_bind            200
+#define __NR_listen          201
+#define __NR_accept          202
 #define __NR_connect         203
 #define __NR_getsockname     204
 #define __NR_getpeername     205
@@ -111,6 +113,8 @@
 #define __NR_recvfrom        207
 #define __NR_setsockopt      208
 #define __NR_getsockopt      209
+#define __NR_shutdown        210
+#define __NR_accept4         242
 #endif
 
 #define __NR_brk             214

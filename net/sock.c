@@ -469,12 +469,104 @@ DEFINE_SYSCALL(bind, unsigned int, fd, const struct sockaddr *, uaddr,
     return sk->ops->bind(sk, &addr, addrlen);
 }
 
+DEFINE_SYSCALL(listen, unsigned int, fd, int, backlog)
+{
+    struct file *file __free(fput) = NULL;
+    struct sock *sk = sock_from_fd(fd, &file);
+
+    if (IS_ERR(sk))
+        return PTR_ERR(sk);
+    if (!sk->ops->listen)
+        return -EOPNOTSUPP;
+    if ((unsigned int)backlog > SOMAXCONN)
+        backlog = SOMAXCONN;
+    return sk->ops->listen(sk, backlog);
+}
+
+static int sock_do_accept(unsigned int fd, struct sockaddr *uaddr,
+                          socklen_t *uaddrlen, unsigned int flags)
+{
+    struct fdtable *fdt = current->fdtable;
+    struct file *file __free(fput) = NULL;
+    struct sock *sk = sock_from_fd(fd, &file);
+    struct sock *nsk __free(sock) = NULL;
+    struct sock *created;
+    struct file *newfile;
+    struct sockaddr_storage peer = {0};
+    socklen_t peerlen = 0;
+    unsigned int aflags;
+    int alen = 0;
+    int newfd;
+
+    if (flags & ~(SOCK_NONBLOCK | SOCK_CLOEXEC))
+        return -EINVAL;
+    if (IS_ERR(sk))
+        return PTR_ERR(sk);
+    if (uaddr) {
+        int err = sock_get_addrlen(uaddrlen, &alen);
+
+        if (err)
+            return err;
+    }
+    if (!sk->ops->accept)
+        return -EOPNOTSUPP;
+
+    aflags = (READ_ONCE(file->f_flags) & O_NONBLOCK) ? MSG_DONTWAIT : 0;
+    created = sk->ops->accept(sk, aflags, uaddr ? &peer : NULL,
+                              uaddr ? &peerlen : NULL);
+    if (IS_ERR(created))
+        return PTR_ERR(created);
+    nsk = created;
+
+    if (uaddr) {
+        int err = sock_put_addr_out(&peer, peerlen, uaddr, uaddrlen, alen);
+
+        if (err) {
+            if (nsk->ops->close)
+                nsk->ops->close(nsk);
+            return err;
+        }
+    }
+
+    newfd = fd_alloc(fdt);
+    if (newfd < 0) {
+        if (nsk->ops->close)
+            nsk->ops->close(nsk);
+        return newfd;
+    }
+
+    newfile = sock_file_alloc(nsk, flags);
+    if (!newfile) {
+        fd_release(fdt, newfd);
+        if (nsk->ops->close)
+            nsk->ops->close(nsk);
+        return -ENOMEM;
+    }
+
+    keep(nsk);
+    fd_install(fdt, newfd, newfile, flags & SOCK_CLOEXEC);
+    return newfd;
+}
+
+DEFINE_SYSCALL(accept, unsigned int, fd, struct sockaddr *, uaddr, socklen_t *,
+               uaddrlen)
+{
+    return sock_do_accept(fd, uaddr, uaddrlen, 0);
+}
+
+DEFINE_SYSCALL(accept4, unsigned int, fd, struct sockaddr *, uaddr, socklen_t *,
+               uaddrlen, unsigned int, flags)
+{
+    return sock_do_accept(fd, uaddr, uaddrlen, flags);
+}
+
 DEFINE_SYSCALL(connect, unsigned int, fd, const struct sockaddr *, uaddr,
                socklen_t, addrlen)
 {
     struct file *file __free(fput) = NULL;
     struct sock *sk = sock_from_fd(fd, &file);
     struct sockaddr_storage addr;
+    unsigned int flags;
     int ret;
 
     if (IS_ERR(sk))
@@ -484,7 +576,22 @@ DEFINE_SYSCALL(connect, unsigned int, fd, const struct sockaddr *, uaddr,
         return ret;
     if (!sk->ops->connect)
         return -EOPNOTSUPP;
-    return sk->ops->connect(sk, &addr, addrlen);
+    flags = (READ_ONCE(file->f_flags) & O_NONBLOCK) ? MSG_DONTWAIT : 0;
+    return sk->ops->connect(sk, &addr, addrlen, flags);
+}
+
+DEFINE_SYSCALL(shutdown, unsigned int, fd, int, how)
+{
+    struct file *file __free(fput) = NULL;
+    struct sock *sk = sock_from_fd(fd, &file);
+
+    if (IS_ERR(sk))
+        return PTR_ERR(sk);
+    if (how < SHUT_RD || how > SHUT_RDWR)
+        return -EINVAL;
+    if (!sk->ops->shutdown)
+        return -EOPNOTSUPP;
+    return sk->ops->shutdown(sk, how);
 }
 
 DEFINE_SYSCALL(getsockname, unsigned int, fd, struct sockaddr *, uaddr,
@@ -667,7 +774,8 @@ static int sock_set_buf(uint32_t *slot, const void *uoptval, socklen_t optlen)
     } else {
         uint64_t doubled = (unsigned int)val * 2ULL;
 
-        sz = MIN_T(uint64_t, MAX_T(uint64_t, doubled, SOCK_BUF_MIN), SOCK_BUF_MAX);
+        sz = MIN_T(uint64_t, MAX_T(uint64_t, doubled, SOCK_BUF_MIN),
+                   SOCK_BUF_MAX);
     }
     store_relaxed(slot, sz);
     return 0;

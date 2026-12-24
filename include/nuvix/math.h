@@ -35,11 +35,13 @@
         _a > _b ? _a : _b;                                                     \
     })
 
-#define CLAMP(x, lo, hi)      MIN(MAX((x), (lo)), (hi))
+#define CLAMP(x, lo, hi)         MIN(MAX((x), (lo)), (hi))
 
-#define IS_POWER_OF_2(x)      ((x) && !((x) & ((x) - 1)))
+#define CLAMP_T(type, x, lo, hi) MIN_T(type, MAX_T(type, (x), (lo)), (hi))
 
-#define __ALIGN_MASK(x, mask) (((x) + (mask)) & ~(mask))
+#define IS_POWER_OF_2(x)         ((x) && !((x) & ((x) - 1)))
+
+#define __ALIGN_MASK(x, mask)    (((x) + (mask)) & ~(mask))
 
 #define ALIGN_UP(x, a)                                                         \
     ({                                                                         \

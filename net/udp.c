@@ -167,7 +167,7 @@ static int udp_bind(struct sock *sk, const struct sockaddr_storage *addr,
 }
 
 static int udp_connect(struct sock *sk, const struct sockaddr_storage *addr,
-                       socklen_t addrlen)
+                       socklen_t addrlen, unsigned int msg_flags)
 {
     struct udpsock *usk = to_udpsock(sk);
     const struct sockaddr_ipv4 *in = (const struct sockaddr_ipv4 *)addr;
@@ -175,6 +175,8 @@ static int udp_connect(struct sock *sk, const struct sockaddr_storage *addr,
     __be32 dst_ip;
     unsigned long flags;
     int ret;
+
+    (void)msg_flags;
 
     if (addrlen < sizeof(sa_family_t))
         return -EINVAL;
