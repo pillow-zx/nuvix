@@ -10,6 +10,7 @@
 #include "inet.h"
 #include "ipv4.h"
 #include "route.h"
+#include "tcp.h"
 #include "udp.h"
 
 struct ipv4dev {
@@ -247,6 +248,9 @@ void ipv4_rcv(struct netbuff *nb)
     switch (proto) {
     case IPPROTO_ICMP:
         icmp_rcv(move(nbuff), src, dst);
+        return;
+    case IPPROTO_TCP:
+        tcp_rcv(move(nbuff), src, dst);
         return;
     case IPPROTO_UDP:
         udp_rcv(move(nbuff), ip, tot_len);

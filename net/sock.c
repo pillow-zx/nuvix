@@ -27,6 +27,7 @@
 #include "ipv4.h"
 #include "route.h"
 #include "sock.h"
+#include "tcp.h"
 #include "udp.h"
 
 #define SOCKFS_MAGIC 0x534f434bU
@@ -439,6 +440,10 @@ static struct sock *inet_sock_create(int stype, int protocol)
         sk = udpsock_create();
         return sk ? sk : ERR_PTR(-ENOMEM);
     case SOCK_STREAM:
+        if (protocol != 0 && protocol != IPPROTO_TCP)
+            return ERR_PTR(-EPROTONOSUPPORT);
+        sk = tcpsock_create();
+        return sk ? sk : ERR_PTR(-ENOMEM);
     case SOCK_RAW:
         return ERR_PTR(-EPROTONOSUPPORT);
     default:
