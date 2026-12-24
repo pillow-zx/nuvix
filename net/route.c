@@ -1,4 +1,3 @@
-#include <nuvix/bitops.h>
 #include <nuvix/byteorder.h>
 #include <nuvix/errno.h>
 #include <nuvix/spinlock.h>
@@ -98,7 +97,7 @@ int route_lookup(__be32 dst, struct routeresult *res)
 {
     struct netdev *local;
     struct routentry *best = NULL;
-    int best_prefix = -1;
+    uint32_t best_mask = 0;
     __be32 dev_mask;
     unsigned long flags;
 
@@ -158,16 +157,16 @@ int route_lookup(__be32 dst, struct routeresult *res)
     spin_lock_irqsave(&rttable.lock, flags);
     for (unsigned int i = 0; i < ROUTE_TABLE_SIZE; ++i) {
         struct routentry *e = &rttable.table[i];
-        int prefix;
+        uint32_t mask;
 
         if (!e->valid || !(READ_ONCE(e->dev->flags) & IFF_UP))
             continue;
         if ((dst & e->mask) != e->dst)
             continue;
 
-        prefix = (int)hweight32(ntohl(e->mask));
-        if (prefix > best_prefix) {
-            best_prefix = prefix;
+        mask = ntohl(e->mask);
+        if (!best || mask > best_mask) {
+            best_mask = mask;
             best = e;
         }
     }

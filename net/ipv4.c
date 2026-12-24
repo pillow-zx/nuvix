@@ -118,28 +118,37 @@ int ipv4dev_set_netmask(struct netdev *dev, __be32 netmask)
     return 0;
 }
 
-struct netdev *ipv4dev_find(__be32 addr)
+static struct netdev *ipv4dev_find_locked(__be32 addr)
 {
     struct ipv4dev *idev;
-    unsigned long flags;
 
     if (!addr)
         return NULL;
 
-    spin_lock_irqsave(&ipv4devs.lock, flags);
     list_for_each_entry (idev, &ipv4devs.list, node) {
         unsigned int dflags = READ_ONCE(idev->dev->flags);
 
         if (!(dflags & IFF_UP))
             continue;
         if (idev->addr == addr ||
-            ((dflags & IFF_LOOPBACK) && idev->addr && ipv4_is_loopback(addr))) {
-            spin_unlock_irqrestore(&ipv4devs.lock, flags);
+            ((dflags & IFF_LOOPBACK) && idev->addr && ipv4_is_loopback(addr)))
             return idev->dev;
-        }
     }
-    spin_unlock_irqrestore(&ipv4devs.lock, flags);
     return NULL;
+}
+
+struct netdev *ipv4dev_find(__be32 addr)
+{
+    struct netdev *dev;
+    unsigned long flags;
+
+    if (!addr)
+        return NULL;
+
+    spin_lock_irqsave(&ipv4devs.lock, flags);
+    dev = ipv4dev_find_locked(addr);
+    spin_unlock_irqrestore(&ipv4devs.lock, flags);
+    return dev;
 }
 
 struct netdev *ipv4dev_default(__be32 *addr)
@@ -168,20 +177,30 @@ static int ipv4_can_deliver(struct netbuff *nb, __be32 src, __be32 dst)
 {
     const struct netdev *dev = nb->dev;
     bool from_lo = (READ_ONCE(dev->flags) & IFF_LOOPBACK) != 0;
+    const struct ipv4dev *idev;
     struct netdev *dst_dev;
     __be32 dev_ip;
     __be32 dev_mask;
+    unsigned long flags;
 
-    ipv4dev_get(dev, &dev_ip, &dev_mask);
-    if (!ipv4_valid(src, dev_ip, dev_mask, from_lo))
+    spin_lock_irqsave(&ipv4devs.lock, flags);
+    idev = dev->ip_ptr;
+    dev_ip = idev ? idev->addr : 0;
+    dev_mask = idev ? idev->netmask : 0;
+    if (!ipv4_valid(src, dev_ip, dev_mask, from_lo)) {
+        spin_unlock_irqrestore(&ipv4devs.lock, flags);
         return -EINVAL;
+    }
 
     if (ipv4_is_lbcast(dst) || ipv4_is_subnet_bcast(dst, dev_ip, dev_mask)) {
+        spin_unlock_irqrestore(&ipv4devs.lock, flags);
         nb->pkt_type = NETBUFF_PKT_BROADCAST;
         return 0;
     }
 
-    dst_dev = ipv4dev_find(dst);
+    dst_dev = ipv4dev_find_locked(dst);
+    spin_unlock_irqrestore(&ipv4devs.lock, flags);
+
     if (!dst_dev)
         return -EHOSTUNREACH;
     if (!from_lo &&
