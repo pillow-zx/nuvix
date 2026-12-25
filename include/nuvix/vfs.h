@@ -33,6 +33,7 @@ void vfs_close_super(struct super_block *sb, unsigned int flags);
 char *get_pathname(const char *upath);
 
 struct file *vfs_open(int dirfd, const char *path, unsigned long flags);
+struct file *vfs_open_exec(const char *path);
 
 ssize_t vfs_read(struct kiocb *, struct kiov *);
 

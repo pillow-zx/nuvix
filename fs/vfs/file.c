@@ -24,10 +24,41 @@
 
 static const struct file_operations opath_file_operations = {0};
 
+static struct file *file_open_path(struct path resolved, unsigned int flags,
+                                   const struct file_operations *fops)
+{
+    struct file *file __free(kfree) =
+        kmalloc(sizeof(*file), ALLOC_WAIT | ALLOC_ZERO);
+    int ret;
+
+    if (!file) {
+        path_put(&resolved);
+        return ERR_PTR(-ENOMEM);
+    }
+
+    refcount_set(&file->f_count, 1);
+    mutex_init(&file->f_pos_lock);
+    file->f_flags = flags;
+    file->f_pos = 0;
+    file->f_inode = resolved.dentry->d_inode;
+    file->f_ops = fops;
+    file->f_path = move(resolved);
+
+    if (file->f_ops->open) {
+        ret = file->f_ops->open(file);
+        if (ret) {
+            path_put(&file->f_path);
+            return ERR_PTR(ret);
+        }
+    }
+
+    return move(file);
+}
+
 struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
 {
     struct path resolved = {0};
-    struct file *file __free(kfree) = NULL;
+    struct file *file;
     const struct file_operations *fops;
     unsigned int access;
     unsigned int lookup;
@@ -93,43 +124,51 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
             goto fail;
         }
     }
-    file = kmalloc(sizeof(*file), ALLOC_WAIT | ALLOC_ZERO);
-    if (!file) {
-        ret = -ENOMEM;
-        goto fail;
-    }
 
-    refcount_set(&file->f_count, 1);
-    mutex_init(&file->f_pos_lock);
-    file->f_flags = flags & ~(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC);
-    file->f_pos = 0;
-    file->f_inode = inode;
-    file->f_ops = fops;
-    file->f_path = move(resolved);
+    file =
+        file_open_path(move(resolved),
+                       flags & ~(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC), fops);
+    if (IS_ERR(file))
+        return file;
 
-    if (file->f_ops->open) {
-        ret = file->f_ops->open(file);
-        if (ret) {
-            path_put(&file->f_path);
-            return ERR_PTR(ret);
-        }
-    }
     if ((flags & O_TRUNC) && S_ISREG(inode->i_mode)) {
         struct iattr attr = {.ia_valid = ATTR_SIZE, .ia_size = 0};
 
         ret = inode->i_ops->setattr ? inode->i_ops->setattr(inode, &attr)
                                     : -EOPNOTSUPP;
         if (ret) {
-            fput(move(file));
+            fput(file);
             return ERR_PTR(ret);
         }
     }
 
-    return move(file);
+    return file;
 
 fail:
     path_put(&resolved);
     return ERR_PTR(ret);
+}
+
+struct file *vfs_open_exec(const char *path)
+{
+    struct path resolved = {0};
+    struct inode *inode;
+    int ret;
+
+    ret = vfs_lookup(AT_FDCWD, path, PATH_FOLLOW, &resolved);
+    if (ret)
+        return ERR_PTR(ret);
+
+    inode = resolved.dentry->d_inode;
+    if (!S_ISREG(inode->i_mode)) {
+        path_put(&resolved);
+        return ERR_PTR(-EACCES);
+    }
+    if (!inode->i_fops) {
+        path_put(&resolved);
+        return ERR_PTR(-EOPNOTSUPP);
+    }
+    return file_open_path(move(resolved), O_RDONLY, inode->i_fops);
 }
 
 ssize_t vfs_read(struct kiocb *iocb, struct kiov *iov)

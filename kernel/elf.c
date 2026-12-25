@@ -294,7 +294,7 @@ static int load_interp(struct mm_struct *mm, struct file *executable,
         return ret;
     if (path[phdr->p_filesz - 1] != '\0')
         return -ENOEXEC;
-    file = vfs_open(AT_FDCWD, path, O_RDONLY);
+    file = vfs_open_exec(path);
     if (IS_ERR(file))
         return PTR_ERR(move(file));
     ret = read_image(file, &image);
@@ -461,17 +461,12 @@ static int setup_stack(struct exec_params *params,
     return stack_copy(params->mm, params->sp, table, bytes);
 }
 
-int elf_load(struct exec_params *params, vaddr_t *entry)
+int elf_load(struct exec_params *params, struct file *file, vaddr_t *entry)
 {
-    struct file *file __free(fput) = NULL;
     struct elf64_phdr *phdrs __free(kfree) = NULL;
     struct exec_image image = {0};
     vaddr_t interp_base = 0;
     int ret;
-
-    file = vfs_open(AT_FDCWD, params->path, O_RDONLY);
-    if (IS_ERR(file))
-        return PTR_ERR(move(file));
 
     ret = read_image(file, &image);
     if (ret)

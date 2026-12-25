@@ -12,7 +12,153 @@
 #include <nuvix/syscall.h>
 #include <asm/trap.h>
 
+#define EXEC_MAX_DEPTH  4
+#define SHEBANG_BUF_MAX 256
+
 struct proc *init;
+
+static int parse_shebang(struct file *file, char **line_out,
+                         const char **interp_out, const char **arg_out)
+{
+    struct kiocb iocb = {.file = file, .pos = 0};
+    char buf[SHEBANG_BUF_MAX];
+    struct iovec vec = {.iov_base = buf, .iov_len = SHEBANG_BUF_MAX - 1};
+    struct kiov iov;
+    size_t got = 0;
+    size_t len;
+    char *copy __free(kfree) = NULL;
+    char *p;
+    char *end;
+    char *interp;
+    char *arg = NULL;
+
+    kiov_init(&iov, &vec, 1, vec.iov_len, false);
+    while (iov.count) {
+        ssize_t ret = vfs_read(&iocb, &iov);
+
+        if (ret < 0)
+            return ret;
+        if (!ret)
+            break;
+        got += ret;
+    }
+
+    if (got < 2 || buf[0] != '#' || buf[1] != '!')
+        return 0;
+
+    len = 2;
+    while (len < got && buf[len] != '\n' && buf[len] != '\0')
+        ++len;
+    if (len == SHEBANG_BUF_MAX - 1)
+        return -ENOEXEC;
+
+    copy = kmalloc(len + 1, ALLOC_WAIT);
+    if (!copy)
+        return -ENOMEM;
+    memcpy(copy, buf, len);
+    copy[len] = '\0';
+
+    end = copy + len;
+    while (end > copy + 2 &&
+           (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r'))
+        *--end = '\0';
+
+    p = copy + 2;
+    while (*p == ' ' || *p == '\t')
+        ++p;
+    if (!*p)
+        return -ENOEXEC;
+
+    interp = p;
+    while (*p && *p != ' ' && *p != '\t')
+        ++p;
+    if (*p) {
+        *p++ = '\0';
+        while (*p == ' ' || *p == '\t')
+            ++p;
+        if (*p)
+            arg = p;
+    }
+
+    *line_out = move(copy);
+    *interp_out = interp;
+    *arg_out = arg;
+    return 1;
+}
+
+static int exec_load(struct exec_params *params, vaddr_t *entry)
+{
+    struct exec_params cur = *params;
+    const char *path = params->path;
+    char *lines[EXEC_MAX_DEPTH] = {0};
+    const char **argvs[EXEC_MAX_DEPTH] = {0};
+    unsigned int depth = 0;
+    int ret;
+
+    for (;;) {
+        struct file *file __free(fput) = vfs_open_exec(path);
+        char *line = NULL;
+        const char *interp = NULL;
+        const char *arg = NULL;
+        const char **argv;
+        size_t argc = 0;
+        size_t tail = 0;
+        size_t pos = 0;
+
+        if (IS_ERR(file)) {
+            ret = PTR_ERR(move(file));
+            goto out;
+        }
+
+        ret = parse_shebang(file, &line, &interp, &arg);
+        if (ret < 0)
+            goto out;
+        if (!ret) {
+            ret = elf_load(&cur, file, entry);
+            if (!ret)
+                params->sp = cur.sp;
+            goto out;
+        }
+        if (depth >= EXEC_MAX_DEPTH) {
+            kfree(line);
+            ret = -ELOOP;
+            goto out;
+        }
+
+        while (cur.argv[argc])
+            ++argc;
+        if (argc > 1)
+            tail = argc - 1;
+
+        argv = kmalloc((1 + (arg ? 1 : 0) + 1 + tail + 1) * sizeof(*argv),
+                       ALLOC_WAIT);
+        if (!argv) {
+            kfree(line);
+            ret = -ENOMEM;
+            goto out;
+        }
+        lines[depth] = line;
+        argvs[depth++] = argv;
+
+        argv[pos++] = interp;
+        if (arg)
+            argv[pos++] = arg;
+        argv[pos++] = path;
+        for (size_t i = 0; i < tail; ++i)
+            argv[pos++] = cur.argv[1 + i];
+        argv[pos] = NULL;
+
+        path = interp;
+        cur.argv = argv;
+    }
+
+out:
+    while (depth--) {
+        kfree(argvs[depth]);
+        kfree(lines[depth]);
+    }
+    return ret;
+}
 
 static void exec_setcomm(struct task *task, const char *path)
 {
@@ -62,7 +208,7 @@ int init_execve(const char *path, const char *const argv[],
         return ret;
 
     params.mm = task->mm;
-    ret = elf_load(&params, &entry);
+    ret = exec_load(&params, &entry);
     if (ret)
         return ret;
 
@@ -132,7 +278,7 @@ static int exec_program(struct exec_params *params)
         return -ENOMEM;
 
     params->mm = mm;
-    ret = elf_load(params, &entry);
+    ret = exec_load(params, &entry);
     if (ret)
         return ret;
 
