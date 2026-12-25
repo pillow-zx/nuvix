@@ -10,8 +10,10 @@
 #include <nuvix/math.h>
 #include <nuvix/string.h>
 #include <nuvix/syscall.h>
+#include <nuvix/spinlock.h>
 #include <nuvix/fdtable.h>
 #include <nuvix/bitmap.h>
+#include <nuvix/wait.h>
 #include <nuvix/uaccess.h>
 #include <asm/trap.h>
 
@@ -155,6 +157,27 @@ struct file *fget(struct file *file)
     return file;
 }
 
+static void flock_release(struct file *file)
+{
+    struct inode *inode = file->f_inode;
+    unsigned long flags;
+
+    spin_lock_irqsave(&inode->i_wait.lock, flags);
+    if (file->f_flock_state == 0) {
+        spin_unlock_irqrestore(&inode->i_wait.lock, flags);
+        return;
+    }
+
+    if (file->f_flock_state == LOCK_SH)
+        inode->i_flock--;
+    else if (file->f_flock_state == LOCK_EX)
+        inode->i_flock = 0;
+    file->f_flock_state = 0;
+    if (inode->i_flock <= 1)
+        wake_up_all_locked(&inode->i_wait);
+    spin_unlock_irqrestore(&inode->i_wait.lock, flags);
+}
+
 int fput(struct file *file)
 {
     int ret = 0;
@@ -163,8 +186,12 @@ int fput(struct file *file)
         return 0;
     if (!refcount_dec_and_test(&file->f_count))
         return 0;
+
+    if (file->f_flock_state)
+        flock_release(file);
     if (file->f_ops->release)
         ret = file->f_ops->release(file);
+
     path_put(&file->f_path);
     kfree(file);
     return ret;
@@ -740,6 +767,86 @@ out:
 DEFINE_SYSCALL(close, unsigned int, fd)
 {
     return fd_close(current->fdtable, fd);
+}
+
+static bool flock_acquire_locked(struct file *file, unsigned int op)
+{
+    struct inode *inode = file->f_inode;
+
+    assert_spin_locked(&inode->i_wait.lock);
+
+    if (file->f_flock_state == op)
+        return true;
+
+    if (op == LOCK_SH) {
+        if (file->f_flock_state == LOCK_EX) {
+            inode->i_flock = 1;
+            file->f_flock_state = LOCK_SH;
+            wake_up_all_locked(&inode->i_wait);
+            return true;
+        }
+        if (inode->i_flock >= 0) {
+            inode->i_flock++;
+            file->f_flock_state = LOCK_SH;
+            return true;
+        }
+        return false;
+    }
+
+    if (file->f_flock_state == LOCK_SH) {
+        if (inode->i_flock == 1) {
+            inode->i_flock = -1;
+            file->f_flock_state = LOCK_EX;
+            return true;
+        }
+        inode->i_flock--;
+        file->f_flock_state = 0;
+        if (inode->i_flock <= 1)
+            wake_up_all_locked(&inode->i_wait);
+        return false;
+    }
+
+    if (inode->i_flock == 0) {
+        inode->i_flock = -1;
+        file->f_flock_state = LOCK_EX;
+        return true;
+    }
+    return false;
+}
+
+static int flock_acquire(struct file *file, unsigned int op, bool nonblock)
+{
+    struct inode *inode = file->f_inode;
+
+    if (nonblock) {
+        unsigned long flags;
+        bool locked;
+
+        spin_lock_irqsave(&inode->i_wait.lock, flags);
+        locked = flock_acquire_locked(file, op);
+        spin_unlock_irqrestore(&inode->i_wait.lock, flags);
+        return locked ? 0 : -EWOULDBLOCK;
+    }
+
+    return wait_event_interruptible(&inode->i_wait,
+                                    flock_acquire_locked(file, op));
+}
+
+DEFINE_SYSCALL(flock, unsigned int, fd, unsigned int, cmd)
+{
+    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+    unsigned int op = cmd & ~LOCK_NB;
+
+    if (!file)
+        return -EBADF;
+    if (op != LOCK_SH && op != LOCK_EX && op != LOCK_UN)
+        return -EINVAL;
+    if (op == LOCK_UN) {
+        flock_release(file);
+        return 0;
+    }
+
+    return flock_acquire(file, op, cmd & LOCK_NB);
 }
 
 DEFINE_SYSCALL(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)

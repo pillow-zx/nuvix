@@ -12,6 +12,7 @@
 #include <nuvix/hlist.h>
 #include <nuvix/mapping.h>
 #include <nuvix/poll.h>
+#include <nuvix/wait.h>
 
 #define VFS_NAME_MAX     255
 
@@ -45,6 +46,11 @@
 #define F_DUPFD_CLOEXEC  1030
 #define F_SETPIPE_SZ     1031
 #define F_GETPIPE_SZ     1032
+
+#define LOCK_SH          (1U << 0)
+#define LOCK_EX          (1U << 1)
+#define LOCK_NB          (1U << 2)
+#define LOCK_UN          (1U << 3)
 
 #define FIONREAD         0x541b
 
@@ -154,6 +160,7 @@ struct file {
     unsigned int f_flags;
     unsigned int f_pipe;
     struct mutex f_pos_lock;
+    unsigned int f_flock_state;
     int64_t f_pos;
     struct file_ra f_ra;
     struct inode *f_inode;
@@ -185,6 +192,8 @@ struct inode {
     struct mutex i_mutex;
     struct mutex i_wlock;
     struct super_block *i_sb;
+    DECLARE_WAIT_QUEUE(i_wait);
+    int i_flock;
     uint64_t i_ino;
     loff_t i_size;
     uint64_t i_blocks;

@@ -103,6 +103,7 @@
     X(sigaltstack)                                                             \
     X(reboot)                                                                  \
     X(mremap)                                                                  \
+    X(flock)                                                                   \
     IFDEF(CONFIG_TRACE_SYSRING, X(syslog))                                     \
     IFDEF(CONFIG_FUTEX, X(futex))                                              \
     IFDEF(CONFIG_FUTEX, X(set_robust_list))                                    \

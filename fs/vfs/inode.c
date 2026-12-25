@@ -22,6 +22,8 @@ struct inode *i_alloc(struct super_block *sb)
     refcount_set(&inode->i_count, 1);
     mutex_init(&inode->i_mutex);
     mutex_init(&inode->i_wlock);
+    wait_queue_init(&inode->i_wait);
+    inode->i_flock = 0;
     inode->i_sb = sb;
     return inode;
 }
