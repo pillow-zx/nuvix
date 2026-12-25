@@ -44,7 +44,7 @@ static bool icmp_err_allow(void)
     return allow;
 }
 
-static void icmp_echo_reply(struct netbuff *nb, __be32 src, __be32 dst)
+static void icmp_xmit(struct netbuff *nb, __be32 src, __be32 dst)
 {
     size_t len = netbuff_len(nb);
     struct routeresult rt;
@@ -95,7 +95,7 @@ void icmp_rcv(struct netbuff *nb, __be32 src, __be32 dst)
 
     hdr = (const struct icmphdr *)nb->data;
     if (hdr->type == ICMP_ECHO && hdr->code == 0) {
-        icmp_echo_reply(nb, src, dst);
+        icmp_xmit(nb, src, dst);
         return;
     }
 

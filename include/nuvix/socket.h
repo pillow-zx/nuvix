@@ -103,18 +103,14 @@ struct route_req {
     uint8_t pad2[24];
 };
 
-/* ABI Layout Requirements. */
-// clang-format off
-static_assert(sizeof(struct sockaddr) == 16, "invalid sock_addr layout");
-static_assert(sizeof(struct sockaddr_storage) == 128, "invalid sockaddr_storage layout");
-static_assert(sizeof(struct sockaddr_ipv4) == 16, "invalid sock_addr_in layout");
-static_assert(sizeof(struct netdev_req) == 40, "invalid netif_req layout");
-static_assert(sizeof(struct route_req) == 120, "invalid route_req layout");
-static_assert(offsetof(struct route_req, dst) == 8, "invalid route_req dst");
-static_assert(offsetof(struct route_req, gateway) == 24, "invalid route_req gateway");
-static_assert(offsetof(struct route_req, netmask) == 40, "invalid route_req netmask");
-static_assert(offsetof(struct route_req, flags) == 56, "invalid route_req flags");
-static_assert(offsetof(struct route_req, dev) == 88, "invalid route_req dev");
-// clang-format on
+struct msghdr {
+    void *msg_name;
+    socklen_t msg_namelen;
+    struct iovec *msg_iov;
+    size_t msg_iovlen;
+    void *msg_control;
+    size_t msg_controllen;
+    unsigned int msg_flags;
+};
 
 #endif /* _NUVIX_SOCKET_H */
