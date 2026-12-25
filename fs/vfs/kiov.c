@@ -1,7 +1,51 @@
 #include <nuvix/kiov.h>
+#include <nuvix/alloc.h>
+#include <nuvix/cleanup.h>
+#include <nuvix/errno.h>
 #include <nuvix/math.h>
 #include <nuvix/string.h>
 #include <nuvix/uaccess.h>
+#include <nuvix/vfs.h>
+
+int kiov_import(const struct iovec *uvec, size_t nr, struct iovec *fast,
+                size_t fast_nr, struct iovec **alloc, struct kiov *iov)
+{
+    struct iovec *buffer __free(kfree) = NULL;
+    struct iovec *vec;
+    size_t count = 0;
+    size_t bytes;
+
+    *alloc = NULL;
+    if (nr > UIO_MAXIOV)
+        return -EINVAL;
+    if (!nr) {
+        kiov_init(iov, NULL, 0, 0, true);
+        return 0;
+    }
+    if (!uvec)
+        return -EFAULT;
+    bytes = nr * sizeof(*vec);
+    if (nr <= fast_nr) {
+        vec = fast;
+    } else {
+        buffer = kmalloc(bytes, ALLOC_WAIT);
+        if (!buffer)
+            return -ENOMEM;
+        vec = buffer;
+    }
+    if (copy_from_user(vec, uvec, bytes))
+        return -EFAULT;
+    for (size_t i = 0; i < nr; ++i) {
+        if (vec[i].iov_len > SSIZE_MAX - count)
+            return -EINVAL;
+        if (vec[i].iov_len && !access_ok(vec[i].iov_base, vec[i].iov_len))
+            return -EFAULT;
+        count += vec[i].iov_len;
+    }
+    kiov_init(iov, vec, nr, count, true);
+    *alloc = move(buffer);
+    return 0;
+}
 
 void kiov_advance(struct kiov *iov, size_t count)
 {

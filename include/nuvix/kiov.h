@@ -28,6 +28,11 @@ static __always_inline void kiov_init(struct kiov *iov, const struct iovec *vec,
     };
 }
 
+#define KIOV_FASTIOV 8
+
+int kiov_import(const struct iovec *uvec, size_t nr, struct iovec *fast,
+                size_t fast_nr, struct iovec **alloc, struct kiov *iov);
+
 void kiov_advance(struct kiov *iov, size_t count);
 
 size_t copy_to_kiov(const void *buffer, size_t count, struct kiov *iov);

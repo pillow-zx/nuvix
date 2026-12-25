@@ -1380,45 +1380,19 @@ DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len,
     return vfs_write(&iocb, &iov);
 }
 
-static int import_iovec(const struct iovec *uvec, int nr, struct iovec **vec,
-                        struct kiov *iov)
-{
-    struct iovec *buffer __free(kfree) = NULL;
-    size_t count = 0;
-    size_t bytes;
-
-    if (nr < 0 || nr > UIO_MAXIOV)
-        return -EINVAL;
-    if (!nr) {
-        kiov_init(iov, NULL, 0, 0, true);
-        return 0;
-    }
-    bytes = (size_t)nr * sizeof(*buffer);
-    buffer = kmalloc(bytes, ALLOC_WAIT);
-    if (!buffer)
-        return -ENOMEM;
-    if (copy_from_user(buffer, uvec, bytes))
-        return -EFAULT;
-    for (int i = 0; i < nr; ++i) {
-        if (buffer[i].iov_len > (size_t)SSIZE_MAX - count)
-            return -EINVAL;
-        count += buffer[i].iov_len;
-    }
-    kiov_init(iov, buffer, (size_t)nr, count, true);
-    *vec = move(buffer);
-    return 0;
-}
-
 DEFINE_SYSCALL(readv, unsigned int, fd, const struct iovec *, uvec, int, nr)
 {
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
+    struct iovec fast[KIOV_FASTIOV];
     struct iovec *vec __free(kfree) = NULL;
     struct kiov iov;
     int ret;
 
     if (!file || !FILE_READ(file))
         return -EBADF;
-    ret = import_iovec(uvec, nr, &vec, &iov);
+    if (nr < 0 || nr > UIO_MAXIOV)
+        return -EINVAL;
+    ret = kiov_import(uvec, nr, fast, ARRLEN(fast), &vec, &iov);
     if (ret)
         return ret;
     return file_read(file, &iov);
@@ -1427,13 +1401,16 @@ DEFINE_SYSCALL(readv, unsigned int, fd, const struct iovec *, uvec, int, nr)
 DEFINE_SYSCALL(writev, unsigned int, fd, const struct iovec *, uvec, int, nr)
 {
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
+    struct iovec fast[KIOV_FASTIOV];
     struct iovec *vec __free(kfree) = NULL;
     struct kiov iov;
     int ret;
 
     if (!file || !FILE_WRITE(file))
         return -EBADF;
-    ret = import_iovec(uvec, nr, &vec, &iov);
+    if (nr < 0 || nr > UIO_MAXIOV)
+        return -EINVAL;
+    ret = kiov_import(uvec, nr, fast, ARRLEN(fast), &vec, &iov);
     if (ret)
         return ret;
     return file_write(file, &iov);
