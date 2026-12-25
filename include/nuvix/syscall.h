@@ -26,6 +26,7 @@
     X(dup)                                                                     \
     X(dup3)                                                                    \
     X(fcntl)                                                                   \
+    X(fchmod)                                                                  \
     X(fchmodat)                                                                \
     X(fchownat)                                                                \
     X(fchown)                                                                  \

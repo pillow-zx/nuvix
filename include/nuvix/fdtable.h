@@ -40,6 +40,8 @@ void fd_release(struct fdtable *fdt, unsigned long fd);
 void fd_install(struct fdtable *fdt, unsigned long fd, struct file *file,
                 bool cloexec);
 
+struct file *fd_open_raw(struct fdtable *fdt, unsigned long fd);
+
 struct file *fd_open(struct fdtable *fdt, unsigned long fd);
 
 int fd_close(struct fdtable *fdt, unsigned long fd);

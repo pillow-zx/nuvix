@@ -157,7 +157,7 @@ static int path_start(int dirfd, const char *name, struct path *result)
         *result = fs_get_cwd(current->fs);
         return 0;
     }
-    file = fd_open(current->fdtable, dirfd);
+    file = fd_open_raw(current->fdtable, dirfd);
     if (!file)
         return -EBADF;
     if (!file->f_path.dentry)

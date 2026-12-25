@@ -19,6 +19,7 @@
 #define __NR_faccessat       48
 #define __NR_chdir           49
 #define __NR_fchdir          50
+#define __NR_fchmod          52
 #define __NR_fchmodat        53
 #define __NR_fchownat        54
 #define __NR_fchown          55

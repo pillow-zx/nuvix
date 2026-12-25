@@ -15,26 +15,38 @@
 #include <nuvix/uaccess.h>
 #include <asm/trap.h>
 
-#define VFS_SUPPORTED_OPEN_FLAGS                                               \
-    (O_ACCMODE | O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | O_APPEND |            \
-     O_NONBLOCK | O_LARGEFILE | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+#define VFS_OPEN_FLAGS                                                         \
+    (O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND | O_NONBLOCK |          \
+     O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_PATH)
+#define VFS_IGNORED_OPEN_FLAGS (O_NOCTTY | O_LARGEFILE)
+
+static const struct file_operations opath_file_operations = {0};
 
 struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
 {
     struct path resolved = {0};
     struct file *file __free(kfree) = NULL;
     const struct file_operations *fops;
-    unsigned int access = flags & O_ACCMODE;
-    unsigned int lookup = flags & O_NOFOLLOW ? 0 : PATH_FOLLOW;
+    unsigned int access;
+    unsigned int lookup;
     struct inode *inode;
     int ret;
 
-    if (flags & ~VFS_SUPPORTED_OPEN_FLAGS)
-        return ERR_PTR(-EOPNOTSUPP);
-    if (access == O_ACCMODE)
-        return ERR_PTR(-EINVAL);
-    if ((flags & (O_CREAT | O_DIRECTORY)) == (O_CREAT | O_DIRECTORY))
-        return ERR_PTR(-EINVAL);
+    if (flags & O_PATH) {
+        flags &= O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+        access = 0;
+    } else {
+        flags &= ~VFS_IGNORED_OPEN_FLAGS;
+        if (flags & ~VFS_OPEN_FLAGS)
+            return ERR_PTR(-EOPNOTSUPP);
+        access = flags & O_ACCMODE;
+        if (access == O_ACCMODE)
+            return ERR_PTR(-EINVAL);
+        if ((flags & (O_CREAT | O_DIRECTORY)) == (O_CREAT | O_DIRECTORY))
+            return ERR_PTR(-EINVAL);
+    }
+
+    lookup = flags & O_NOFOLLOW ? 0 : PATH_FOLLOW;
     if (flags & O_CREAT) {
         lookup |= PATH_CREATE;
         if (flags & O_EXCL)
@@ -50,30 +62,34 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
         ret = -ENOTDIR;
         goto fail;
     }
-    if (S_ISLNK(inode->i_mode)) {
-        ret = -ELOOP;
-        goto fail;
-    }
-    if (S_ISBLK(inode->i_mode))
-        fops = &blkdev_file_operations;
-    else if (S_ISFIFO(inode->i_mode))
-        fops = &fifo_file_operations;
-    else
-        fops = inode->i_fops;
-    if (!fops) {
-        ret = -EOPNOTSUPP;
-        goto fail;
-    }
-    if (S_ISDIR(inode->i_mode) &&
-        (access != O_RDONLY || (flags & (O_CREAT | O_TRUNC)))) {
-        ret = (flags & O_CREAT) && (flags & O_EXCL) ? -EEXIST : -EISDIR;
-        goto fail;
-    }
+    if (flags & O_PATH) {
+        fops = &opath_file_operations;
+    } else {
+        if (S_ISLNK(inode->i_mode)) {
+            ret = -ELOOP;
+            goto fail;
+        }
+        if (S_ISBLK(inode->i_mode))
+            fops = &blkdev_file_operations;
+        else if (S_ISFIFO(inode->i_mode))
+            fops = &fifo_file_operations;
+        else
+            fops = inode->i_fops;
+        if (!fops) {
+            ret = -EOPNOTSUPP;
+            goto fail;
+        }
+        if (S_ISDIR(inode->i_mode) &&
+            (access != O_RDONLY || (flags & (O_CREAT | O_TRUNC)))) {
+            ret = (flags & O_CREAT) && (flags & O_EXCL) ? -EEXIST : -EISDIR;
+            goto fail;
+        }
 
-    if (!(resolved.mnt->flags & MNT_WRITE) && S_ISREG(inode->i_mode) &&
-        (access != O_RDONLY || (flags & O_TRUNC))) {
-        ret = -EROFS;
-        goto fail;
+        if (!(resolved.mnt->flags & MNT_WRITE) && S_ISREG(inode->i_mode) &&
+            (access != O_RDONLY || (flags & O_TRUNC))) {
+            ret = -EROFS;
+            goto fail;
+        }
     }
     file = kmalloc(sizeof(*file), ALLOC_WAIT | ALLOC_ZERO);
     if (!file) {
@@ -83,8 +99,7 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
 
     refcount_set(&file->f_count, 1);
     mutex_init(&file->f_pos_lock);
-    file->f_flags =
-        flags & ~(O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC | O_CLOEXEC);
+    file->f_flags = flags & ~(O_CREAT | O_EXCL | O_TRUNC | O_CLOEXEC);
     file->f_pos = 0;
     file->f_inode = inode;
     file->f_ops = fops;
@@ -198,13 +213,10 @@ void file_readahead_update(struct file *file, uint64_t idx, unsigned int nr,
 
 DEFINE_SYSCALL(openat, int, dirfd, const char *, upath, unsigned long, flags)
 {
-    bool cloexec;
+    bool cloexec = flags & O_CLOEXEC;
     char *path __free(kfree) = get_pathname(upath);
     struct file *file __free(fput) = NULL;
     int fd;
-
-    flags &= ~O_LARGEFILE;
-    cloexec = flags & O_CLOEXEC;
 
     if (IS_ERR(path))
         return PTR_ERR(move(path));
@@ -733,9 +745,13 @@ DEFINE_SYSCALL(close, unsigned int, fd)
 DEFINE_SYSCALL(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
 {
     struct fdtable *fdt = current->fdtable;
-    struct file *file __free(fput) = fd_open(fdt, fd);
+    struct file *file __free(fput) = fd_open_raw(fdt, fd);
 
     if (!file)
+        return -EBADF;
+    if ((READ_ONCE(file->f_flags) & O_PATH) && cmd != F_DUPFD &&
+        cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD &&
+        cmd != F_GETFL)
         return -EBADF;
 
     switch (cmd) {
@@ -764,9 +780,9 @@ DEFINE_SYSCALL(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
         return READ_ONCE(file->f_flags);
     case F_SETFL: {
         unsigned int mask = O_APPEND | O_NONBLOCK;
+        unsigned int cur = READ_ONCE(file->f_flags);
 
-        WRITE_ONCE(file->f_flags,
-                   (READ_ONCE(file->f_flags) & ~mask) | (arg & mask));
+        WRITE_ONCE(file->f_flags, (cur & ~mask) | (arg & mask));
         return 0;
     }
     case F_SETPIPE_SZ:
@@ -804,7 +820,7 @@ DEFINE_SYSCALL(chdir, const char *, upath)
 
 DEFINE_SYSCALL(fchdir, unsigned int, fd)
 {
-    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+    struct file *file __free(fput) = fd_open_raw(current->fdtable, fd);
 
     if (!file)
         return -EBADF;
@@ -884,18 +900,29 @@ static int fill_stat(struct inode *inode, void *ustat)
 DEFINE_SYSCALL(newfstatat, int, dirfd, const char *, upath, void *, ustat,
                int, flags)
 {
+    unsigned int lookup = flags & AT_SYMLINK_NOFOLLOW ? 0 : PATH_FOLLOW;
     struct path resolved = {0};
     char *path __free(kfree) = NULL;
     int ret;
 
-    if (flags & ~AT_SYMLINK_NOFOLLOW)
-        return -EOPNOTSUPP;
+    if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH))
+        return -EINVAL;
 
     path = get_pathname(upath);
     if (IS_ERR(path))
         return PTR_ERR(move(path));
-    ret = vfs_lookup(dirfd, path, flags & AT_SYMLINK_NOFOLLOW ? 0 : PATH_FOLLOW,
-                     &resolved);
+
+    if ((flags & AT_EMPTY_PATH) && !*path && dirfd != AT_FDCWD) {
+        struct file *file __free(fput) = fd_open_raw(current->fdtable, dirfd);
+
+        if (!file)
+            return -EBADF;
+        return fill_stat(file->f_inode, ustat);
+    }
+
+    if (flags & AT_EMPTY_PATH)
+        lookup |= PATH_EMPTY;
+    ret = vfs_lookup(dirfd, path, lookup, &resolved);
     if (ret)
         return ret;
 
@@ -906,7 +933,7 @@ DEFINE_SYSCALL(newfstatat, int, dirfd, const char *, upath, void *, ustat,
 
 DEFINE_SYSCALL(fstat, unsigned int, fd, void *, ustat)
 {
-    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+    struct file *file __free(fput) = fd_open_raw(current->fdtable, fd);
 
     if (!file)
         return -EBADF;
@@ -957,7 +984,7 @@ DEFINE_SYSCALL(statfs, const char *, upath, void *, ubuf)
 
 DEFINE_SYSCALL(fstatfs, unsigned int, fd, void *, ubuf)
 {
-    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+    struct file *file __free(fput) = fd_open_raw(current->fdtable, fd);
 
     if (!file)
         return -EBADF;
@@ -1164,12 +1191,10 @@ DEFINE_SYSCALL(pread64, unsigned int, fd, void *, buffer, size_t, len,
 
     if (offset < 0)
         return -EINVAL;
-    if (!file)
+    if (!file || !FILE_READ(file))
         return -EBADF;
     if (!file->f_ops->llseek)
         return -ESPIPE;
-    if (!FILE_READ(file))
-        return -EBADF;
 
     kiov_init(&iov, &vec, 1, count, true);
     return vfs_read(&iocb, &iov);
@@ -1199,12 +1224,10 @@ DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len,
 
     if (offset < 0)
         return -EINVAL;
-    if (!file)
+    if (!file || !FILE_WRITE(file))
         return -EBADF;
     if (!file->f_ops->llseek)
         return -ESPIPE;
-    if (!FILE_WRITE(file))
-        return -EBADF;
 
     iocb.flags = kiocb_flags(file);
     kiov_init(&iov, &vec, 1, count, true);
@@ -1288,6 +1311,14 @@ DEFINE_SYSCALL(faccessat, int, dirfd, const char *, upath, int, mode)
 
     path_put(&resolved);
     return 0;
+}
+
+DEFINE_SYSCALL(fchmod, unsigned int, fd, umode_t, mode)
+{
+    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+
+    (void)mode;
+    return file ? 0 : -EBADF;
 }
 
 DEFINE_SYSCALL(fchmodat, int, dirfd, const char *, upath)

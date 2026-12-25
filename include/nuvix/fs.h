@@ -29,6 +29,7 @@
 #define O_DIRECTORY      00200000
 #define O_NOFOLLOW       00400000
 #define O_CLOEXEC        02000000
+#define O_PATH           010000000
 
 #define SEEK_SET         0
 #define SEEK_CUR         1
@@ -47,9 +48,18 @@
 
 #define FIONREAD         0x541b
 
-#define FILE_READ(file)  (((file)->f_flags & O_ACCMODE) != O_WRONLY)
-#define FILE_WRITE(file) (((file)->f_flags & O_ACCMODE) != O_RDONLY)
-#define FILE_RDWR(file)  (((file)->f_flags & O_ACCMODE) == O_RDWR)
+#define FILE_READ(file)                                                        \
+    ({                                                                         \
+        unsigned int __flags = READ_ONCE((file)->f_flags);                     \
+        !(__flags & O_PATH) && ((__flags & O_ACCMODE) != O_WRONLY);            \
+    })
+#define FILE_WRITE(file)                                                       \
+    ({                                                                         \
+        unsigned int __flags = READ_ONCE((file)->f_flags);                     \
+        !(__flags & O_PATH) && ((__flags & O_ACCMODE) != O_RDONLY);            \
+    })
+#define FILE_RDWR(file)                                                        \
+    ((READ_ONCE((file)->f_flags) & (O_PATH | O_ACCMODE)) == O_RDWR)
 
 struct blkdev;
 struct file;

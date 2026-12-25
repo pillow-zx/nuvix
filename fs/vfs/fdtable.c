@@ -110,7 +110,7 @@ void fd_install(struct fdtable *fdt, unsigned long fd, struct file *file,
     spin_unlock_irqrestore(&fdt->lock, flags);
 }
 
-struct file *fd_open(struct fdtable *fdt, unsigned long fd)
+struct file *fd_open_raw(struct fdtable *fdt, unsigned long fd)
 {
     struct file *file = NULL;
     unsigned long flags;
@@ -118,6 +118,23 @@ struct file *fd_open(struct fdtable *fdt, unsigned long fd)
     spin_lock_irqsave(&fdt->lock, flags);
     if (fd < BITS_PER_LONG)
         file = fget(fdt->files[fd]);
+    spin_unlock_irqrestore(&fdt->lock, flags);
+
+    return file;
+}
+
+struct file *fd_open(struct fdtable *fdt, unsigned long fd)
+{
+    struct file *file = NULL;
+    unsigned long flags;
+
+    spin_lock_irqsave(&fdt->lock, flags);
+    if (fd < BITS_PER_LONG) {
+        struct file *cand = fdt->files[fd];
+
+        if (cand && !(READ_ONCE(cand->f_flags) & O_PATH))
+            file = fget(cand);
+    }
     spin_unlock_irqrestore(&fdt->lock, flags);
 
     return file;
@@ -203,7 +220,7 @@ DEFINE_SYSCALL(dup, unsigned int, oldfd)
     struct file *file __free(fput) = NULL;
     int newfd;
 
-    file = fd_open(fdt, oldfd);
+    file = fd_open_raw(fdt, oldfd);
     if (!file)
         return -EBADF;
 
