@@ -120,6 +120,8 @@
     IFDEF(CONFIG_NET, X(setsockopt))                                           \
     IFDEF(CONFIG_NET, X(getsockopt))                                           \
     IFDEF(CONFIG_NET, X(shutdown))                                             \
+    IFDEF(CONFIG_NET, X(sendmsg))                                              \
+    IFDEF(CONFIG_NET, X(recvmsg))                                              \
     IFDEF(CONFIG_NET, X(accept4))                                              \
     X(getrandom)
 

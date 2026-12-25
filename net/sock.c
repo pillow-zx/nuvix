@@ -811,6 +811,115 @@ DEFINE_SYSCALL(recvfrom, unsigned int, fd, void *, ubuf, size_t, len,
     return ret;
 }
 
+DEFINE_SYSCALL(sendmsg, unsigned int, fd, const struct msghdr *, umsg,
+               unsigned int, flags)
+{
+    struct file *file __free(fput) = NULL;
+    struct sock *sk = sock_from_fd(fd, &file);
+    struct msghdr msg;
+    struct sockaddr_storage addr;
+    const struct sockaddr_storage *dst = NULL;
+    socklen_t dstlen = 0;
+    struct iovec fast[KIOV_FASTIOV];
+    struct iovec *vec __free(kfree) = NULL;
+    struct kiov iov;
+    int ret;
+
+    if (IS_ERR(sk))
+        return PTR_ERR(sk);
+    if (!umsg || copy_from_user(&msg, umsg, sizeof(msg)))
+        return -EFAULT;
+    if (msg.msg_controllen)
+        return msg.msg_control ? -EOPNOTSUPP : -EFAULT;
+    if (msg.msg_name && msg.msg_namelen) {
+        ret = sock_copy_addr_in(msg.msg_name, msg.msg_namelen, &addr);
+        if (ret)
+            return ret;
+        dst = &addr;
+        dstlen = msg.msg_namelen;
+    }
+    if (msg.msg_iovlen > UIO_MAXIOV)
+        return -EMSGSIZE;
+    ret = kiov_import(msg.msg_iov, msg.msg_iovlen, fast, ARRLEN(fast), &vec,
+                      &iov);
+    if (ret)
+        return ret;
+    if (!sk->ops->sendto)
+        return -EOPNOTSUPP;
+    if (READ_ONCE(file->f_flags) & O_NONBLOCK)
+        flags |= MSG_DONTWAIT;
+
+    return sk->ops->sendto(sk, &iov, flags, dst, dstlen);
+}
+
+DEFINE_SYSCALL(recvmsg, unsigned int, fd, struct msghdr *, umsg, unsigned int,
+               flags)
+{
+    struct file *file __free(fput) = NULL;
+    struct sock *sk = sock_from_fd(fd, &file);
+    struct msghdr msg;
+    struct sockaddr_storage src = {0};
+    socklen_t srclen = 0;
+    struct iovec fast[KIOV_FASTIOV];
+    struct iovec *vec __free(kfree) = NULL;
+    struct kiov iov;
+    unsigned int kflags;
+    unsigned int out_flags = 0;
+    size_t controllen = 0;
+    size_t iov_cap;
+    int alen = 0;
+    ssize_t ret;
+
+    if (IS_ERR(sk))
+        return PTR_ERR(sk);
+    if (!umsg || copy_from_user(&msg, umsg, sizeof(msg)))
+        return -EFAULT;
+    if (msg.msg_name) {
+        alen = msg.msg_namelen;
+        if (alen < 0)
+            return -EINVAL;
+    }
+    if (msg.msg_iovlen > UIO_MAXIOV)
+        return -EMSGSIZE;
+    ret = kiov_import(msg.msg_iov, msg.msg_iovlen, fast, ARRLEN(fast), &vec,
+                      &iov);
+    if (ret)
+        return ret;
+    if (!sk->ops->recvfrom)
+        return -EOPNOTSUPP;
+
+    iov_cap = iov.count;
+    kflags = flags;
+    if (READ_ONCE(file->f_flags) & O_NONBLOCK)
+        kflags |= MSG_DONTWAIT;
+    if (sk->type == SOCK_DGRAM)
+        kflags |= MSG_TRUNC;
+
+    ret = sk->ops->recvfrom(sk, &iov, kflags, msg.msg_name ? &src : NULL,
+                            msg.msg_name ? &srclen : NULL);
+    if (ret < 0)
+        return ret;
+
+    if (sk->type == SOCK_DGRAM && (size_t)ret > iov_cap) {
+        out_flags |= MSG_TRUNC;
+        if (!(flags & MSG_TRUNC))
+            ret = iov_cap;
+    }
+
+    if (msg.msg_name) {
+        size_t copy = MIN_T(size_t, alen, srclen);
+
+        if (copy && copy_to_user(msg.msg_name, &src, copy))
+            return -EFAULT;
+        if (copy_to_user(&umsg->msg_namelen, &srclen, sizeof(srclen)))
+            return -EFAULT;
+    }
+    if (copy_to_user(&umsg->msg_controllen, &controllen, sizeof(controllen)) ||
+        copy_to_user(&umsg->msg_flags, &out_flags, sizeof(out_flags)))
+        return -EFAULT;
+    return ret;
+}
+
 static int sock_get_opt_int(const void *uoptval, socklen_t optlen, int *out)
 {
     if (optlen < sizeof(*out))
