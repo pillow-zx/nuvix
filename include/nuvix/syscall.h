@@ -109,6 +109,7 @@
     IFDEF(CONFIG_FUTEX, X(set_robust_list))                                    \
     IFDEF(CONFIG_FUTEX, X(get_robust_list))                                    \
     IFDEF(CONFIG_NET, X(socket))                                               \
+    IFDEF(CONFIG_NET, X(socketpair))                                           \
     IFDEF(CONFIG_NET, X(bind))                                                 \
     IFDEF(CONFIG_NET, X(listen))                                               \
     IFDEF(CONFIG_NET, X(accept))                                               \

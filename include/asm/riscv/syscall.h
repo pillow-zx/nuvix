@@ -105,6 +105,7 @@
 
 #ifdef CONFIG_NET
 #define __NR_socket          198
+#define __NR_socketpair      199
 #define __NR_bind            200
 #define __NR_listen          201
 #define __NR_accept          202

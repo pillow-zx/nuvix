@@ -12,4 +12,6 @@ obj-$(CONFIG_NET) += net/tcp_output.c
 obj-$(CONFIG_NET) += net/tcp_timer.c
 obj-$(CONFIG_NET) += net/tcp_input.c
 obj-$(CONFIG_NET) += net/tcp.c
+obj-$(CONFIG_NET) += net/unix.c
+obj-$(CONFIG_NET) += net/unixmsg.c
 obj-$(CONFIG_NET) += net/sock.c

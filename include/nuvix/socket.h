@@ -8,6 +8,7 @@
 #include <nuvix/netdev.h>
 
 #define AF_UNSPEC      0
+#define AF_UNIX        1
 #define AF_INET        2
 
 #define SOCK_STREAM    1
@@ -44,6 +45,7 @@
 #define SIOCGIFHWADDR  0x8927
 
 #define SOCKADDR_MAX   128U
+#define UNIX_PATH_MAX  108U
 
 #define SOL_SOCKET     1
 
@@ -80,6 +82,11 @@ struct sockaddr_ipv4 {
     __be16 port;
     __be32 addr;
     uint8_t pad[8];
+};
+
+struct sockaddr_unix {
+    sa_family_t family;
+    char path[UNIX_PATH_MAX];
 };
 
 struct netdev_req {

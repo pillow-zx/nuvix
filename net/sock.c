@@ -30,6 +30,7 @@
 #include "sock.h"
 #include "tcp.h"
 #include "udp.h"
+#include "unix.h"
 
 #define SOCKFS_MAGIC 0x534f434bU
 
@@ -427,32 +428,56 @@ static struct file *sock_file_alloc(struct sock *sk, unsigned int flags)
     return file;
 }
 
-static struct sock *inet_sock_create(int stype, int protocol)
+static int inet_sock_check(int stype, int protocol)
 {
-    struct sock *sk;
-
     if (protocol < 0 || protocol >= 256)
-        return ERR_PTR(-EINVAL);
+        return -EINVAL;
 
     switch (stype) {
     case SOCK_DGRAM:
-        if (protocol != 0 && protocol != IPPROTO_UDP)
-            return ERR_PTR(-EPROTONOSUPPORT);
-        sk = udpsock_create();
-        return sk ? sk : ERR_PTR(-ENOMEM);
+        return (protocol == 0 || protocol == IPPROTO_UDP) ? 0
+                                                          : -EPROTONOSUPPORT;
     case SOCK_STREAM:
-        if (protocol != 0 && protocol != IPPROTO_TCP)
-            return ERR_PTR(-EPROTONOSUPPORT);
-        sk = tcpsock_create();
-        return sk ? sk : ERR_PTR(-ENOMEM);
+        return (protocol == 0 || protocol == IPPROTO_TCP) ? 0
+                                                          : -EPROTONOSUPPORT;
     case SOCK_RAW:
-        if (protocol == IPPROTO_IP || protocol == IPPROTO_RAW)
-            return ERR_PTR(-EPROTONOSUPPORT);
+        return (protocol == IPPROTO_IP || protocol == IPPROTO_RAW)
+                   ? -EPROTONOSUPPORT
+                   : 0;
+    default:
+        return -ESOCKTNOSUPPORT;
+    }
+}
+
+static struct sock *inet_sock_create(int stype, int protocol)
+{
+    struct sock *sk;
+    int ret = inet_sock_check(stype, protocol);
+
+    if (ret)
+        return ERR_PTR(ret);
+
+    switch (stype) {
+    case SOCK_DGRAM:
+        sk = udpsock_create();
+        break;
+    case SOCK_STREAM:
+        sk = tcpsock_create();
+        break;
+    case SOCK_RAW:
         sk = rawsock_create(protocol);
-        return sk ? sk : ERR_PTR(-ENOMEM);
+        break;
     default:
         return ERR_PTR(-ESOCKTNOSUPPORT);
     }
+    return sk ? sk : ERR_PTR(-ENOMEM);
+}
+
+static struct sock *unix_sock_create(int stype, int protocol)
+{
+    if (protocol != 0 && protocol != AF_UNIX)
+        return ERR_PTR(-EPROTONOSUPPORT);
+    return unixsock_create(stype);
 }
 
 DEFINE_SYSCALL(socket, int, domain, int, type, int, protocol)
@@ -471,6 +496,9 @@ DEFINE_SYSCALL(socket, int, domain, int, type, int, protocol)
         return -EINVAL;
 
     switch (domain) {
+    case AF_UNIX:
+        created = unix_sock_create(stype, protocol);
+        break;
     case AF_INET:
         created = inet_sock_create(stype, protocol);
         break;
@@ -500,6 +528,83 @@ DEFINE_SYSCALL(socket, int, domain, int, type, int, protocol)
     keep(sk);
     fd_install(fdt, fd, file, flags & SOCK_CLOEXEC);
     return fd;
+}
+
+DEFINE_SYSCALL(socketpair, int, domain, int, type, int, protocol, int *,
+               usockvec)
+{
+    struct fdtable *fdt = current->fdtable;
+    struct sock *pair[2] = {NULL, NULL};
+    struct file *file0 __free(fput) = NULL;
+    struct file *file1 __free(fput) = NULL;
+    unsigned int flags = type & ~SOCK_TYPE_MASK;
+    int stype = type & SOCK_TYPE_MASK;
+    int fd[2];
+    int ret;
+
+    if (flags & ~(SOCK_NONBLOCK | SOCK_CLOEXEC))
+        return -EINVAL;
+    if (stype <= 0 || stype >= SOCK_MAX)
+        return -EINVAL;
+
+    switch (domain) {
+    case AF_UNIX:
+        if (protocol != 0 && protocol != AF_UNIX)
+            return -EPROTONOSUPPORT;
+        ret = unixsock_pair(stype, pair);
+        if (ret)
+            return ret;
+        break;
+    case AF_INET:
+        ret = inet_sock_check(stype, protocol);
+        return ret ? ret : -EOPNOTSUPP;
+    default:
+        return -EAFNOSUPPORT;
+    }
+
+    file0 = sock_file_alloc(pair[0], flags);
+    if (!file0) {
+        ret = -ENOMEM;
+        goto fail_sock;
+    }
+    pair[0] = NULL;
+
+    file1 = sock_file_alloc(pair[1], flags);
+    if (!file1) {
+        ret = -ENOMEM;
+        goto fail_sock;
+    }
+    pair[1] = NULL;
+
+    fd[0] = fd_alloc(fdt);
+    if (fd[0] < 0)
+        return fd[0];
+
+    fd[1] = fd_alloc(fdt);
+    if (fd[1] < 0) {
+        fd_release(fdt, fd[0]);
+        return fd[1];
+    }
+
+    if (copy_to_user(usockvec, fd, sizeof(fd))) {
+        fd_release(fdt, fd[0]);
+        fd_release(fdt, fd[1]);
+        return -EFAULT;
+    }
+
+    fd_install(fdt, fd[0], move(file0), flags & SOCK_CLOEXEC);
+    fd_install(fdt, fd[1], move(file1), flags & SOCK_CLOEXEC);
+    return 0;
+
+fail_sock:
+    for (int i = 0; i < 2; ++i) {
+        if (pair[i]) {
+            if (pair[i]->ops->close)
+                pair[i]->ops->close(pair[i]);
+            sock_put(pair[i]);
+        }
+    }
+    return ret;
 }
 
 static struct sock *sock_from_fd(unsigned int fd, struct file **out)
@@ -766,8 +871,10 @@ DEFINE_SYSCALL(sendto, unsigned int, fd, const void *, ubuf, size_t, len,
         ret = sock_copy_addr_in(uaddr, addrlen, &addr);
         if (ret)
             return ret;
-        dst = &addr;
-        dstlen = addrlen;
+        if (addrlen) {
+            dst = &addr;
+            dstlen = addrlen;
+        }
     }
     if (!sk->ops->sendto)
         return -EOPNOTSUPP;
