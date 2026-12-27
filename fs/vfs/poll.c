@@ -1,5 +1,6 @@
 #include <nuvix/poll.h>
-#include <nuvix/bitmap.h>
+#include <nuvix/alloc.h>
+#include <nuvix/bitops.h>
 #include <nuvix/ctypes.h>
 #include <nuvix/errno.h>
 #include <nuvix/fdtable.h>
@@ -9,7 +10,6 @@
 #include <nuvix/preempt.h>
 #include <nuvix/sched.h>
 #include <nuvix/signal.h>
-#include <nuvix/alloc.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/syscall.h>
 #include <nuvix/task.h>
@@ -19,18 +19,22 @@
 #include <nuvix/wait.h>
 #include <asm/trap.h>
 
-struct poll_entry {
+#define POLL_IN  (POLLIN | POLLERR | POLLHUP)
+#define POLL_OUT (POLLOUT | POLLERR)
+#define POLL_EX  POLLPRI
+
+struct poll_waiter {
     struct wait_entry wait;
     struct wait_queue *queue;
-    struct file *file;
+    struct list_head node;
 };
 
 struct poll_sleep {
-    struct poll_entry *entries;
-    unsigned int count;
+    struct list_head waiters;
     uint64_t deadline;
     struct timer timer;
     struct task *task;
+    int err;
 };
 
 static void poll_timeout(struct timer *timer)
@@ -42,14 +46,28 @@ static void poll_timeout(struct timer *timer)
 
 void poll_add(struct wait_queue *queue, struct poll_table *table)
 {
-    struct poll_entry *entry = table->entry;
+    struct poll_sleep *sleep;
+    struct poll_waiter *w;
 
     assert_spin_locked(&queue->lock);
-    Assert(!entry->queue || entry->queue == queue,
-           "poll entry requeued on a different queue\n");
-    entry->queue = queue;
-    if (list_empty(&entry->wait.node))
-        list_add_tail(&entry->wait.node, &queue->waiters);
+    if (!table || table->sleep->err)
+        return;
+
+    sleep = table->sleep;
+    list_for_each_entry (w, &sleep->waiters, node) {
+        if (w->queue == queue)
+            return;
+    }
+
+    w = kmalloc(sizeof(*w), ALLOC_NOWAIT);
+    if (!w) {
+        sleep->err = -ENOMEM;
+        return;
+    }
+    wait_entry_init(&w->wait);
+    w->queue = queue;
+    list_add_tail(&w->node, &sleep->waiters);
+    list_add_tail(&w->wait.node, &queue->waiters);
 }
 
 static poll_t poll_file(struct file *file, struct poll_table *table)
@@ -59,142 +77,150 @@ static poll_t poll_file(struct file *file, struct poll_table *table)
     return (FILE_READ(file) ? POLLIN : 0) | (FILE_WRITE(file) ? POLLOUT : 0);
 }
 
-static int poll_initwait(struct poll_sleep *sleep, unsigned int count,
-                         uint64_t deadline)
-{
-    sleep->count = count;
-    sleep->task = current;
-    sleep->deadline = deadline;
-    if (count) {
-        sleep->entries =
-            kmalloc(count * sizeof(*sleep->entries), ALLOC_WAIT | ALLOC_ZERO);
-        if (!sleep->entries)
-            return -ENOMEM;
-        for (unsigned int i = 0; i < count; ++i)
-            wait_entry_init(&sleep->entries[i].wait);
-    }
-    if (deadline != UINT64_MAX) {
-        timer_init(&sleep->timer, current_cpu_id(), poll_timeout);
-        timer_start(&sleep->timer, deadline);
-    }
-    return 0;
-}
-
-static void poll_prepare(void)
-{
-    preempt_disable();
-    sched_set_sleep(TASK_INTERRUPTIBLE);
-}
-
 static bool poll_sched(struct poll_sleep *sleep, int *result)
 {
-    if (!*result) {
-        if (signal_pending(sleep->task))
-            *result = -EINTR;
-        else if (time_read() < sleep->deadline) {
-            sched_park();
-            return true;
+    if (*result)
+        goto done;
+    if (sleep->err) {
+        *result = sleep->err;
+        goto done;
+    }
+    if (signal_pending(sleep->task)) {
+        *result = -EINTR;
+        goto done;
+    }
+    if (sleep->deadline != UINT64_MAX) {
+        if (time_read() >= sleep->deadline)
+            goto done;
+        if (!sleep->timer.callback) {
+            timer_init(&sleep->timer, current_cpu_id(), poll_timeout);
+            timer_start(&sleep->timer, sleep->deadline);
         }
     }
+    sched_park();
+    return true;
+
+done:
     sched_wake(sleep->task);
     preempt_enable();
     return false;
 }
 
-static void poll_freewait(struct poll_sleep *sleep)
+static void poll_finish(struct poll_sleep *sleep)
 {
+    struct poll_waiter *w;
+    struct poll_waiter *tmp;
     unsigned long flags;
 
-    if (sleep->deadline != UINT64_MAX)
+    if (sleep->timer.callback)
         timer_cancel_sync(&sleep->timer);
-    for (unsigned int i = 0; i < sleep->count; ++i) {
-        struct poll_entry *entry = &sleep->entries[i];
-
-        if (entry->queue) {
-            spin_lock_irqsave(&entry->queue->lock, flags);
-            finish_wait_locked(entry->queue, &entry->wait);
-            spin_unlock_irqrestore(&entry->queue->lock, flags);
-        }
-        fput(entry->file);
+    list_for_each_entry_safe (w, tmp, &sleep->waiters, node) {
+        spin_lock_irqsave(&w->queue->lock, flags);
+        finish_wait_locked(w->queue, &w->wait);
+        spin_unlock_irqrestore(&w->queue->lock, flags);
+        list_del(&w->node);
+        kfree(w);
     }
-    kfree(sleep->entries);
 }
 
 static int do_poll(struct pollfd *fds, unsigned int nfds, uint64_t deadline)
 {
-    struct poll_sleep sleep = {0};
-    int ret = poll_initwait(&sleep, nfds, deadline);
+    struct file *files[BITS_PER_LONG];
+    struct poll_sleep sleep = {
+        .waiters = LIST_INIT_HEAD(sleep.waiters),
+        .deadline = deadline,
+        .task = current,
+    };
+    struct poll_table table = {.sleep = &sleep};
+    struct poll_table *pt =
+        (deadline != UINT64_MAX && time_read() >= deadline) ? NULL : &table;
+    int ret;
 
-    if (ret)
-        return ret;
     for (unsigned int i = 0; i < nfds; ++i)
-        sleep.entries[i].file = fd_open(current->fdtable, fds[i].fd);
+        files[i] = fds[i].fd >= 0 ? fd_open(current->fdtable, fds[i].fd) : NULL;
+
     do {
         ret = 0;
-        poll_prepare();
+        preempt_disable();
+        sched_set_sleep(TASK_INTERRUPTIBLE);
         for (unsigned int i = 0; i < nfds; ++i) {
-            struct poll_entry *entry = &sleep.entries[i];
-            struct poll_table table = {.entry = entry};
+            short revents = 0;
 
-            if (fds[i].fd < 0)
-                fds[i].revents = 0;
-            else if (!entry->file)
-                fds[i].revents = POLLNVAL;
-            else
-                fds[i].revents = poll_file(entry->file, &table) &
-                                 (fds[i].events | POLLERR | POLLHUP);
-            ret += fds[i].revents != 0;
+            if (fds[i].fd >= 0)
+                revents = files[i] ? (poll_file(files[i], pt) &
+                                      (fds[i].events | POLLERR | POLLHUP))
+                                   : POLLNVAL;
+            fds[i].revents = revents;
+            if (revents) {
+                ++ret;
+                pt = NULL;
+            }
         }
+        pt = NULL;
     } while (poll_sched(&sleep, &ret));
-    poll_freewait(&sleep);
+
+    poll_finish(&sleep);
+    for (unsigned int i = 0; i < nfds; ++i)
+        fput(files[i]);
     return ret;
 }
 
-static int do_select(unsigned int nfds, const unsigned long requested[3],
+static int do_select(unsigned int nfds, const unsigned long req[3],
                      unsigned long ready[3], uint64_t deadline)
 {
-    const short events[] = {POLLIN | POLLERR | POLLHUP, POLLOUT | POLLERR,
-                            POLLPRI};
-    unsigned long selected = requested[0] | requested[1] | requested[2];
-    struct poll_sleep sleep = {0};
+    struct file *files[BITS_PER_LONG];
+    unsigned long selected = req[0] | req[1] | req[2];
+    struct poll_sleep sleep = {
+        .waiters = LIST_INIT_HEAD(sleep.waiters),
+        .deadline = deadline,
+        .task = current,
+    };
+    struct poll_table table = {.sleep = &sleep};
+    struct poll_table *pt =
+        (deadline != UINT64_MAX && time_read() >= deadline) ? NULL : &table;
+    unsigned int nfiles = 0;
     int ret;
 
-    if (nfds > BITS_PER_LONG)
-        nfds = BITS_PER_LONG;
     if (nfds < BITS_PER_LONG)
-        selected &= (1UL << nfds) - 1;
-    ret = poll_initwait(&sleep, selected ? nfds : 0, deadline);
-    if (ret)
-        return ret;
-    for (unsigned int fd = 0; fd < sleep.count; ++fd) {
-        if (selected & (1UL << fd))
-            sleep.entries[fd].file = fd_open(current->fdtable, fd);
-    }
-    do {
-        ret = 0;
-        poll_prepare();
-        for (unsigned int fd = 0; fd < sleep.count; ++fd) {
-            unsigned long bit = 1UL << fd;
-            struct poll_entry *entry = &sleep.entries[fd];
-            struct poll_table table = {.entry = entry};
-            poll_t mask;
+        selected &= BIT(nfds) - 1;
+    for (unsigned long bits = selected; bits; bits &= bits - 1) {
+        struct file *file = fd_open(current->fdtable, __ffs(bits));
 
-            if (!(selected & bit))
-                continue;
-            if (!entry->file) {
-                ret = -EBADF;
-                break;
-            }
-            mask = poll_file(entry->file, &table);
-            for (int i = 0; i < 3; ++i) {
-                if ((requested[i] & bit) && (mask & events[i])) {
-                    ready[i] |= bit;
-                    ++ret;
-                }
+        if (!file) {
+            ret = -EBADF;
+            goto out;
+        }
+        files[nfiles++] = file;
+    }
+
+    do {
+        unsigned int i = 0;
+
+        ret = 0;
+        preempt_disable();
+        sched_set_sleep(TASK_INTERRUPTIBLE);
+        for (unsigned long bits = selected; bits; bits &= bits - 1) {
+            unsigned long bit = BIT(__ffs(bits));
+            poll_t mask = poll_file(files[i++], pt);
+            unsigned long r = (mask & POLL_IN) ? (req[0] & bit) : 0;
+            unsigned long w = (mask & POLL_OUT) ? (req[1] & bit) : 0;
+            unsigned long e = (mask & POLL_EX) ? (req[2] & bit) : 0;
+
+            ready[0] |= r;
+            ready[1] |= w;
+            ready[2] |= e;
+            if (r | w | e) {
+                ret += !!r + !!w + !!e;
+                pt = NULL;
             }
         }
+        pt = NULL;
     } while (poll_sched(&sleep, &ret));
-    poll_freewait(&sleep);
+
+    poll_finish(&sleep);
+out:
+    for (unsigned int i = 0; i < nfiles; ++i)
+        fput(files[i]);
     return ret;
 }
 
@@ -255,8 +281,8 @@ static void poll_restore_sigmask(sigset_t saved, bool interrupted)
 }
 
 DEFINE_SYSCALL(ppoll, const struct pollfd *, ufds, unsigned int, nfds,
-               const struct timespec64 *, utmo, const sigset_t *, umask,
-               size_t, sigsetsize)
+               const struct timespec64 *, utmo, const sigset_t *, umask, size_t,
+               sigsetsize)
 {
     struct pollfd fds[BITS_PER_LONG];
     sigset_t saved = 0;
@@ -285,17 +311,18 @@ DEFINE_SYSCALL(ppoll, const struct pollfd *, ufds, unsigned int, nfds,
 }
 
 DEFINE_SYSCALL(pselect6, int, nfds, unsigned long *, inp, unsigned long *, outp,
-               unsigned long *, exp, struct timespec64 *, utmo,
-               const void *, uarg)
+               unsigned long *, exp, struct timespec64 *, utmo, const void *,
+               uarg)
 {
-    unsigned long *sets[] = {inp, outp, exp};
+    unsigned long *usets[3] = {inp, outp, exp};
     struct {
         const sigset_t *mask;
         size_t size;
     } arg = {0};
-    unsigned long requested[3] = {0}, ready[3] = {0};
-    uint64_t deadline;
+    unsigned long req[3] = {0};
+    unsigned long ready[3] = {0};
     sigset_t saved = 0;
+    uint64_t deadline;
     int ret;
 
     if (nfds < 0)
@@ -305,31 +332,32 @@ DEFINE_SYSCALL(pselect6, int, nfds, unsigned long *, inp, unsigned long *, outp,
     ret = poll_deadline(utmo, &deadline);
     if (ret)
         return ret;
-    for (int i = 0; i < 3; ++i)
-        if (nfds && sets[i] &&
-            copy_from_user(&requested[i], sets[i], sizeof(unsigned long)))
+    for (int i = 0; nfds && i < 3; ++i) {
+        if (usets[i] && copy_from_user(&req[i], usets[i], sizeof(req[i])))
             return -EFAULT;
+    }
     ret = poll_swap_sigmask(arg.mask, arg.size, &saved);
     if (ret)
         return ret;
-    ret = do_select(nfds, requested, ready, deadline);
+
+    ret = do_select(nfds, req, ready, deadline);
+
     if (arg.mask)
         poll_restore_sigmask(saved, ret == -EINTR);
-    if (utmo && deadline != UINT64_MAX && (ret >= 0 || ret == -EINTR || ret == -EBADF)) {
-        struct timespec64 remaining;
+    if (utmo && deadline != UINT64_MAX &&
+        (ret >= 0 || ret == -EINTR || ret == -EBADF)) {
+        struct timespec64 rem;
         uint64_t now = time_read();
 
-        time_timespec_from_ticks(now < deadline ? deadline - now : 0, &remaining);
-
-        /* bypass around the `unused-result` check of gcc */
-        int tmp = copy_to_user(utmo, &remaining, sizeof(remaining));
-        (void)tmp;
+        time_timespec_from_ticks(now < deadline ? deadline - now : 0, &rem);
+        if (copy_to_user(utmo, &rem, sizeof(rem)))
+            return -EFAULT;
     }
     if (ret < 0)
         return ret;
-    for (int i = 0; i < 3; ++i)
-        if (nfds && sets[i] &&
-            copy_to_user(sets[i], &ready[i], sizeof(unsigned long)))
+    for (int i = 0; nfds && i < 3; ++i) {
+        if (usets[i] && copy_to_user(usets[i], &ready[i], sizeof(ready[i])))
             return -EFAULT;
+    }
     return ret;
 }

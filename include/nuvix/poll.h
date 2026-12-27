@@ -20,10 +20,10 @@ struct pollfd {
 static_assert(sizeof(struct pollfd) == 8, "invalid pollfd layout");
 
 struct wait_queue;
-struct poll_entry;
+struct poll_sleep;
 
 struct poll_table {
-    struct poll_entry *entry;
+    struct poll_sleep *sleep;
 };
 
 void poll_add(struct wait_queue *queue, struct poll_table *table);
