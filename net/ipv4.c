@@ -9,6 +9,7 @@
 #include "icmp.h"
 #include "inet.h"
 #include "ipv4.h"
+#include "raw.h"
 #include "route.h"
 #include "tcp.h"
 #include "udp.h"
@@ -219,6 +220,7 @@ void ipv4_rcv(struct netbuff *nb)
     uint8_t proto;
     __be32 src;
     __be32 dst;
+    bool raw;
 
     if (!nbuff->dev || netbuff_len(nbuff) < IPV4_HLEN_MIN)
         return;
@@ -243,6 +245,8 @@ void ipv4_rcv(struct netbuff *nb)
     proto = ip->protocol;
     if (ipv4_can_deliver(nbuff, src, dst) != 0)
         return;
+
+    raw = raw_rcv(nbuff, src, dst, proto);
     netbuff_pull(nbuff, ihl);
 
     switch (proto) {
@@ -256,8 +260,9 @@ void ipv4_rcv(struct netbuff *nb)
         udp_rcv(move(nbuff), ip, tot_len);
         return;
     default:
+        if (raw)
+            return;
         icmp_unreach(nbuff, ip, tot_len, ICMP_PROT_UNREACH);
-        return;
     }
 }
 

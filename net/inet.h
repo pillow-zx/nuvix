@@ -4,9 +4,11 @@
 #include <nuvix/byteorder.h>
 #include <nuvix/ctypes.h>
 
+#define IPPROTO_IP   0U
 #define IPPROTO_ICMP 1U
 #define IPPROTO_TCP  6U
 #define IPPROTO_UDP  17U
+#define IPPROTO_RAW  255U
 
 /*
  * ============================================================================

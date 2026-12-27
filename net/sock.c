@@ -25,6 +25,7 @@
 #include "arp.h"
 #include "inet.h"
 #include "ipv4.h"
+#include "raw.h"
 #include "route.h"
 #include "sock.h"
 #include "tcp.h"
@@ -445,7 +446,10 @@ static struct sock *inet_sock_create(int stype, int protocol)
         sk = tcpsock_create();
         return sk ? sk : ERR_PTR(-ENOMEM);
     case SOCK_RAW:
-        return ERR_PTR(-EPROTONOSUPPORT);
+        if (protocol == IPPROTO_IP || protocol == IPPROTO_RAW)
+            return ERR_PTR(-EPROTONOSUPPORT);
+        sk = rawsock_create(protocol);
+        return sk ? sk : ERR_PTR(-ENOMEM);
     default:
         return ERR_PTR(-ESOCKTNOSUPPORT);
     }
@@ -479,12 +483,17 @@ DEFINE_SYSCALL(socket, int, domain, int, type, int, protocol)
     sk = created;
 
     fd = fd_alloc(fdt);
-    if (fd < 0)
+    if (fd < 0) {
+        if (sk->ops->close)
+            sk->ops->close(sk);
         return fd;
+    }
 
     file = sock_file_alloc(sk, flags);
     if (!file) {
         fd_release(fdt, fd);
+        if (sk->ops->close)
+            sk->ops->close(sk);
         return -ENOMEM;
     }
 
@@ -892,7 +901,7 @@ DEFINE_SYSCALL(recvmsg, unsigned int, fd, struct msghdr *, umsg, unsigned int,
     kflags = flags;
     if (READ_ONCE(file->f_flags) & O_NONBLOCK)
         kflags |= MSG_DONTWAIT;
-    if (sk->type == SOCK_DGRAM)
+    if (sk->type == SOCK_DGRAM || sk->type == SOCK_RAW)
         kflags |= MSG_TRUNC;
 
     ret = sk->ops->recvfrom(sk, &iov, kflags, msg.msg_name ? &src : NULL,
@@ -900,7 +909,8 @@ DEFINE_SYSCALL(recvmsg, unsigned int, fd, struct msghdr *, umsg, unsigned int,
     if (ret < 0)
         return ret;
 
-    if (sk->type == SOCK_DGRAM && (size_t)ret > iov_cap) {
+    if ((sk->type == SOCK_DGRAM || sk->type == SOCK_RAW) &&
+        (size_t)ret > iov_cap) {
         out_flags |= MSG_TRUNC;
         if (!(flags & MSG_TRUNC))
             ret = iov_cap;

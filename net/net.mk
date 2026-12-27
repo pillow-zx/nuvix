@@ -5,6 +5,7 @@ obj-$(CONFIG_NET) += net/arp.c
 obj-$(CONFIG_NET) += net/route.c
 obj-$(CONFIG_NET) += net/ipv4.c
 obj-$(CONFIG_NET) += net/icmp.c
+obj-$(CONFIG_NET) += net/raw.c
 obj-$(CONFIG_NET) += net/udp.c
 obj-$(CONFIG_NET) += net/tcp_ring.c
 obj-$(CONFIG_NET) += net/tcp_output.c
