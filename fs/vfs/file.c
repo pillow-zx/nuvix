@@ -425,11 +425,11 @@ DEFINE_SYSCALL(mknodat, int, dirfd, const char *, upath, umode_t, mode, dev_t,
     case S_IFBLK:
         break;
     case S_IFIFO:
+    case S_IFSOCK:
         dev = 0;
         break;
     case 0:
     case S_IFREG:
-    case S_IFSOCK:
         return -EOPNOTSUPP;
     default:
         return -EINVAL;
