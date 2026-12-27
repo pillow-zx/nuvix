@@ -34,6 +34,7 @@ char *get_pathname(const char *upath);
 
 struct file *vfs_open(int dirfd, const char *path, unsigned long flags);
 struct file *vfs_open_exec(const char *path);
+int vfs_mknod(int dirfd, const char *path, umode_t mode, dev_t dev, struct path *out);
 
 ssize_t vfs_read(struct kiocb *, struct kiov *);
 

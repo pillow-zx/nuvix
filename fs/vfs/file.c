@@ -102,6 +102,10 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
             ret = -ELOOP;
             goto fail;
         }
+        if (S_ISSOCK(inode->i_mode)) {
+            ret = -ENXIO;
+            goto fail;
+        }
         if (S_ISBLK(inode->i_mode))
             fops = &blkdev_file_operations;
         else if (S_ISFIFO(inode->i_mode))
@@ -313,8 +317,9 @@ char *get_pathname(const char *upath)
     return move(path);
 }
 
-static struct dentry *start_creating(int dirfd, const char *path,
-                                     bool directory, struct path *parent)
+static struct dentry *start_create_com(int dirfd, const char *path,
+                                       struct path *parent, const char **lastp,
+                                       size_t *lenp)
 {
     struct path target = {0};
     struct inode *dir;
@@ -339,15 +344,15 @@ static struct dentry *start_creating(int dirfd, const char *path,
         ret = -EEXIST;
         goto unlock;
     }
-    if (!directory && last[len] == '/') {
-        ret = -ENOENT;
-        goto unlock;
-    }
     if (!(parent->mnt->flags & MNT_WRITE)) {
         ret = -EROFS;
         goto unlock;
     }
     mnt_put(target.mnt);
+    if (lastp)
+        *lastp = last;
+    if (lenp)
+        *lenp = len;
     return target.dentry;
 
 unlock:
@@ -365,14 +370,55 @@ static void end_creating(struct path *parent, struct dentry *dentry)
     path_put(parent);
 }
 
-DEFINE_SYSCALL(mknodat, int, dirfd, const char *, upath, umode_t, mode,
-               dev_t, dev)
+static struct dentry *start_create(int dirfd, const char *path,
+                                   struct path *parent)
 {
-    char *path __free(kfree) = NULL;
+    const char *last;
+    size_t len;
+    struct dentry *dentry = start_create_com(dirfd, path, parent, &last, &len);
+
+    if (IS_ERR(dentry))
+        return dentry;
+    if (last[len] == '/') {
+        end_creating(parent, dentry);
+        return ERR_PTR(-ENOENT);
+    }
+    return dentry;
+}
+
+static struct dentry *start_create_dir(int dirfd, const char *path,
+                                       struct path *parent)
+{
+    return start_create_com(dirfd, path, parent, NULL, NULL);
+}
+
+int vfs_mknod(int dirfd, const char *path, umode_t mode, dev_t dev,
+              struct path *out)
+{
     struct path parent = {0};
     struct dentry *dentry;
     struct inode *dir;
     int ret;
+
+    dentry = start_create(dirfd, path, &parent);
+    if (IS_ERR(dentry))
+        return PTR_ERR(dentry);
+    dir = parent.dentry->d_inode;
+    ret =
+        dir->i_ops->mknod ? dir->i_ops->mknod(dir, dentry, mode, dev) : -EPERM;
+    if (!ret && out) {
+        out->mnt = parent.mnt;
+        out->dentry = dentry;
+        path_get(out);
+    }
+    end_creating(&parent, dentry);
+    return ret;
+}
+
+DEFINE_SYSCALL(mknodat, int, dirfd, const char *, upath, umode_t, mode, dev_t,
+               dev)
+{
+    char *path __free(kfree) = NULL;
 
     switch (mode & S_IFMT) {
     case S_IFCHR:
@@ -393,14 +439,7 @@ DEFINE_SYSCALL(mknodat, int, dirfd, const char *, upath, umode_t, mode,
     path = get_pathname(upath);
     if (IS_ERR(path))
         return PTR_ERR(move(path));
-    dentry = start_creating(dirfd, path, false, &parent);
-    if (IS_ERR(dentry))
-        return PTR_ERR(dentry);
-    dir = parent.dentry->d_inode;
-    ret =
-        dir->i_ops->mknod ? dir->i_ops->mknod(dir, dentry, mode, dev) : -EPERM;
-    end_creating(&parent, dentry);
-    return ret;
+    return vfs_mknod(dirfd, path, mode, dev, NULL);
 }
 
 DEFINE_SYSCALL(mkdirat, int, dirfd, const char *, upath)
@@ -414,7 +453,7 @@ DEFINE_SYSCALL(mkdirat, int, dirfd, const char *, upath)
 
     if (IS_ERR(path))
         return PTR_ERR(move(path));
-    dentry = start_creating(dirfd, path, true, &parent);
+    dentry = start_create_dir(dirfd, path, &parent);
     if (IS_ERR(dentry))
         return PTR_ERR(dentry);
     dir = parent.dentry->d_inode;
@@ -503,8 +542,8 @@ out:
     return ret;
 }
 
-DEFINE_SYSCALL(symlinkat, const char *, utarget, int, dirfd,
-               const char *, upath)
+DEFINE_SYSCALL(symlinkat, const char *, utarget, int, dirfd, const char *,
+               upath)
 {
     char *target __free(kfree) = get_pathname(utarget);
     char *path __free(kfree) = NULL;
@@ -520,7 +559,7 @@ DEFINE_SYSCALL(symlinkat, const char *, utarget, int, dirfd,
     path = get_pathname(upath);
     if (IS_ERR(path))
         return PTR_ERR(move(path));
-    dentry = start_creating(dirfd, path, false, &parent);
+    dentry = start_create(dirfd, path, &parent);
     if (IS_ERR(dentry))
         return PTR_ERR(dentry);
     dir = parent.dentry->d_inode;
@@ -530,8 +569,8 @@ DEFINE_SYSCALL(symlinkat, const char *, utarget, int, dirfd,
     return ret;
 }
 
-DEFINE_SYSCALL(linkat, int, oldfd, const char *, uold, int, newfd,
-               const char *, unew, unsigned int, flags)
+DEFINE_SYSCALL(linkat, int, oldfd, const char *, uold, int, newfd, const char *,
+               unew, unsigned int, flags)
 {
     unsigned int lookup = 0;
     char *old __free(kfree) = NULL;
@@ -558,7 +597,7 @@ DEFINE_SYSCALL(linkat, int, oldfd, const char *, uold, int, newfd,
     ret = vfs_lookup(oldfd, old, lookup, &source);
     if (ret)
         return ret;
-    dentry = start_creating(newfd, new, false, &parent);
+    dentry = start_create(newfd, new, &parent);
     if (IS_ERR(dentry)) {
         ret = PTR_ERR(dentry);
         goto out;
@@ -767,8 +806,8 @@ out:
     return ret;
 }
 
-DEFINE_SYSCALL(readlinkat, int, dirfd, const char *, upath, char *, ubuf,
-               int, bufsiz)
+DEFINE_SYSCALL(readlinkat, int, dirfd, const char *, upath, char *, ubuf, int,
+               bufsiz)
 {
     char *path __free(kfree) = NULL;
     char *buf __free(kfree) = NULL;
@@ -1043,8 +1082,8 @@ static int fill_stat(struct inode *inode, void *ustat)
     return 0;
 }
 
-DEFINE_SYSCALL(newfstatat, int, dirfd, const char *, upath, void *, ustat,
-               int, flags)
+DEFINE_SYSCALL(newfstatat, int, dirfd, const char *, upath, void *, ustat, int,
+               flags)
 {
     unsigned int lookup = flags & AT_SYMLINK_NOFOLLOW ? 0 : PATH_FOLLOW;
     struct path resolved = {0};
@@ -1326,8 +1365,8 @@ DEFINE_SYSCALL(read, unsigned int, fd, void *, buffer, size_t, len)
     return file_read(file, &iov);
 }
 
-DEFINE_SYSCALL(pread64, unsigned int, fd, void *, buffer, size_t, len,
-               loff_t, offset)
+DEFINE_SYSCALL(pread64, unsigned int, fd, void *, buffer, size_t, len, loff_t,
+               offset)
 {
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct kiocb iocb = {.file = file, .pos = offset};
@@ -1359,8 +1398,8 @@ DEFINE_SYSCALL(write, unsigned int, fd, void *, buffer, size_t, len)
     return file_write(file, &iov);
 }
 
-DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len,
-               loff_t, offset)
+DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len, loff_t,
+               offset)
 {
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct kiocb iocb = {.file = file, .pos = offset};
