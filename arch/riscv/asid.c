@@ -13,18 +13,22 @@
 static_assert(CONFIG_NR_CPUS <= 64,
               "ASID CPU masks require CONFIG_NR_CPUS <= 64");
 
+struct rvasid_cpu {
+    uint64_t active;
+} __aligned(SMP_CACHE_BYTES);
+
 struct rvasid {
     unsigned long nr_asids;
-    spinlock_t lock;
     uint64_t generation;
-    DECLARE_BITMAP(bitmap, MAX_ASIDS);
+    spinlock_t lock __aligned(SMP_CACHE_BYTES);
     unsigned long cursor;
-    uint64_t active[CONFIG_NR_CPUS];
-    uint64_t reserved[CONFIG_NR_CPUS];
     uint64_t flush_pending;
+    uint64_t reserved[CONFIG_NR_CPUS];
+    DECLARE_BITMAP(bitmap, MAX_ASIDS);
 };
 
 static struct rvasid rvasid;
+static struct rvasid_cpu rvasid_cpus[CONFIG_NR_CPUS];
 
 static int asid_init(void)
 {
@@ -58,11 +62,17 @@ bool asid_enabled(void)
     return rvasid.nr_asids != 0;
 }
 
-static bool consume_flush_pending(unsigned int cpu)
+static bool asid_reuse_reserved(uint64_t ctx, uint64_t new_ctx)
 {
-    uint64_t bit = 1ULL << cpu;
+    bool hit = false;
 
-    return (fetch_and(&rvasid.flush_pending, ~bit) & bit) != 0;
+    for (unsigned int c = 0; c < nr_cpus; ++c) {
+        if (rvasid.reserved[c] == ctx) {
+            rvasid.reserved[c] = new_ctx;
+            hit = true;
+        }
+    }
+    return hit;
 }
 
 static uint64_t asid_rollover_locked(void)
@@ -78,14 +88,14 @@ static uint64_t asid_rollover_locked(void)
     bitmap_zero(rvasid.bitmap, rvasid.nr_asids);
     set_bit(0, rvasid.bitmap);
     for (unsigned int c = 0; c < nr_cpus; ++c) {
-        uint64_t active = xchg(&rvasid.active[c], 0);
+        uint64_t active = xchg(&rvasid_cpus[c].active, 0);
 
         if (active)
             rvasid.reserved[c] = active;
         if (rvasid.reserved[c])
             set_bit(rvasid.reserved[c] & mask, rvasid.bitmap);
     }
-    store_release(&rvasid.flush_pending, all_cpus);
+    rvasid.flush_pending = all_cpus;
     rvasid.cursor = 1;
     return gen;
 }
@@ -95,37 +105,45 @@ static uint64_t asid_alloc_locked(struct pmap *pmap, unsigned int cpu,
 {
     uint64_t mask = rvasid.nr_asids - 1;
     uint64_t ctx = load_relaxed(&pmap->context.asid);
-    uint64_t gen = load_relaxed(&rvasid.generation);
+    uint64_t gen = rvasid.generation;
+    uint64_t bit = 1ULL << cpu;
 
     if (!ctx || ((ctx ^ gen) & ~mask) != 0) {
-        unsigned long idx =
-            find_next_zero_bit(rvasid.bitmap, rvasid.nr_asids, rvasid.cursor);
+        uint64_t reused = gen | (ctx & mask);
 
-        if (idx >= rvasid.nr_asids) {
-            gen = asid_rollover_locked();
-            idx = find_next_zero_bit(rvasid.bitmap, rvasid.nr_asids, 1);
+        if (ctx && asid_reuse_reserved(ctx, reused)) {
+            ctx = reused;
+        } else {
+            unsigned long idx = find_next_zero_bit(
+                rvasid.bitmap, rvasid.nr_asids, rvasid.cursor);
+
+            if (idx >= rvasid.nr_asids) {
+                gen = asid_rollover_locked();
+                idx = find_next_zero_bit(rvasid.bitmap, rvasid.nr_asids, 1);
+            }
+            set_bit(idx, rvasid.bitmap);
+            rvasid.cursor = idx + 1;
+            ctx = gen | idx;
         }
-        set_bit(idx, rvasid.bitmap);
-        rvasid.cursor = idx + 1;
-        ctx = gen | idx;
-        store_relaxed(&pmap->context.asid, ctx);
+        store_release(&pmap->context.asid, ctx);
     }
-    store_relaxed(&rvasid.active[cpu], ctx);
+    store_relaxed(&rvasid_cpus[cpu].active, ctx);
     rvasid.reserved[cpu] = 0;
-    *flush = consume_flush_pending(cpu);
+    *flush = (rvasid.flush_pending & bit) != 0;
+    rvasid.flush_pending &= ~bit;
     return ctx;
 }
 
 static uint64_t asid_get(struct pmap *pmap, unsigned int cpu, bool *flush)
 {
     uint64_t mask = rvasid.nr_asids - 1;
-    uint64_t old = load_relaxed(&rvasid.active[cpu]);
+    uint64_t old = load_relaxed(&rvasid_cpus[cpu].active);
     uint64_t ctx = load_relaxed(&pmap->context.asid);
-    uint64_t gen = load_relaxed(&rvasid.generation);
+    uint64_t gen = load_acquire(&rvasid.generation);
 
     if (old && ctx && ((ctx ^ gen) & ~mask) == 0 &&
-        cmpxchg(&rvasid.active[cpu], old, ctx) == old) {
-        *flush = consume_flush_pending(cpu);
+        cmpxchg(&rvasid_cpus[cpu].active, old, ctx) == old) {
+        *flush = false;
         return ctx;
     }
 
@@ -143,15 +161,17 @@ bool asid_switch(struct pmap *next)
         return false;
     if (!next) {
         csr_write(satp, SATP_SV39 | (kernel_pgd >> PAGE_SHIFT));
-        store_release(&rvasid.active[cpu], 0);
+        store_release(&rvasid_cpus[cpu].active, 0);
         return true;
     }
 
     bool need_flush = false;
     uint64_t ctx = asid_get(next, cpu, &need_flush);
     uint64_t asid = ctx & (rvasid.nr_asids - 1);
+    uint64_t bit = 1ULL << cpu;
 
-    (void)fetch_or(&next->cpus, 1ULL << cpu);
+    if (!(load_relaxed(&next->cpus) & bit))
+        (void)fetch_or(&next->cpus, bit);
     csr_write(satp, SATP_SV39 | (asid << SATP_ASID_SHIFT) |
                         (next->pgd >> PAGE_SHIFT));
     if (need_flush)
@@ -166,7 +186,7 @@ uint16_t asid_of(struct pmap *pmap)
 
     uint64_t mask = rvasid.nr_asids - 1;
     uint64_t ctx = load_relaxed(&pmap->context.asid);
-    uint64_t gen = load_relaxed(&rvasid.generation);
+    uint64_t gen = load_acquire(&rvasid.generation);
 
     if (!ctx || ((ctx ^ gen) & ~mask) != 0)
         return 0;
