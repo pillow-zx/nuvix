@@ -435,11 +435,9 @@ static struct task *sched_prepare_switch_locked(struct rq *rq)
     next->acct_stamp = now;
 
     mm = next->mm;
-    if (mm != rq->active_mm) {
-        if (mm)
-            mm_grab(mm);
-        pmap_switch(rq->active_mm ? &rq->active_mm->pmap : NULL,
-                    mm ? &mm->pmap : NULL);
+    if (mm && mm != rq->active_mm) {
+        mm_grab(mm);
+        pmap_switch(rq->active_mm ? &rq->active_mm->pmap : NULL, &mm->pmap);
         rq->prev_mm = rq->active_mm;
         rq->active_mm = mm;
     }
