@@ -930,37 +930,37 @@ DEFINE_SYSCALL(flock, unsigned int, fd, unsigned int, cmd)
 DEFINE_SYSCALL(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
 {
     struct fdtable *fdt = current->fdtable;
-    struct file *file __free(fput) = fd_open_raw(fdt, fd);
+    struct file *file __free(fput) = NULL;
+
+    if (cmd == F_GETFD)
+        return fd_get_cloexec(fdt, fd);
+    if (cmd == F_SETFD)
+        return fd_set_cloexec(fdt, fd, arg & FD_CLOEXEC);
+
+    file = fd_open_raw(fdt, fd);
 
     if (!file)
         return -EBADF;
     if ((READ_ONCE(file->f_flags) & O_PATH) && cmd != F_DUPFD &&
-        cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD &&
-        cmd != F_GETFL)
+        cmd != F_DUPFD_CLOEXEC && cmd != F_GETFL)
         return -EBADF;
 
     switch (cmd) {
     case F_DUPFD:
     case F_DUPFD_CLOEXEC: {
-        int min = (int)arg;
-        rlim_t limit = proc_rlimit(current->proc, RLIMIT_NOFILE);
+        rlim_t limit =
+            MIN(proc_rlimit(current->proc, RLIMIT_NOFILE), (rlim_t)NR_OPEN_MAX);
         int newfd;
 
-        if (min < 0 || (uint64_t)min >= limit ||
-            (unsigned long)min >= BITS_PER_LONG)
+        if (arg >= limit)
             return -EINVAL;
-        newfd = fd_alloc_from(fdt, (unsigned long)min);
+        newfd = fd_alloc_from(fdt, arg);
         if (newfd < 0)
             return newfd;
         fd_install(fdt, (unsigned long)newfd, move(file),
                    cmd == F_DUPFD_CLOEXEC);
         return newfd;
     }
-    case F_GETFD:
-        return fd_test_cloexec(fdt, fd) ? FD_CLOEXEC : 0;
-    case F_SETFD:
-        fd_set_cloexec(fdt, fd, arg & FD_CLOEXEC);
-        return 0;
     case F_GETFL:
         return READ_ONCE(file->f_flags);
     case F_SETFL: {

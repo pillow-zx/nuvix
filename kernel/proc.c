@@ -1,5 +1,5 @@
 #include <nuvix/proc.h>
-#include <nuvix/bitops.h>
+#include <nuvix/fdtable.h>
 #include <nuvix/completion.h>
 #include <nuvix/errno.h>
 #include <nuvix/layout.h>
@@ -14,7 +14,8 @@ static void proc_init_rlim(struct proc *proc)
     proc->rlim[RLIMIT_STACK] = (struct rlimit64){USTACK_SIZE, RLIM64_INFINITY};
     proc->rlim[RLIMIT_CORE] = (struct rlimit64){0, RLIM64_INFINITY};
     proc->rlim[RLIMIT_NPROC] = (struct rlimit64){PID_MAX, PID_MAX};
-    proc->rlim[RLIMIT_NOFILE] = (struct rlimit64){BITS_PER_LONG, BITS_PER_LONG};
+    proc->rlim[RLIMIT_NOFILE] =
+        (struct rlimit64){NR_OPEN_RLIMIT, NR_OPEN_RLIMIT};
     proc->rlim[RLIMIT_MEMLOCK] = (struct rlimit64){64 * 1024, 64 * 1024};
     proc->rlim[RLIMIT_SIGPENDING] = (struct rlimit64){64, 64};
     proc->rlim[RLIMIT_MSGQUEUE] = (struct rlimit64){819200, 819200};

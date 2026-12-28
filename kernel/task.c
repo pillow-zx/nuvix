@@ -770,7 +770,7 @@ DEFINE_SYSCALL(prlimit64, pid_t, pid, unsigned int, resource,
             return -EFAULT;
         if (new_rlim.rlim_cur > new_rlim.rlim_max)
             return -EINVAL;
-        if (resource == RLIMIT_NOFILE && new_rlim.rlim_max > BITS_PER_LONG)
+        if (resource == RLIMIT_NOFILE && new_rlim.rlim_max > NR_OPEN_MAX)
             return -EPERM;
     }
 

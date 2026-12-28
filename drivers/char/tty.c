@@ -531,7 +531,12 @@ int init_stdio(struct fdtable *fdt)
     if (IS_ERR(error))
         return PTR_ERR(move(error));
 
-    fdt->bitmap = BIT(stdin) | BIT(stdout) | BIT(stderr);
+    int infd = fd_alloc(fdt);
+    int outfd = fd_alloc(fdt);
+    int errfd = fd_alloc(fdt);
+
+    Assert(infd == stdin && outfd == stdout && errfd == stderr,
+           "init_stdio expects an empty fdtable\n");
     fd_install(fdt, stdin, move(input), false);
     fd_install(fdt, stdout, move(output), false);
     fd_install(fdt, stderr, move(error), false);
