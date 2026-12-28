@@ -112,6 +112,9 @@ static int tmpfs_open(struct super_block *sb, unsigned int flags)
     tsb->max_inodes = half;
 
     sb->s_magic = TMPFS_MAGIC;
+    sb->s_time_min = -INT64_MAX - 1;
+    sb->s_time_max = INT64_MAX;
+    sb->s_time_gran = 1;
     sb->s_private = tsb;
     sb->s_ops = &tmpfs_super_operations;
 

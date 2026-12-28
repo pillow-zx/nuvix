@@ -54,6 +54,7 @@ static ssize_t tmpfs_commit(struct mapping *m, loff_t pos, struct kiov *iov,
     if (copied) {
         loff_t end = pos + (loff_t)copied;
 
+        inode_update(inode, ATTR_MTIME | ATTR_CTIME);
         if (end > inode->i_size)
             inode->i_size = end;
     } else if (inode->i_blocks != old_blocks) {
@@ -69,7 +70,17 @@ out:
     return ret ? ret : (ssize_t)copied;
 }
 
+static int tmpfs_mkwrite(struct mapping *m, uint64_t index)
+{
+    struct inode *inode = container_of(m, struct inode, i_mapping);
+
+    (void)index;
+    inode_update(inode, ATTR_MTIME | ATTR_CTIME);
+    return 0;
+}
+
 const struct mapping_operations tmpfs_mapping_operations = {
+    .mkwrite = tmpfs_mkwrite,
     .read = tmpfs_read,
     .commit = tmpfs_commit,
 };

@@ -521,13 +521,13 @@ int init_stdio(struct fdtable *fdt)
     struct file *output __free(fput) = NULL;
     struct file *error __free(fput) = NULL;
 
-    input = vfs_open(AT_FDCWD, "/dev/console", O_RDONLY);
+    input = vfs_open(AT_FDCWD, "/dev/console", O_RDONLY, 0);
     if (IS_ERR(input))
         return PTR_ERR(move(input));
-    output = vfs_open(AT_FDCWD, "/dev/console", O_WRONLY);
+    output = vfs_open(AT_FDCWD, "/dev/console", O_WRONLY, 0);
     if (IS_ERR(output))
         return PTR_ERR(move(output));
-    error = vfs_open(AT_FDCWD, "/dev/console", O_WRONLY);
+    error = vfs_open(AT_FDCWD, "/dev/console", O_WRONLY, 0);
     if (IS_ERR(error))
         return PTR_ERR(move(error));
 

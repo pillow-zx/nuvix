@@ -105,7 +105,7 @@ static struct unixsock *unix_lookup_peer(const struct sockaddr_storage *addr,
     if (ret)
         return ERR_PTR(ret);
 
-    ret = vfs_lookup(AT_FDCWD, name, PATH_FOLLOW, &path);
+    ret = vfs_look(name, &path);
     if (ret)
         return ERR_PTR(ret);
 

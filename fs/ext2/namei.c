@@ -26,18 +26,36 @@ struct dentry *ext2_lookup(struct inode *dir, struct dentry *dentry)
     return dentry;
 }
 
-int ext2_create(struct inode *dir, struct dentry *dentry)
+static int ext2_add_link(struct inode *dir, struct dentry *dentry,
+                         struct inode *inode)
+{
+    struct cache_page *dp __free(cache_page) = NULL;
+    uint32_t off;
+    int ret;
+
+    dp = ext2_get_inode_page(dir, &off);
+    if (IS_ERR(dp))
+        return PTR_ERR(move(dp));
+    ret = ext2_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
+    if (!ret) {
+        inode_update(dir, ATTR_MTIME | ATTR_CTIME);
+        ext2_write_inode(dir, dp, off);
+    }
+    return ret;
+}
+
+int ext2_create(struct inode *dir, struct dentry *dentry, umode_t mode)
 {
     struct inode *inode __free(iput) = NULL;
     int ret;
 
     assert_mutex_locked(&dir->i_mutex);
-    inode = ext2_alloc_inode(dir, S_IFREG);
+    inode = ext2_alloc_inode(dir, S_IFREG | mode);
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
 
     mutex_lock(&inode->i_mutex);
-    ret = ext2_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
+    ret = ext2_add_link(dir, dentry, inode);
     if (ret)
         inode->i_nlink = 0;
     mutex_unlock(&inode->i_mutex);
@@ -75,7 +93,7 @@ int ext2_mknod(struct inode *dir, struct dentry *dentry, umode_t mode, dev_t dev
             ext2_i(inode)->data[1] = dev;
     }
     ext2_write_inode(inode, ip, off);
-    ret = ext2_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
+    ret = ext2_add_link(dir, dentry, inode);
 out:
     if (ret)
         inode->i_nlink = 0;
@@ -85,7 +103,8 @@ out:
     return ret;
 }
 
-struct dentry *ext2_mkdir(struct inode *dir, struct dentry *dentry)
+struct dentry *ext2_mkdir(struct inode *dir, struct dentry *dentry,
+                          umode_t mode)
 {
     struct cache_page *dp __free(cache_page) = NULL;
     struct cache_page *ip __free(cache_page) = NULL;
@@ -100,7 +119,7 @@ struct dentry *ext2_mkdir(struct inode *dir, struct dentry *dentry)
     dp = ext2_get_inode_page(dir, &doff);
     if (IS_ERR(dp))
         return ERR_PTR(PTR_ERR(move(dp)));
-    inode = ext2_alloc_inode(dir, S_IFDIR);
+    inode = ext2_alloc_inode(dir, S_IFDIR | mode);
     if (IS_ERR(inode))
         return ERR_PTR(PTR_ERR(move(inode)));
 
@@ -116,6 +135,7 @@ struct dentry *ext2_mkdir(struct inode *dir, struct dentry *dentry)
         ret = ext2_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
     if (!ret) {
         dir->i_nlink++;
+        inode_update(dir, ATTR_MTIME | ATTR_CTIME);
         ext2_write_inode(dir, dp, doff);
         ext2_write_inode(inode, ip, ioff);
     }
@@ -134,11 +154,16 @@ int ext2_unlink(struct inode *dir, struct dentry *dentry)
     struct inode *inode = dentry->d_inode;
     struct cache_page *ip __free(cache_page) = NULL;
     struct cache_page *cp __free(cache_page) = NULL;
+    struct cache_page *dp __free(cache_page) = NULL;
+    uint32_t doff;
     uint32_t ioff;
     uint32_t off;
 
     assert_mutex_locked(&dir->i_mutex);
     assert_mutex_locked(&inode->i_mutex);
+    dp = ext2_get_inode_page(dir, &doff);
+    if (IS_ERR(dp))
+        return PTR_ERR(move(dp));
     ip = ext2_get_inode_page(inode, &ioff);
     if (IS_ERR(ip))
         return PTR_ERR(move(ip));
@@ -147,7 +172,10 @@ int ext2_unlink(struct inode *dir, struct dentry *dentry)
         return PTR_ERR(move(cp));
 
     ext2_delete_dirent(dir, cp, off);
+    inode_update(dir, ATTR_MTIME | ATTR_CTIME);
+    inode_update(inode, ATTR_CTIME);
     inode->i_nlink--;
+    ext2_write_inode(dir, dp, doff);
     ext2_write_inode(inode, ip, ioff);
     return 0;
 }
@@ -179,6 +207,8 @@ int ext2_rmdir(struct inode *dir, struct dentry *dentry)
         return PTR_ERR(move(cp));
 
     ext2_delete_dirent(dir, cp, off);
+    inode_update(dir, ATTR_MTIME | ATTR_CTIME);
+    inode_update(inode, ATTR_CTIME);
     inode->i_nlink = 0;
     inode->i_size = 0;
     dir->i_nlink--;
@@ -201,7 +231,7 @@ int ext2_symlink(struct inode *dir, struct dentry *dentry, const char *target)
     assert_mutex_locked(&dir->i_mutex);
     if (len >= sbi->block_size)
         return -ENAMETOOLONG;
-    inode = ext2_alloc_inode(dir, S_IFLNK);
+    inode = ext2_alloc_inode(dir, S_IFLNK | 0777);
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
 
@@ -230,7 +260,7 @@ int ext2_symlink(struct inode *dir, struct dentry *dentry, const char *target)
     }
     inode->i_size = len;
     ext2_write_inode(inode, ip, ioff);
-    ret = ext2_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
+    ret = ext2_add_link(dir, dentry, inode);
 out:
     if (ret)
         inode->i_nlink = 0;
@@ -296,11 +326,12 @@ int ext2_link(struct dentry *old_dentry, struct inode *dir,
     ip = ext2_get_inode_page(inode, &off);
     if (IS_ERR(ip))
         return PTR_ERR(move(ip));
-    ret = ext2_add_dirent(dir, dentry->d_name, dentry->d_nlen, inode);
+    ret = ext2_add_link(dir, dentry, inode);
     if (ret)
         return ret;
 
     inode->i_nlink++;
+    inode_update(inode, ATTR_CTIME);
     ext2_write_inode(inode, ip, off);
     ihold(inode);
     dentry->d_inode = inode;
@@ -316,6 +347,7 @@ int ext2_rename(struct inode *old_dir, struct dentry *old_dentry,
     struct cache_page *old_cp __free(cache_page) = NULL;
     struct cache_page *new_cp __free(cache_page) = NULL;
     struct cache_page *dotdot __free(cache_page) = NULL;
+    struct cache_page *ip __free(cache_page) = NULL;
     struct cache_page *old_ip __free(cache_page) = NULL;
     struct cache_page *new_ip __free(cache_page) = NULL;
     struct cache_page *victim_ip __free(cache_page) = NULL;
@@ -323,6 +355,7 @@ int ext2_rename(struct inode *old_dir, struct dentry *old_dentry,
     uint32_t old_off;
     uint32_t new_off;
     uint32_t dotdot_off;
+    uint32_t ioff;
     uint32_t old_ioff;
     uint32_t new_ioff;
     uint32_t victim_ioff;
@@ -343,13 +376,18 @@ int ext2_rename(struct inode *old_dir, struct dentry *old_dentry,
         } else if (old_dir != new_dir && new_dir->i_nlink >= EXT2_LINK_MAX) {
             return -EMLINK;
         }
-        old_ip = ext2_get_inode_page(old_dir, &old_ioff);
-        if (IS_ERR(old_ip))
-            return PTR_ERR(move(old_ip));
-        if (old_dir != new_dir) {
-            new_ip = ext2_get_inode_page(new_dir, &new_ioff);
-            if (IS_ERR(new_ip))
-                return PTR_ERR(move(new_ip));
+    }
+    ip = ext2_get_inode_page(inode, &ioff);
+    if (IS_ERR(ip))
+        return PTR_ERR(move(ip));
+    old_ip = ext2_get_inode_page(old_dir, &old_ioff);
+    if (IS_ERR(old_ip))
+        return PTR_ERR(move(old_ip));
+    if (old_dir != new_dir) {
+        new_ip = ext2_get_inode_page(new_dir, &new_ioff);
+        if (IS_ERR(new_ip))
+            return PTR_ERR(move(new_ip));
+        if (is_dir) {
             dotdot = ext2_find_dirent(inode, "..", 2, &dotdot_off);
             if (IS_ERR(dotdot))
                 return PTR_ERR(move(dotdot));
@@ -375,6 +413,7 @@ int ext2_rename(struct inode *old_dir, struct dentry *old_dentry,
             victim->i_nlink = 0;
         else
             victim->i_nlink--;
+        inode_update(victim, ATTR_CTIME);
         ext2_write_inode(victim, victim_ip, victim_ioff);
     } else {
         ret = ext2_add_dirent(new_dir, new_dentry->d_name, new_dentry->d_nlen,
@@ -388,11 +427,17 @@ int ext2_rename(struct inode *old_dir, struct dentry *old_dentry,
             ext2_set_dirent(inode, dotdot, dotdot_off, new_dir);
             if (!victim)
                 new_dir->i_nlink++;
-            ext2_write_inode(new_dir, new_ip, new_ioff);
         }
         if (old_dir != new_dir || victim)
             old_dir->i_nlink--;
-        ext2_write_inode(old_dir, old_ip, old_ioff);
+    }
+    inode_update(inode, ATTR_CTIME);
+    ext2_write_inode(inode, ip, ioff);
+    inode_update(old_dir, ATTR_MTIME | ATTR_CTIME);
+    ext2_write_inode(old_dir, old_ip, old_ioff);
+    if (old_dir != new_dir) {
+        inode_update(new_dir, ATTR_MTIME | ATTR_CTIME);
+        ext2_write_inode(new_dir, new_ip, new_ioff);
     }
     return 0;
 }

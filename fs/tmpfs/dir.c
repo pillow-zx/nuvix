@@ -37,6 +37,7 @@ static int tmpfs_add_dirent(struct inode *dir, const char *name,
     memcpy(de->name, name, len);
     de->name[len] = '\0';
     list_add_tail(&de->list, &tmpfs_i(dir)->dir.entries);
+    inode_update(dir, ATTR_MTIME | ATTR_CTIME);
     return 0;
 }
 
@@ -71,13 +72,13 @@ static struct dentry *tmpfs_lookup(struct inode *dir, struct dentry *dentry)
     return dentry;
 }
 
-static int tmpfs_create(struct inode *dir, struct dentry *dentry)
+static int tmpfs_create(struct inode *dir, struct dentry *dentry, umode_t mode)
 {
     struct inode *inode __free(iput) = NULL;
     int ret;
 
     assert_mutex_locked(&dir->i_mutex);
-    inode = tmpfs_new_inode(dir->i_sb, S_IFREG | 0666, 0);
+    inode = tmpfs_new_inode(dir->i_sb, S_IFREG | mode, 0);
     if (IS_ERR(inode))
         return PTR_ERR(move(inode));
 
@@ -104,13 +105,14 @@ static int tmpfs_mknod(struct inode *dir, struct dentry *dentry, umode_t mode,
     return ret;
 }
 
-static struct dentry *tmpfs_mkdir(struct inode *dir, struct dentry *dentry)
+static struct dentry *tmpfs_mkdir(struct inode *dir, struct dentry *dentry,
+                                  umode_t mode)
 {
     struct inode *inode __free(iput) = NULL;
     int ret;
 
     assert_mutex_locked(&dir->i_mutex);
-    inode = tmpfs_new_inode(dir->i_sb, S_IFDIR | 0777, 0);
+    inode = tmpfs_new_inode(dir->i_sb, S_IFDIR | mode, 0);
     if (IS_ERR(inode))
         return ERR_PTR(PTR_ERR(move(inode)));
 
@@ -137,6 +139,8 @@ static int tmpfs_unlink(struct inode *dir, struct dentry *dentry)
         return -ENOENT;
 
     inode->i_nlink--;
+    inode_update(dir, ATTR_MTIME | ATTR_CTIME);
+    inode_update(inode, ATTR_CTIME);
     tmpfs_remove_dirent(de);
     return 0;
 }
@@ -157,6 +161,8 @@ static int tmpfs_rmdir(struct inode *dir, struct dentry *dentry)
 
     inode->i_nlink = 0;
     dir->i_nlink--;
+    inode_update(dir, ATTR_MTIME | ATTR_CTIME);
+    inode_update(inode, ATTR_CTIME);
     tmpfs_remove_dirent(de);
     return 0;
 }
@@ -215,6 +221,7 @@ static int tmpfs_link(struct dentry *old_dentry, struct inode *dir,
         return ret;
 
     inode->i_nlink++;
+    inode_update(inode, ATTR_CTIME);
     ihold(inode);
     dentry->d_inode = inode;
     return 0;
@@ -256,6 +263,8 @@ static int tmpfs_rename(struct inode *old_dir, struct dentry *old_dentry,
             victim->i_nlink = 0;
         else
             victim->i_nlink--;
+        inode_update(victim, ATTR_CTIME);
+        inode_update(new_dir, ATTR_MTIME | ATTR_CTIME);
         iput(victim);
     } else {
         ret = tmpfs_add_dirent(new_dir, new_dentry->d_name, new_dentry->d_nlen,
@@ -264,6 +273,9 @@ static int tmpfs_rename(struct inode *old_dir, struct dentry *old_dentry,
             return ret;
     }
 
+    inode_update(inode, ATTR_CTIME);
+    if (old_dir != new_dir)
+        inode_update(old_dir, ATTR_MTIME | ATTR_CTIME);
     tmpfs_remove_dirent(old_de);
     if (is_dir) {
         if (old_dir != new_dir) {
@@ -314,6 +326,7 @@ out:
 const struct inode_operations tmpfs_dir_inode_operations = {
     .lookup = tmpfs_lookup,
     .getattr = simple_getattr,
+    .setattr = tmpfs_setattr,
     .create = tmpfs_create,
     .mknod = tmpfs_mknod,
     .mkdir = tmpfs_mkdir,
@@ -326,6 +339,7 @@ const struct inode_operations tmpfs_dir_inode_operations = {
 
 const struct inode_operations tmpfs_symlink_inode_operations = {
     .getattr = simple_getattr,
+    .setattr = tmpfs_setattr,
     .readlink = tmpfs_readlink,
 };
 

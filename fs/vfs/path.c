@@ -35,6 +35,7 @@ struct fs_struct *fs_alloc(void)
         return NULL;
     refcount_set(&fs->refs, 1);
     spin_lock_init(&fs->lock);
+    fs->umask = 0022;
     return fs;
 }
 
@@ -42,8 +43,13 @@ struct fs_struct *fs_clone(struct fs_struct *src)
 {
     struct fs_struct *fs = fs_alloc();
 
-    if (fs)
-        fs->cwd = fs_get_cwd(src);
+    if (fs) {
+        spin_lock(&src->lock);
+        fs->cwd = src->cwd;
+        path_get(&fs->cwd);
+        fs->umask = src->umask;
+        spin_unlock(&src->lock);
+    }
     return fs;
 }
 
@@ -169,7 +175,7 @@ static int path_start(int dirfd, const char *name, struct path *result)
     return 0;
 }
 
-int vfs_lookup(int dirfd, const char *path, unsigned int flags,
+int vfs_lookup(int dirfd, const char *path, unsigned int flags, umode_t mode,
                struct path *result)
 {
     struct path cur = {0};
@@ -240,7 +246,8 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
                         ret = -EROFS;
                     else
                         ret = dir->i_ops->create
-                                  ? dir->i_ops->create(dir, next.dentry) : -EACCES;
+                                  ? dir->i_ops->create(dir, next.dentry, mode)
+                                  : -EACCES;
                 }
             }
             mutex_unlock(&dir->i_mutex);
@@ -275,6 +282,8 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags,
                 }
             }
             nr = inode->i_ops->readlink(inode, link, PATH_MAX - 1);
+            if (nr > 0)
+                vfs_update(&next);
             if (nr <= 0) {
                 ret = nr ? nr : -ENOENT;
                 goto out;
@@ -347,5 +356,5 @@ int vfs_lookparent(int dirfd, const char *path, struct path *parent,
         return -ENOMEM;
     memcpy(prefix, path, size);
     prefix[size] = '\0';
-    return vfs_lookup(dirfd, prefix, PATH_FOLLOW, parent);
+    return vfs_lookup(dirfd, prefix, PATH_FOLLOW, 0, parent);
 }

@@ -8,6 +8,7 @@ obj-y += fs/vfs/mount.c
 obj-y += fs/vfs/path.c
 obj-y += fs/vfs/dentry.c
 obj-y += fs/vfs/inode.c
+obj-y += fs/vfs/attr.c
 obj-y += fs/vfs/libfs.c
 
 obj-$(CONFIG_EXT2_FS) += fs/ext2/file.c

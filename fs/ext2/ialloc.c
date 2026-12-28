@@ -43,7 +43,7 @@ struct inode *ext2_alloc_inode(struct inode *dir, unsigned int mode)
     inode = i_alloc(sb);
     if (!inode)
         return ERR_PTR(-ENOMEM);
-    inode->i_mode = (mode & S_IFMT) | 0777;
+    inode->i_mode = mode;
     inode->i_nlink = 1;
     if (S_ISDIR(mode))
         inode->i_fops = &ext2_dir_operations;
@@ -123,6 +123,7 @@ out:
     mutex_lock(&ip->mutex);
     memset((char *)mapping_data(ip) + ioff, 0, sbi->inode_size);
     mutex_unlock(&ip->mutex);
+    inode_update(inode, ATTR_ATIME | ATTR_MTIME | ATTR_CTIME);
     ext2_write_inode(inode, ip, ioff);
     mutex_unlock(&inode->i_mutex);
     return move(inode);

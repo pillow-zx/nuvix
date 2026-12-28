@@ -18,6 +18,9 @@
 #define CLOCK_MONOTONIC_RAW   4
 #define CLOCK_REALTIME_COARSE 5
 
+#define UTIME_NOW             ((1L << 30) - 1)
+#define UTIME_OMIT            ((1L << 30) - 2)
+
 #define TIMER_ABSTIME         1
 
 struct timespec64 {

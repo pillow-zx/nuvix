@@ -20,11 +20,6 @@ DEFINE_SYSCALL(uname, struct utsname *, name)
     return 0;
 }
 
-DEFINE_SYSCALL(umask)
-{
-    return 0;
-}
-
 DEFINE_SYSCALL(getegid)
 {
     return 0;

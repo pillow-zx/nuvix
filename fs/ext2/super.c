@@ -114,6 +114,9 @@ static int ext2_open(struct super_block *sb, unsigned int flags)
     }
     sb->s_magic = EXT2_SUPER_MAGIC;
     sb->s_maxbytes = UINT32_MAX;
+    sb->s_time_min = -INT32_MAX - 1;
+    sb->s_time_max = INT32_MAX;
+    sb->s_time_gran = NSEC_PER_SEC;
     sb->s_private = sbi;
     sb->s_ops = &ext2_super_operations;
 

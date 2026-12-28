@@ -32,7 +32,10 @@ void vfs_close_super(struct super_block *sb, unsigned int flags);
 
 char *get_pathname(const char *upath);
 
-struct file *vfs_open(int dirfd, const char *path, unsigned long flags);
+int vfs_setattr(const struct path *path, struct iattr *attr);
+void vfs_update(const struct path *path);
+
+struct file *vfs_open(int dirfd, const char *path, unsigned long flags, umode_t mode);
 struct file *vfs_open_exec(const char *path);
 int vfs_mknod(int dirfd, const char *path, umode_t mode, dev_t dev, struct path *out);
 

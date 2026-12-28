@@ -219,6 +219,9 @@ DEFINE_SYSCALL(mmap, vaddr_t, addr, size_t, len, unsigned long, prot,
             goto out;
         }
     }
+    if (vma->file && vma->file->f_path.dentry &&
+        S_ISREG(vma->file->f_inode->i_mode))
+        vfs_update(&vma->file->f_path);
     keep(vma);
     ret = addr;
 out:

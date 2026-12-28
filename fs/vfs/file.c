@@ -55,7 +55,13 @@ static struct file *file_open_path(struct path resolved, unsigned int flags,
     return move(file);
 }
 
-struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
+static inline umode_t apply_umask(umode_t mode)
+{
+    return (mode & 07777) & ~READ_ONCE(current->fs->umask);
+}
+
+struct file *vfs_open(int dirfd, const char *path, unsigned long flags,
+                      umode_t mode)
 {
     struct path resolved = {0};
     struct file *file;
@@ -81,12 +87,13 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
 
     lookup = flags & O_NOFOLLOW ? 0 : PATH_FOLLOW;
     if (flags & O_CREAT) {
+        mode = apply_umask(mode);
         lookup |= PATH_CREATE;
         if (flags & O_EXCL)
             lookup |= PATH_EXCL;
     }
 
-    ret = vfs_lookup(dirfd, path, lookup, &resolved);
+    ret = vfs_lookup(dirfd, path, lookup, mode, &resolved);
     if (ret)
         return ERR_PTR(ret);
 
@@ -136,10 +143,9 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags)
         return file;
 
     if ((flags & O_TRUNC) && S_ISREG(inode->i_mode)) {
-        struct iattr attr = {.ia_valid = ATTR_SIZE, .ia_size = 0};
+        struct iattr attr = {.ia_valid = ATTR_SIZE | ATTR_MTIME | ATTR_CTIME};
 
-        ret = inode->i_ops->setattr ? inode->i_ops->setattr(inode, &attr)
-                                    : -EOPNOTSUPP;
+        ret = vfs_setattr(&file->f_path, &attr);
         if (ret) {
             fput(file);
             return ERR_PTR(ret);
@@ -159,7 +165,7 @@ struct file *vfs_open_exec(const char *path)
     struct inode *inode;
     int ret;
 
-    ret = vfs_lookup(AT_FDCWD, path, PATH_FOLLOW, &resolved);
+    ret = vfs_look(path, &resolved);
     if (ret)
         return ERR_PTR(ret);
 
@@ -177,11 +183,17 @@ struct file *vfs_open_exec(const char *path)
 
 ssize_t vfs_read(struct kiocb *iocb, struct kiov *iov)
 {
+    ssize_t ret;
+
     if (!iocb->file->f_ops->read)
         return -EINVAL;
     if (!iov->count)
         return 0;
-    return iocb->file->f_ops->read(iocb, iov);
+    ret = iocb->file->f_ops->read(iocb, iov);
+    if (ret >= 0 && iocb->file->f_path.dentry &&
+        S_ISREG(iocb->file->f_inode->i_mode))
+        vfs_update(&iocb->file->f_path);
+    return ret;
 }
 
 ssize_t vfs_write(struct kiocb *iocb, struct kiov *iov)
@@ -281,7 +293,20 @@ void file_readahead_update(struct file *file, uint64_t idx, unsigned int nr,
     ra->next = idx + nr;
 }
 
-DEFINE_SYSCALL(openat, int, dirfd, const char *, upath, unsigned long, flags)
+DEFINE_SYSCALL(umask, int, mask)
+{
+    struct fs_struct *fs = current->fs;
+    unsigned int old;
+
+    spin_lock(&fs->lock);
+    old = fs->umask;
+    WRITE_ONCE(fs->umask, mask & 0777);
+    spin_unlock(&fs->lock);
+    return old;
+}
+
+DEFINE_SYSCALL(openat, int, dirfd, const char *, upath, unsigned long, flags,
+               umode_t, mode)
 {
     bool cloexec = flags & O_CLOEXEC;
     char *path __free(kfree) = get_pathname(upath);
@@ -293,7 +318,7 @@ DEFINE_SYSCALL(openat, int, dirfd, const char *, upath, unsigned long, flags)
     fd = fd_alloc(current->fdtable);
     if (fd < 0)
         return fd;
-    file = vfs_open(dirfd, path, flags);
+    file = vfs_open(dirfd, path, flags, mode);
     if (IS_ERR(file)) {
         fd_release(current->fdtable, fd);
         return PTR_ERR(move(file));
@@ -400,6 +425,7 @@ int vfs_mknod(int dirfd, const char *path, umode_t mode, dev_t dev,
     struct inode *dir;
     int ret;
 
+    mode = (mode & S_IFMT) | apply_umask(mode);
     dentry = start_create(dirfd, path, &parent);
     if (IS_ERR(dentry))
         return PTR_ERR(dentry);
@@ -434,15 +460,13 @@ DEFINE_SYSCALL(mknodat, int, dirfd, const char *, upath, umode_t, mode, dev_t,
     default:
         return -EINVAL;
     }
-    mode &= S_IFMT | 07777;
-
     path = get_pathname(upath);
     if (IS_ERR(path))
         return PTR_ERR(move(path));
     return vfs_mknod(dirfd, path, mode, dev, NULL);
 }
 
-DEFINE_SYSCALL(mkdirat, int, dirfd, const char *, upath)
+DEFINE_SYSCALL(mkdirat, int, dirfd, const char *, upath, umode_t, mode)
 {
     char *path __free(kfree) = get_pathname(upath);
     struct path parent = {0};
@@ -460,7 +484,7 @@ DEFINE_SYSCALL(mkdirat, int, dirfd, const char *, upath)
     if (!dir->i_ops->mkdir) {
         ret = -EPERM;
     } else {
-        created = dir->i_ops->mkdir(dir, dentry);
+        created = dir->i_ops->mkdir(dir, dentry, apply_umask(mode));
         ret = IS_ERR(created) ? PTR_ERR(created) : 0;
     }
     end_creating(&parent, dentry);
@@ -594,7 +618,7 @@ DEFINE_SYSCALL(linkat, int, oldfd, const char *, uold, int, newfd, const char *,
     new = get_pathname(unew);
     if (IS_ERR(new))
         return PTR_ERR(move(new));
-    ret = vfs_lookup(oldfd, old, lookup, &source);
+    ret = vfs_lookup(oldfd, old, lookup, 0, &source);
     if (ret)
         return ret;
     dentry = start_create(newfd, new, &parent);
@@ -820,7 +844,7 @@ DEFINE_SYSCALL(readlinkat, int, dirfd, const char *, upath, char *, ubuf, int,
     path = get_pathname(upath);
     if (IS_ERR(path))
         return PTR_ERR(move(path));
-    ret = vfs_lookup(dirfd, path, PATH_EMPTY, &resolved);
+    ret = vfs_lookup(dirfd, path, PATH_EMPTY, 0, &resolved);
     if (ret)
         return ret;
     inode = resolved.dentry->d_inode;
@@ -835,6 +859,8 @@ DEFINE_SYSCALL(readlinkat, int, dirfd, const char *, upath, char *, ubuf, int,
         goto out;
     }
     ret = inode->i_ops->readlink(inode, buf, bufsiz);
+    if (ret >= 0)
+        vfs_update(&resolved);
     if (ret >= 0 && copy_to_user(ubuf, buf, ret))
         ret = -EFAULT;
 out:
@@ -1107,7 +1133,7 @@ DEFINE_SYSCALL(newfstatat, int, dirfd, const char *, upath, void *, ustat, int,
 
     if (flags & AT_EMPTY_PATH)
         lookup |= PATH_EMPTY;
-    ret = vfs_lookup(dirfd, path, lookup, &resolved);
+    ret = vfs_lookup(dirfd, path, lookup, 0, &resolved);
     if (ret)
         return ret;
 
@@ -1158,7 +1184,7 @@ DEFINE_SYSCALL(statfs, const char *, upath, void *, ubuf)
     if (IS_ERR(path))
         return PTR_ERR(move(path));
 
-    ret = vfs_lookup(AT_FDCWD, path, PATH_FOLLOW, &resolved);
+    ret = vfs_look(path, &resolved);
     if (ret)
         return ret;
 
@@ -1179,7 +1205,8 @@ DEFINE_SYSCALL(fstatfs, unsigned int, fd, void *, ubuf)
 
 DEFINE_SYSCALL(ftruncate, unsigned int, fd, loff_t, len)
 {
-    struct iattr attr = {.ia_valid = ATTR_SIZE, .ia_size = len};
+    struct iattr attr = {.ia_valid = ATTR_SIZE | ATTR_MTIME | ATTR_CTIME,
+                         .ia_size = len};
     struct file *file __free(fput) = fd_open(current->fdtable, fd);
     struct inode *inode;
 
@@ -1191,13 +1218,7 @@ DEFINE_SYSCALL(ftruncate, unsigned int, fd, loff_t, len)
 
     if (!S_ISREG(inode->i_mode) || !FILE_WRITE(file))
         return -EINVAL;
-    if (!(file->f_path.mnt->flags & MNT_WRITE))
-        return -EROFS;
-
-    if (!inode->i_ops->setattr)
-        return -ENOTSUPP;
-
-    return inode->i_ops->setattr(inode, &attr);
+    return vfs_setattr(&file->f_path, &attr);
 }
 
 DEFINE_SYSCALL(fsync, unsigned int, fd)
@@ -1292,6 +1313,8 @@ DEFINE_SYSCALL(getdents64, unsigned int, fd, char *, ubuf, size_t, count)
     ret = file->f_ops->readdir(file, &d.ctx);
     file->f_pos = d.ctx.pos;
     mutex_unlock(&file->f_pos_lock);
+    if (d.done || !ret)
+        vfs_update(&file->f_path);
 
     /*
      * Copied entries win over any error: f_pos already moved past them, so
@@ -1467,38 +1490,54 @@ DEFINE_SYSCALL(faccessat, int, dirfd, const char *, upath, int, mode)
     if (IS_ERR(path))
         return PTR_ERR(move(path));
 
-    ret = vfs_lookup(dirfd, path, PATH_FOLLOW, &resolved);
+    ret = vfs_lookup(dirfd, path, PATH_FOLLOW, 0, &resolved);
     if (ret)
         return ret;
 
     path_put(&resolved);
     return 0;
+}
+
+static int setattr_fd(unsigned int fd, struct iattr *attr)
+{
+    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+
+    if (!file)
+        return -EBADF;
+    if (!file->f_path.dentry)
+        return -EOPNOTSUPP;
+    return vfs_setattr(&file->f_path, attr);
+}
+
+static int setattr_at(int dirfd, const char *upath, unsigned int lookup,
+                      struct iattr *attr)
+{
+    struct path resolved = {0};
+    char *path __free(kfree) = get_pathname(upath);
+    int ret;
+
+    if (IS_ERR(path))
+        return PTR_ERR(move(path));
+    ret = vfs_lookup(dirfd, path, lookup, 0, &resolved);
+    if (ret)
+        return ret;
+    ret = vfs_setattr(&resolved, attr);
+    path_put(&resolved);
+    return ret;
 }
 
 DEFINE_SYSCALL(fchmod, unsigned int, fd, umode_t, mode)
 {
-    struct file *file __free(fput) = fd_open(current->fdtable, fd);
+    struct iattr attr = {.ia_valid = ATTR_MODE | ATTR_CTIME, .ia_mode = mode};
 
-    (void)mode;
-    return file ? 0 : -EBADF;
+    return setattr_fd(fd, &attr);
 }
 
-DEFINE_SYSCALL(fchmodat, int, dirfd, const char *, upath)
+DEFINE_SYSCALL(fchmodat, int, dirfd, const char *, upath, umode_t, mode)
 {
-    struct path resolved = {0};
-    char *path __free(kfree) = NULL;
-    int ret;
+    struct iattr attr = {.ia_valid = ATTR_MODE | ATTR_CTIME, .ia_mode = mode};
 
-    path = get_pathname(upath);
-    if (IS_ERR(path))
-        return PTR_ERR(move(path));
-
-    ret = vfs_lookup(dirfd, path, PATH_FOLLOW, &resolved);
-    if (ret)
-        return ret;
-
-    path_put(&resolved);
-    return 0;
+    return setattr_at(dirfd, upath, PATH_FOLLOW, &attr);
 }
 
 DEFINE_SYSCALL(fchownat, int, dirfd, const char *, upath, uint32_t, uid,
@@ -1521,7 +1560,7 @@ DEFINE_SYSCALL(fchownat, int, dirfd, const char *, upath, uint32_t, uid,
     if (IS_ERR(path))
         return PTR_ERR(move(path));
 
-    ret = vfs_lookup(dirfd, path, lookup, &resolved);
+    ret = vfs_lookup(dirfd, path, lookup, 0, &resolved);
     if (ret)
         return ret;
 
@@ -1536,32 +1575,45 @@ DEFINE_SYSCALL(fchown, int, fd)
     return file ? 0 : -EBADF;
 }
 
-DEFINE_SYSCALL(utimensat, int, dirfd, const char *, upath, const void *, times,
-               int, flags)
+static bool valid_utime(int64_t nsec)
 {
-    struct path resolved = {0};
-    char *path __free(kfree) = NULL;
-    int ret;
+    return nsec == UTIME_NOW || nsec == UTIME_OMIT ||
+           (uint64_t)nsec < NSEC_PER_SEC;
+}
 
-    (void)times;
+DEFINE_SYSCALL(utimensat, int, dirfd, const char *, upath,
+               const struct timespec64 *, times, int, flags)
+{
+    struct iattr attr = {.ia_valid = ATTR_ATIME | ATTR_MTIME | ATTR_CTIME};
+    unsigned int lookup = flags & AT_SYMLINK_NOFOLLOW ? 0 : PATH_FOLLOW;
 
-    if (flags & ~AT_SYMLINK_NOFOLLOW)
-        return -EINVAL;
-    if (!upath && dirfd != AT_FDCWD) {
-        struct file *file __free(fput) = NULL;
+    if (times) {
+        struct timespec64 ts[2];
 
-        if (flags)
+        if (copy_from_user(ts, times, sizeof(ts)))
+            return -EFAULT;
+        if (!valid_utime(ts[0].tv_nsec) || !valid_utime(ts[1].tv_nsec))
             return -EINVAL;
-        file = fd_open(current->fdtable, dirfd);
-        return file ? 0 : -EBADF;
+        if (ts[0].tv_nsec == UTIME_OMIT)
+            attr.ia_valid &= ~ATTR_ATIME;
+        else if (ts[0].tv_nsec != UTIME_NOW) {
+            attr.ia_valid |= ATTR_ATIME_SET;
+            attr.ia_atime = ts[0];
+        }
+        if (ts[1].tv_nsec == UTIME_OMIT)
+            attr.ia_valid &= ~ATTR_MTIME;
+        else if (ts[1].tv_nsec != UTIME_NOW) {
+            attr.ia_valid |= ATTR_MTIME_SET;
+            attr.ia_mtime = ts[1];
+        }
+        if (!(attr.ia_valid & (ATTR_ATIME | ATTR_MTIME)))
+            return 0;
     }
-    path = get_pathname(upath);
-    if (IS_ERR(path))
-        return PTR_ERR(move(path));
-    ret = vfs_lookup(dirfd, path, flags & AT_SYMLINK_NOFOLLOW ? 0 : PATH_FOLLOW,
-                     &resolved);
-    if (ret)
-        return ret;
-    path_put(&resolved);
-    return 0;
+    if (!upath && dirfd != AT_FDCWD)
+        return flags ? -EINVAL : setattr_fd(dirfd, &attr);
+    if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
+        return -EINVAL;
+    if (flags & AT_EMPTY_PATH)
+        lookup |= PATH_EMPTY;
+    return setattr_at(dirfd, upath, lookup, &attr);
 }

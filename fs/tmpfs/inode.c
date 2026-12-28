@@ -32,6 +32,7 @@ struct inode *tmpfs_new_inode(struct super_block *sb, umode_t mode, dev_t dev)
 
     inode->i_ino = ino;
     inode->i_mode = mode;
+    inode_update(inode, ATTR_ATIME | ATTR_MTIME | ATTR_CTIME);
     inode->i_nlink = 1;
     if (S_ISREG(mode)) {
         inode->i_ops = &tmpfs_file_inode_operations;
@@ -96,16 +97,15 @@ static int tmpfs_setsize(struct inode *inode, loff_t nsize)
 
 int tmpfs_setattr(struct inode *inode, const struct iattr *attr)
 {
-    int ret;
+    assert_mutex_locked(&inode->i_mutex);
+    if (attr->ia_valid & ATTR_SIZE) {
+        int ret = tmpfs_setsize(inode, attr->ia_size);
 
-    if (!(attr->ia_valid & ATTR_SIZE))
-        return 0;
-    mutex_lock(&inode->i_wlock);
-    mutex_lock(&inode->i_mutex);
-    ret = tmpfs_setsize(inode, attr->ia_size);
-    mutex_unlock(&inode->i_mutex);
-    mutex_unlock(&inode->i_wlock);
-    return ret;
+        if (ret)
+            return ret;
+    }
+    inode_apply_attr(inode, attr);
+    return 0;
 }
 
 const struct inode_operations tmpfs_file_inode_operations = {

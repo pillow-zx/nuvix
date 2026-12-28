@@ -101,11 +101,21 @@ struct kiocb {
 #define DT_SOCK    12
 #define DT_WHT     14
 
-#define ATTR_SIZE  (1U << 3)
+#define ATTR_MODE      (1U << 0)
+#define ATTR_SIZE      (1U << 3)
+#define ATTR_ATIME     (1U << 4)
+#define ATTR_MTIME     (1U << 5)
+#define ATTR_CTIME     (1U << 6)
+#define ATTR_ATIME_SET (1U << 7)
+#define ATTR_MTIME_SET (1U << 8)
 
 struct iattr {
     unsigned int ia_valid;
+    umode_t ia_mode;
     loff_t ia_size;
+    struct timespec64 ia_atime;
+    struct timespec64 ia_mtime;
+    struct timespec64 ia_ctime;
 };
 
 typedef bool (*filldir_t)(struct dirctx *, const char *, int, loff_t, u64,
@@ -172,12 +182,12 @@ struct inode_operations {
     struct dentry *(*lookup)(struct inode *, struct dentry *);
     int (*setattr)(struct inode *, const struct iattr *);
     int (*getattr)(struct inode *, struct kstat *);
-    int (*create)(struct inode *, struct dentry *);
+    int (*create)(struct inode *, struct dentry *, umode_t);
     int (*link)(struct dentry *, struct inode *, struct dentry *);
     int (*unlink)(struct inode *, struct dentry *);
     int (*symlink)(struct inode *, struct dentry *, const char *);
     ssize_t (*readlink)(struct inode *, char *, size_t);
-    struct dentry *(*mkdir)(struct inode *, struct dentry *);
+    struct dentry *(*mkdir)(struct inode *, struct dentry *, umode_t);
     int (*rmdir)(struct inode *, struct dentry *);
     int (*mknod)(struct inode *, struct dentry *, umode_t, dev_t);
     int (*rename)(struct inode *, struct dentry *, struct inode *, struct dentry *, unsigned int);
@@ -227,6 +237,9 @@ struct super_block {
     unsigned long s_magic;
     unsigned int s_flags;
     loff_t s_maxbytes;
+    int64_t s_time_min;
+    int64_t s_time_max;
+    unsigned int s_time_gran;
     const struct super_operations *s_ops;
     const struct file_system_type *s_type;
     void *s_private;
@@ -268,6 +281,9 @@ unsigned int file_readahead(const struct file *file, uint64_t idx,
 
 void file_readahead_update(struct file *file, uint64_t idx, unsigned int nr,
                            unsigned int ahead, bool issued);
+
+bool inode_update(struct inode *inode, unsigned int flags);
+void inode_apply_attr(struct inode *inode, const struct iattr *attr);
 
 struct inode *i_alloc(struct super_block *sb);
 

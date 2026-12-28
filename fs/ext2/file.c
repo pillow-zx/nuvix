@@ -97,18 +97,17 @@ static int ext2_mkwrite(struct mapping *m, uint64_t index)
     uint64_t old = inode->i_blocks;
     uint32_t ioff;
     uint32_t blk;
+    bool dirty;
     int ret;
 
-    ret = ext2_bmap(inode, (uint32_t)index, &blk);
-    if (ret || blk)
-        return ret;
     ip = ext2_get_inode_page(inode, &ioff);
     if (IS_ERR(ip))
         return PTR_ERR(move(ip));
     ret = ext2_bmap_create(inode, (uint32_t)index, &blk);
     if (ret)
         return ret;
-    if (inode->i_blocks != old)
+    dirty = inode_update(inode, ATTR_MTIME | ATTR_CTIME);
+    if (dirty || inode->i_blocks != old)
         ext2_write_inode(inode, ip, ioff);
     return 0;
 }
@@ -190,6 +189,7 @@ static ssize_t ext2_commit(struct mapping *m, loff_t pos, struct kiov *iov,
         }
         if (end > (uint64_t)inode->i_size)
             inode->i_size = end;
+        dirty |= inode_update(inode, ATTR_MTIME | ATTR_CTIME);
         if (dirty)
             ext2_write_inode(inode, ip, ioff);
     } else if (inode->i_blocks != old) {
