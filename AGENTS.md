@@ -20,4 +20,7 @@
 - Builds and configuration: see [README.md](README.md#build-the-kernel).
 - Write or run tests only with explicit user authorization, including QEMU smoke tests. Omit skipped tests from the report when they were not authorized.
 - Use Git for version history and diffs. Do not create backup files such as `.bak` files or perform hash verification.
-- Follow Conventional Commits: write a concise subject describing the change, and include a body stating both the motivation and the before/after contrast.
+- Follow Conventional Commits with a concise imperative subject. Use three labels in the body and wrap lines at about 72 characters.
+  - `Motivation:` Briefly explain the problem and the approach.
+  - `Before:` Describe the previous behavior in one short sentence.
+  - `After:` Describe the resulting behavior in one short sentence.
