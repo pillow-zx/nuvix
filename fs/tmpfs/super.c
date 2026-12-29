@@ -93,7 +93,7 @@ const struct super_operations tmpfs_super_operations = {
     .statfs = tmpfs_statfs,
 };
 
-static int tmpfs_open(struct super_block *sb, unsigned int flags)
+int tmpfs_super_init(struct super_block *sb, umode_t mode)
 {
     struct tmpfs_sb *tsb __free(kfree) =
         kmalloc(sizeof(*tsb), ALLOC_WAIT | ALLOC_ZERO);
@@ -101,7 +101,6 @@ static int tmpfs_open(struct super_block *sb, unsigned int flags)
     struct dentry *root;
     uint64_t half;
 
-    (void)flags;
     if (!tsb)
         return -ENOMEM;
 
@@ -118,7 +117,7 @@ static int tmpfs_open(struct super_block *sb, unsigned int flags)
     sb->s_private = tsb;
     sb->s_ops = &tmpfs_super_operations;
 
-    root_inode = tmpfs_new_inode(sb, S_IFDIR | 0777, 0);
+    root_inode = tmpfs_new_inode(sb, S_IFDIR | mode, 0);
     if (IS_ERR(root_inode)) {
         sb->s_private = NULL;
         return PTR_ERR(move(root_inode));
@@ -136,7 +135,13 @@ static int tmpfs_open(struct super_block *sb, unsigned int flags)
     return 0;
 }
 
-static void tmpfs_close(struct super_block *sb)
+static int tmpfs_open(struct super_block *sb, unsigned int flags)
+{
+    (void)flags;
+    return tmpfs_super_init(sb, 0777);
+}
+
+void tmpfs_close(struct super_block *sb)
 {
     kfree(tmpfs_sb(sb));
 }

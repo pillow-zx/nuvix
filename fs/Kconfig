@@ -12,6 +12,11 @@ config TMPFS
 	bool "Virtual memory file system support (tmpfs)"
 	default y
 
+config DEVTMPFS
+	bool "Populate /dev from registered devices (devtmpfs)"
+	depends on TMPFS
+	default y
+
 endmenu
 
 

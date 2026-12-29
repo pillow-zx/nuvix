@@ -29,4 +29,5 @@ obj-$(CONFIG_TMPFS) += fs/tmpfs/super.c
 obj-$(CONFIG_TMPFS) += fs/tmpfs/inode.c
 obj-$(CONFIG_TMPFS) += fs/tmpfs/dir.c
 obj-$(CONFIG_TMPFS) += fs/tmpfs/file.c
+obj-$(CONFIG_DEVTMPFS) += fs/tmpfs/devtmpfs.c
 

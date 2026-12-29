@@ -73,7 +73,7 @@ void vfs_follow_mount(struct path *path)
     }
 }
 
-static int mnt_get(struct blkdev *dev, const struct file_system_type *type,
+static int mount_create(struct blkdev *dev, const struct file_system_type *type,
                    const struct path *target, unsigned int flags)
 {
     struct mount *mnt __free(kfree) = NULL;
@@ -111,13 +111,47 @@ static int mnt_get(struct blkdev *dev, const struct file_system_type *type,
     return 0;
 }
 
+static int mount(struct blkdev *dev, const struct file_system_type *fstype,
+                 const char *target, unsigned int flags)
+{
+    struct path dst = {0};
+    struct inode *inode;
+    int ret;
+
+    mutex_lock(&mount_mutex);
+    ret = vfs_look(target, &dst);
+    if (ret)
+        goto out;
+    vfs_follow_mount(&dst);
+    inode = dst.dentry->d_inode;
+    if (!S_ISDIR(inode->i_mode)) {
+        ret = -ENOTDIR;
+        goto out;
+    }
+    mutex_lock(&inode->i_mutex);
+    ret = inode->i_nlink ? 0 : -ENOENT;
+    mutex_unlock(&inode->i_mutex);
+    if (ret)
+        goto out;
+    ret = mount_create(dev, fstype, &dst, flags);
+out:
+    mutex_unlock(&mount_mutex);
+    path_put(&dst);
+    return ret;
+}
+
 int vfs_mount(void)
 {
     int ret;
 
     mutex_lock(&mount_mutex);
-    ret = mnt_get(blkdev_first(), NULL, NULL, MNT_READ | MNT_WRITE);
+    ret = mount_create(blkdev_first(), NULL, NULL, MNT_READ | MNT_WRITE);
     mutex_unlock(&mount_mutex);
+#ifdef CONFIG_DEVTMPFS
+    if (!ret)
+        ret = mount(NULL, vfs_find_type("devtmpfs"), "/dev",
+                    MNT_READ | MNT_WRITE);
+#endif
     return ret;
 }
 
@@ -142,7 +176,6 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
     char *target __free(kfree) = NULL;
     char *type __free(kfree) = NULL;
     const struct file_system_type *fstype;
-    struct path dst = {0};
     struct inode *inode;
     struct blkdev *dev = NULL;
     unsigned int mntflags = MNT_READ;
@@ -191,28 +224,9 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
             return ret;
     }
 
-    mutex_lock(&mount_mutex);
-    ret = vfs_look(target, &dst);
-    if (ret)
-        goto out;
-    vfs_follow_mount(&dst);
-    inode = dst.dentry->d_inode;
-    if (!S_ISDIR(inode->i_mode)) {
-        ret = -ENOTDIR;
-        goto out;
-    }
-    mutex_lock(&inode->i_mutex);
-    ret = inode->i_nlink ? 0 : -ENOENT;
-    mutex_unlock(&inode->i_mutex);
-    if (ret)
-        goto out;
     if (!(flags & MS_RDONLY))
         mntflags |= MNT_WRITE;
-    ret = mnt_get(dev, fstype, &dst, mntflags);
-out:
-    mutex_unlock(&mount_mutex);
-    path_put(&dst);
-    return ret;
+    return mount(dev, fstype, target, mntflags);
 }
 
 DEFINE_SYSCALL(umount2, const char *, utarget, int, flags)

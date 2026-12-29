@@ -53,6 +53,8 @@ extern const struct file_operations tmpfs_dir_operations;
 extern const struct file_operations tmpfs_file_operations;
 extern const struct mapping_operations tmpfs_mapping_operations;
 
+int tmpfs_super_init(struct super_block *sb, umode_t mode);
+void tmpfs_close(struct super_block *sb);
 struct inode *tmpfs_new_inode(struct super_block *sb, umode_t mode, dev_t dev);
 int tmpfs_setattr(struct inode *inode, const struct iattr *attr);
 
