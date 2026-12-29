@@ -200,7 +200,7 @@ static int virtinput_probe(struct device *device)
     device->priv = source;
     for (unsigned int i = 0; i < VIRTINPUT_EVENTS; ++i)
         virtinput_queue(source, &source->buffers[i]);
-    ret = virtio_dev_ready(dev);
+    ret = virtio_ready(dev);
     if (ret) {
         device->priv = NULL;
         dma_free_coherent(source->buffers);

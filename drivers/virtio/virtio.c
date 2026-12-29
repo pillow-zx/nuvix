@@ -164,7 +164,6 @@ static void virtio_irq(void *data)
 static int virtio_probe(struct device *device)
 {
     struct virtio_dev *dev = to_virtio_device(device);
-    bool irq_registered = false;
     uint32_t status;
     int ret;
 
@@ -176,10 +175,6 @@ static int virtio_probe(struct device *device)
     ret = virtio_negotiate(dev);
     if (ret)
         goto fail;
-    ret = irq_register(dev->irq, virtio_irq, dev);
-    if (ret)
-        goto fail;
-    irq_registered = true;
     ret = device->drv->probe(device);
     if (!ret)
         return 0;
@@ -187,8 +182,6 @@ fail:
     status = mmio_read(dev, MMIO_STATUS);
     Assert(!(status & VIRTIO_STATUS_DRIVER_OK),
            "virtio probe failed after device start\n");
-    if (irq_registered)
-        irq_unregister(dev->irq);
     mmio_write(dev, MMIO_STATUS, status | VIRTIO_STATUS_FAILED);
     Assert(!virtio_reset(dev), "virtio reset did not complete\n");
     for (unsigned int i = 0; i < dev->nvqs; ++i) {
@@ -263,14 +256,22 @@ void vq_kick(struct virtqueue *vq)
     spin_unlock_irqrestore(&vq->lock, flags);
 }
 
-int virtio_dev_ready(struct virtio_dev *dev)
+int virtio_ready(struct virtio_dev *dev)
 {
     uint32_t status = mmio_read(dev, MMIO_STATUS);
+    unsigned long flags;
+    int ret;
 
     if (status & (VIRTIO_STATUS_NEEDS_RESET | VIRTIO_STATUS_FAILED))
         return -EIO;
+    ret = irq_register(dev->irq, virtio_irq, dev);
+    if (ret)
+        return ret;
+
+    flags = local_irq_save();
     irq_enable(dev->irq);
     mmio_write(dev, MMIO_STATUS, status | VIRTIO_STATUS_DRIVER_OK);
+    local_irq_restore(flags);
     return 0;
 }
 

@@ -55,7 +55,7 @@ static int asid_init(void)
     pr_info("asid: %lu bits (%lu ASIDs)\n", bits, rvasid.nr_asids);
     return 0;
 }
-MODULE_INIT(asid_init, 30);
+EARLY_INIT(asid_init, 30);
 
 bool asid_enabled(void)
 {

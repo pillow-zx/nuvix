@@ -106,6 +106,8 @@ struct task *task_alloc(void);
 
 struct task *ktask_alloc(int (*fn)(void *), void *arg);
 
+int ktask_start(int (*fn)(void *), void *arg);
+
 void task_free(struct task *task);
 
 __noreturn void task_exit(int status);

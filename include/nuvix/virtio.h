@@ -50,7 +50,7 @@ to_virtio_driver(const struct driver *drv)
 
 extern const struct bus virtio_bus;
 
-int virtio_dev_ready(struct virtio_dev *dev);
+int virtio_ready(struct virtio_dev *dev);
 
 int virtio_config_read8(struct virtio_dev *dev, unsigned int offset,
                         uint8_t *value);

@@ -1,11 +1,7 @@
 #include <nuvix/task.h>
-#include <nuvix/module.h>
 #include <nuvix/errno.h>
-#include <nuvix/vfs.h>
 #include <nuvix/sched.h>
 #include <nuvix/assert.h>
-#include <nuvix/execve.h>
-#include <nuvix/tty.h>
 
 static __noreturn void ktask_exit(void)
 {
@@ -23,37 +19,12 @@ __noreturn void ktask_entry(struct task *prev, int (*fn)(void *), void *arg)
     ktask_exit();
 }
 
-static int kernel_init(void *args)
+int ktask_start(int (*fn)(void *), void *arg)
 {
-    (void)args;
-    const char *const argv[] = {"sbin/init", NULL};
-    const char *const envp[] = {NULL};
-    int ret;
+    struct task *task __free(task_put) = ktask_alloc(fn, arg);
 
-    ret = tty_init();
-    if (ret)
-        panic("TTY initialization failed (%d)\n", ret);
-
-    ret = vfs_mount();
-    if (ret)
-        panic("filesystem mount failed (%d)\n", ret);
-
-    ret = init_execve("/sbin/init", argv, envp);
-    if (ret)
-        panic("sbin/init load failed (%d)\n", ret);
-    return 0;
-}
-
-static int ktask_init(void)
-{
-    struct task *kinit __free(task_put) = NULL;
-
-    kinit = ktask_alloc(kernel_init, NULL);
-    if (!kinit)
+    if (!task)
         return -ENOMEM;
-    sched_publish(kinit);
-
+    sched_publish(task);
     return 0;
 }
-/* The task can run on another CPU as soon as it is published. */
-MODULE_INIT(ktask_init, 999);

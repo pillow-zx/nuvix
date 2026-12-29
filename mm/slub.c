@@ -385,4 +385,4 @@ static int slub_init(void)
     }
     return 0;
 }
-MODULE_INIT(slub_init, 20);
+EARLY_INIT(slub_init, 20);

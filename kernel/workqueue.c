@@ -309,4 +309,4 @@ static int system_wq_init(void)
         return -ENOMEM;
     return 0;
 }
-MODULE_INIT(system_wq_init, 95);
+MODULE_INIT(system_wq_init, 10);

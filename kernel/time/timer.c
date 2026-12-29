@@ -96,6 +96,18 @@ static void remove_timer_locked(struct timers *base, struct timer *timer)
     RB_CLEAR_NODE(&timer->node);
 }
 
+static void timer_notify(unsigned int cpu_id)
+{
+    preempt_disable();
+    if (cpu_id == current_cpu_id())
+        tick_reprogram();
+#ifdef CONFIG_SMP
+    else
+        cpu_send_resched(cpu_id);
+#endif
+    preempt_enable();
+}
+
 void timer_start(struct timer *timer, uint64_t deadline)
 {
     unsigned int cpu_id = timer->cpu_id;
@@ -110,14 +122,8 @@ void timer_start(struct timer *timer, uint64_t deadline)
     }
     first = insert_timer_locked(base, timer, deadline);
     spin_unlock_irqrestore(&base->drain.lock, flags);
-    if (first) {
-        preempt_disable();
-        if (cpu_id == current_cpu_id())
-            tick_reprogram();
-        else
-            IFDEF(CONFIG_SMP, cpu_send_resched(cpu_id));
-        preempt_enable();
-    }
+    if (first)
+        timer_notify(cpu_id);
 }
 
 void timer_rearm(struct timer *timer, uint64_t deadline)
@@ -158,14 +164,8 @@ void timer_reschedule(struct timer *timer, uint64_t deadline)
         break;
     }
     spin_unlock_irqrestore(&base->drain.lock, flags);
-    if (first) {
-        preempt_disable();
-        if (cpu_id == current_cpu_id())
-            tick_reprogram();
-        else
-            IFDEF(CONFIG_SMP, cpu_send_resched(cpu_id));
-        preempt_enable();
-    }
+    if (first)
+        timer_notify(cpu_id);
 }
 
 void timer_cancel_pending(struct timer *timer)
@@ -309,4 +309,4 @@ static int timers_init(void)
     }
     return 0;
 }
-MODULE_INIT(timers_init, 50);
+EARLY_INIT(timers_init, 50);

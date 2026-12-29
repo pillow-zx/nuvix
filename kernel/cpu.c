@@ -7,7 +7,6 @@
 #include <nuvix/printk.h>
 #include <nuvix/procfs.h>
 #include <nuvix/task.h>
-#include <nuvix/sched.h>
 #include <nuvix/tick.h>
 
 struct cpu cpus[CONFIG_NR_CPUS];
@@ -17,21 +16,17 @@ static int register_cpu(unsigned long hart_id, void *arg)
 {
     bool *found_boot_cpu = arg;
 
-    if (hart_id == cpus[0].hart_id) {
-        if (*found_boot_cpu) {
-            pr_err("duplicate boot hart ID %p\n", (void *)hart_id);
+    for (unsigned int i = 0; i < nr_cpus; ++i) {
+        if (cpus[i].hart_id != hart_id)
+            continue;
+        if (i != 0 || *found_boot_cpu) {
+            pr_err("duplicate hart ID %p\n", (void *)hart_id);
             return -EEXIST;
         }
         *found_boot_cpu = true;
         return 0;
     }
 #ifdef CONFIG_SMP
-    for (unsigned int i = 1; i < nr_cpus; ++i) {
-        if (cpus[i].hart_id == hart_id) {
-            pr_err("duplicate hart ID %p\n", (void *)hart_id);
-            return -EEXIST;
-        }
-    }
     if (nr_cpus == CONFIG_NR_CPUS) {
         pr_warn("hart %p skipped: CPU capacity %u reached\n", (void *)hart_id,
                 (unsigned int)CONFIG_NR_CPUS);
@@ -42,18 +37,18 @@ static int register_cpu(unsigned long hart_id, void *arg)
     return 0;
 }
 
-int cpu_init(unsigned long boot_hart)
+int cpu_init(unsigned long hart)
 {
     bool found = false;
     int ret;
 
-    cpus[0].hart_id = boot_hart;
+    cpus[0].hart_id = hart;
     nr_cpus = 1;
     ret = dtb_scan_cpus(register_cpu, &found);
     if (ret)
         return ret;
     if (!found) {
-        pr_err("boot hart %p missing from available CPUs\n", (void *)boot_hart);
+        pr_err("boot hart %p missing from available CPUs\n", (void *)hart);
         return -ENODEV;
     }
     for (unsigned int i = 0; i < nr_cpus; ++i)
@@ -72,21 +67,6 @@ int cpu_local_init(void)
     arch_cpu_init();
     return 0;
 }
-
-/* After allocator and tick setup, IRQ off, on the boot task's initial depth. */
-static int cpu_startup(void)
-{
-    int ret;
-
-    sched_init();
-    sched_init_idle(0, &boot_task);
-
-    IFDEF(CONFIG_SMP, ret = smp_init());
-    IFNDEF(CONFIG_SMP, ret = cpu_local_init());
-
-    return ret;
-}
-MODULE_INIT(cpu_startup, 90);
 
 #ifdef CONFIG_PROC_FS
 static int cpuinfo_show(struct procfs_buf *buf, void *data)

@@ -40,6 +40,11 @@ SECTIONS
     .init ALIGN(PAGE_SIZE):
     AT(KERNEL_PBASE + (ADDR(.init) - KERNEL_VBASE))
     {
+        __early_init_start = .;
+        KEEP(*(SORT_BY_NAME(.early_init.[0-9].*)))
+        KEEP(*(SORT_BY_NAME(.early_init.[0-9][0-9].*)))
+        KEEP(*(SORT_BY_NAME(.early_init.[0-9][0-9][0-9].*)))
+        __early_init_end = .;
         __module_init_start = .;
         KEEP(*(SORT_BY_NAME(.init.[0-9].*)))
         KEEP(*(SORT_BY_NAME(.init.[0-9][0-9].*)))

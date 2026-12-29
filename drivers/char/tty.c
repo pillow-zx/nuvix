@@ -477,7 +477,6 @@ MODULE_INIT(tty_register, 86);
 
 int tty_init(void)
 {
-    struct task *task __free(task_put) = NULL;
     int ret;
 
     wait_queue_init(&gtty.rwait);
@@ -508,11 +507,7 @@ int tty_init(void)
     if (ret)
         return ret;
 
-    task = ktask_alloc(tty_task, &gtty);
-    if (!task)
-        return -ENOMEM;
-    sched_publish(task);
-    return 0;
+    return ktask_start(tty_task, &gtty);
 }
 
 int init_stdio(struct fdtable *fdt)

@@ -96,19 +96,19 @@ static void virtgpu_done(struct virtqueue *vq)
 }
 
 static int virtgpu_response(struct virtgpu *gpu, uint32_t written,
-                            uint32_t expected, size_t response_size, void *out)
+                            uint32_t expected, size_t respsz, void *out)
 {
     const struct virtgpu_hdr *hdr = &gpu->wire->response.hdr;
 
-    if (written < sizeof(*hdr) || written > response_size ||
+    if (written < sizeof(*hdr) || written > respsz ||
         !(hdr->flags & VIRTIO_GPU_FLAG_FENCE) ||
-        (hdr->type == expected && written != response_size)) {
+        (hdr->type == expected && written != respsz)) {
         gpu->failed = true;
         return -EPROTO;
     }
     if (hdr->type == expected) {
         if (out)
-            memcpy(out, &gpu->wire->response, response_size);
+            memcpy(out, &gpu->wire->response, respsz);
         return 0;
     }
     switch (hdr->type) {
@@ -156,9 +156,10 @@ static int virtgpu_timeout(struct virtgpu *gpu, uint32_t type)
 }
 
 static int virtgpu_cmd(struct virtgpu *gpu, uint32_t type, void *req,
-                       size_t reqsz)
+                       size_t reqsz, struct virtgpu_display_info *display)
 {
-    size_t respsz = sizeof(struct virtgpu_hdr);
+    size_t respsz = display ? sizeof(*display) : sizeof(struct virtgpu_hdr);
+    uint32_t expected = display ? VIRTIO_GPU_RESP_OK_DISPLAY_INFO : VIRTIO_GPU_RESP_OK_NODATA;
     uint64_t deadline;
     int ret;
 
@@ -169,8 +170,7 @@ static int virtgpu_cmd(struct virtgpu *gpu, uint32_t type, void *req,
     ret = wait_for_completion_until(&gpu->done, deadline);
     if (ret)
         return virtgpu_timeout(gpu, type);
-    return virtgpu_response(gpu, gpu->written, VIRTIO_GPU_RESP_OK_NODATA,
-                            respsz, NULL);
+    return virtgpu_response(gpu, gpu->written, expected, respsz, display);
 }
 
 static int virtgpu_submit_frame(struct virtgpu *gpu, unsigned int index)
@@ -190,36 +190,16 @@ static int virtgpu_submit_frame(struct virtgpu *gpu, unsigned int index)
     int ret;
 
     ret = virtgpu_cmd(gpu, VIRTIO_GPU_CMD_TRANSFER_TO_HOST_2D, &transfer,
-                      sizeof(transfer));
+                      sizeof(transfer), NULL);
     if (ret)
         return ret;
-    ret =
-        virtgpu_cmd(gpu, VIRTIO_GPU_CMD_SET_SCANOUT, &scanout, sizeof(scanout));
+    ret = virtgpu_cmd(gpu, VIRTIO_GPU_CMD_SET_SCANOUT, &scanout,
+                      sizeof(scanout), NULL);
     if (ret)
         return ret;
     gpu->info.index = (index + 1) % VIRTGPU_BUFFERS;
     return virtgpu_cmd(gpu, VIRTIO_GPU_CMD_RESOURCE_FLUSH, &flush,
-                       sizeof(flush));
-}
-
-static int virtgpu_init_cmd(struct virtgpu *gpu, uint32_t type, void *req,
-                            size_t reqsz, struct virtgpu_display_info *display)
-{
-    size_t respsz = display ? sizeof(*display) : sizeof(struct virtgpu_hdr);
-    uint32_t expected =
-        display ? VIRTIO_GPU_RESP_OK_DISPLAY_INFO : VIRTIO_GPU_RESP_OK_NODATA;
-    uint64_t deadline;
-    uint32_t written;
-    int ret;
-
-    ret = virtgpu_queue_cmd(gpu, type, req, reqsz, respsz, &deadline);
-    if (ret)
-        return ret;
-
-    while (!vq_get_buf(gpu->ctrlq, &written))
-        if (time_read() >= deadline)
-            return virtgpu_timeout(gpu, type);
-    return virtgpu_response(gpu, written, expected, respsz, display);
+                       sizeof(flush), NULL);
 }
 
 static void virtgpu_backing_free(struct virtgpu *gpu, struct virtgpu_buf *buf)
@@ -264,8 +244,8 @@ static int virtgpu_create_buffer(struct virtgpu *gpu, struct virtgpu_buf *buf)
 
     if (!attach)
         return -ENOMEM;
-    ret = virtgpu_init_cmd(gpu, VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, &create,
-                           sizeof(create), NULL);
+    ret = virtgpu_cmd(gpu, VIRTIO_GPU_CMD_RESOURCE_CREATE_2D, &create,
+                      sizeof(create), NULL);
     if (ret)
         return ret;
     attach->resource_id = buf->id;
@@ -274,8 +254,8 @@ static int virtgpu_create_buffer(struct virtgpu *gpu, struct virtgpu_buf *buf)
         attach->entries[i].addr = buf->chunks[i].dma;
         attach->entries[i].length = (uint32_t)chunk_bytes;
     }
-    return virtgpu_init_cmd(gpu, VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING, attach,
-                            reqsz, NULL);
+    return virtgpu_cmd(gpu, VIRTIO_GPU_CMD_RESOURCE_ATTACH_BACKING, attach,
+                       reqsz, NULL);
 }
 
 static int virtgpu_init_display(struct virtgpu *gpu, unsigned int scanouts)
@@ -288,8 +268,8 @@ static int virtgpu_init_display(struct virtgpu *gpu, unsigned int scanouts)
     unsigned int id, order, i;
     int ret;
 
-    ret = virtgpu_init_cmd(gpu, VIRTIO_GPU_CMD_GET_DISPLAY_INFO, &hdr,
-                           sizeof(hdr), &display);
+    ret = virtgpu_cmd(gpu, VIRTIO_GPU_CMD_GET_DISPLAY_INFO, &hdr, sizeof(hdr),
+                      &display);
     if (ret)
         return ret;
     for (id = 0; id < scanouts; ++id)
@@ -465,7 +445,7 @@ static int virtgpu_probe(struct device *device)
     gpu->ctrlq = dev->vqs[0];
     mutex_init(&gpu->lock);
     init_completion(&gpu->done);
-    ret = virtio_dev_ready(dev);
+    ret = virtio_ready(dev);
     if (ret) {
         dma_free_coherent(gpu->wire);
         return ret;

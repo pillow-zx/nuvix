@@ -19,7 +19,6 @@ bool sched_is_idle(void);
                      "invalid sleep context\n"));                              \
     } while (0)
 
-/* Boot-only, once after cpu_init() and tick_init(), before concurrent rq use. */
 void sched_init(void);
 
 /*
@@ -28,12 +27,6 @@ void sched_init(void);
  */
 void sched_init_idle(unsigned int cpu_id, struct task *idle);
 
-/*
- * The selected CPUs must all be ready and the online set frozen. The caller
- * owns a fully prepared NEW task; publication takes a scheduler reference.
- * Current must be bound before locking. Publication and wakeup mark an idle
- * current for rescheduling and notify remote idle CPUs after unlocking.
- */
 void sched_publish(struct task *task);
 
 bool sched_wake(struct task *task);
@@ -97,6 +90,6 @@ uint64_t sched_next_deadline(void);
 uint64_t sched_tick(uint64_t now);
 void sched_irq_exit(void);
 /* Initial per-CPU idle context, with the boot preempt-disable level retained. */
-__noreturn void sched_task(void);
+__noreturn void sched_idle(void);
 
 #endif /* _NUVIX_SCHED_H */

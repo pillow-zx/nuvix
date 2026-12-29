@@ -722,4 +722,4 @@ static int mapping_cache_init(void)
                               time_ticks_from_ms(30 * MSEC_PER_SEC));
     return 0;
 }
-MODULE_INIT(mapping_cache_init, 100);
+MODULE_INIT(mapping_cache_init, 20);

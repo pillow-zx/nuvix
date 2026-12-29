@@ -274,22 +274,20 @@ static int virtnet_probe(struct device *device)
     vnet->ndev.mtu = ETH_MTU_DEFAULT;
     vnet->ndev.ops = &virtnet_ops;
 
-    for (unsigned int i = 0; i < VIRTNET_RX_SLOTS; ++i) {
-        ret = virtnet_xmit_rx(vnet, i);
-        if (ret)
-            return ret;
-    }
-
     device->priv = vnet;
-    ret = virtio_dev_ready(dev);
+    ret = virtio_ready(dev);
     if (ret) {
         device->priv = NULL;
         return ret;
     }
-    vq_kick(vnet->rx.netvq);
-
     ret = netdev_register(&vnet->ndev);
     Assert(!ret, "failed to register %s (%d)\n", vnet->ndev.name, ret);
+
+    for (unsigned int i = 0; i < VIRTNET_RX_SLOTS; ++i) {
+        ret = virtnet_xmit_rx(vnet, i);
+        Assert(!ret, "failed to post receive buffer (%d)\n", ret);
+    }
+    vq_kick(vnet->rx.netvq);
 
     eth_index++;
     pr_info("registered %s mac=%02x:%02x:%02x:%02x:%02x:%02x mtu=%u\n",

@@ -320,7 +320,7 @@ static int time_init(void)
     pr_info("clock: timebase=%u Hz\n", timebase_frequency);
     return 0;
 }
-MODULE_INIT(time_init, 40);
+EARLY_INIT(time_init, 40);
 
 #ifdef CONFIG_PROC_FS
 static int uptime_show(struct procfs_buf *buf, void *data)

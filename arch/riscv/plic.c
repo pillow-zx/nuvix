@@ -171,8 +171,9 @@ int plic_init(void)
     if (ret)
         return ret;
 
-    min_context = max_context = contexts[0];
-    for (unsigned int cpu = 1; cpu < nr_cpus; ++cpu) {
+    min_context = PLIC_CONTEXT_NONE;
+    max_context = 0;
+    for (unsigned int cpu = 0; cpu < nr_cpus; ++cpu) {
         min_context = MIN(min_context, contexts[cpu]);
         max_context = MAX(max_context, contexts[cpu]);
     }

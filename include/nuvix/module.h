@@ -12,18 +12,17 @@ struct module_initcall {
     const char *name;
 };
 
-#define __MODULE_INIT(fn, order)                                               \
-    static const struct module_initcall __module_##fn __used __aligned(        \
-        ALIGNOF(struct module_initcall))                                       \
-        __section(".init." #order "." #fn) = {                                 \
-            .init = (fn),                                                      \
-            .name = #fn,                                                       \
-    }
-
-#define MODULE_INIT(fn, order)                                                 \
+#define __INITCALL(section, fn, order)                                         \
     static_assert((order) >= 0 && (order) <= 999,                              \
                   "module initialization order must be in [0, 999]");          \
-    __MODULE_INIT(fn, order)
+    static const struct module_initcall __module_##fn __used __aligned(        \
+        ALIGNOF(struct module_initcall)) __section(section #order "." #fn) = { \
+        .init = (fn),                                                          \
+        .name = #fn,                                                           \
+    }
+
+#define EARLY_INIT(fn, order)  __INITCALL(".early_init.", fn, order)
+#define MODULE_INIT(fn, order) __INITCALL(".init.", fn, order)
 
 #define MODULE_DRIVER_INIT(name, order)                                        \
     static __always_inline int name##_init(void)                               \
@@ -52,6 +51,7 @@ struct module_initcall {
 #define PROC_FILE_INIT(fname, perm, show_fn) struct __proc_##fname##_unused
 #endif
 
+void early_init(void);
 void module_init(void);
 
 #endif /* _NUVIX_MODULE_H */

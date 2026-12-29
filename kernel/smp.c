@@ -18,23 +18,28 @@ enum cpu_boot_state {
 
 #define IPI_RESCHED 1
 
-static atomic_t boot_state = ATOMIC_INIT(CPU_BOOT_WAITING);
+static atomic_t bootstate = ATOMIC_INIT(CPU_BOOT_WAITING);
+static uint32_t cpustate[CONFIG_NR_CPUS];
 static struct task idle_tasks[CONFIG_NR_CPUS];
 
-static bool cpu_boot_running(void)
+static inline bool cpu_boot_running(void)
 {
-    return atomic_read_acquire(&boot_state) == CPU_BOOT_RUNNING;
+    return atomic_read_acquire(&bootstate) == CPU_BOOT_RUNNING;
 }
 
-static bool cpu_boot_failed(void)
+static inline bool cpu_boot_failed(void)
 {
-    return atomic_read_acquire(&boot_state) == CPU_BOOT_FAILED;
+    return atomic_read_acquire(&bootstate) == CPU_BOOT_FAILED;
+}
+
+unsigned int online_cpus(void)
+{
+    return cpu_boot_running() ? nr_cpus : 1;
 }
 
 void cpu_boot_fail(void)
 {
-    (void)atomic_cmpxchg_release(&boot_state, CPU_BOOT_WAITING,
-                                 CPU_BOOT_FAILED);
+    (void)atomic_cmpxchg_release(&bootstate, CPU_BOOT_WAITING, CPU_BOOT_FAILED);
 }
 
 static int prepare_idle_tasks(void)
@@ -54,36 +59,18 @@ static int prepare_idle_tasks(void)
     return 0;
 }
 
-static void cpu_local_ready(void)
-{
-    struct cpu *cpu = &cpus[current_cpu_id()];
-    int ret;
-
-    if (cpu_boot_failed())
-        halt();
-    ret = cpu_local_init();
-    if (ret) {
-        cpu_state_set(cpu, CPU_FAILED);
-        panic("CPU%u: SBI TIME setup failed (%d)\n", current_cpu_id(),
-              (int)ret);
-    }
-    /* A timeout may have marked this CPU failed while it initialized. */
-    if (cmpxchg_release(&cpu->state, CPU_STARTING, CPU_READY) != CPU_STARTING)
-        halt();
-}
-
 int smp_init(void)
 {
     uint64_t start, timeout;
     int ret;
 
+    if (CONFIG_NR_CPUS == 1 || nr_cpus == 1)
+        return 0;
     ret = prepare_idle_tasks();
     if (ret) {
         cpu_boot_fail();
         return ret;
     }
-    cpu_state_set(&cpus[0], CPU_STARTING);
-    cpu_local_ready();
     start = time_read();
     timeout = time_ticks_from_ms(CONFIG_SMP_BOOT_TIMEOUT_MS);
     for (unsigned int cpu_id = 1; cpu_id < nr_cpus; ++cpu_id) {
@@ -91,10 +78,8 @@ int smp_init(void)
 
         if (cpu_boot_failed())
             return -EIO;
-        cpu_state_set(&cpus[cpu_id], CPU_STARTING);
         error = arch_start_cpu(cpu_id, &idle_tasks[cpu_id]);
         if (error) {
-            cpu_state_set(&cpus[cpu_id], CPU_FAILED);
             cpu_boot_fail();
             pr_err("CPU%u: SBI HSM start failed (%d)\n", cpu_id, (int)error);
             return -EIO;
@@ -102,21 +87,17 @@ int smp_init(void)
     }
 
     for (unsigned int cpu_id = 1; cpu_id < nr_cpus; ++cpu_id) {
-        while (cpu_state_read(&cpus[cpu_id]) != CPU_READY) {
-            if (cpu_boot_failed() ||
-                cpu_state_read(&cpus[cpu_id]) == CPU_FAILED) {
-                cpu_boot_fail();
+        while (!load_acquire(&cpustate[cpu_id])) {
+            if (cpu_boot_failed())
                 return -EIO;
-            }
             if (time_read() - start >= timeout) {
-                (void)cmpxchg(&cpus[cpu_id].state, CPU_STARTING, CPU_FAILED);
                 cpu_boot_fail();
                 pr_err("CPU%u: startup timed out\n", cpu_id);
                 return -ETIMEDOUT;
             }
         }
     }
-    if (atomic_cmpxchg_release(&boot_state, CPU_BOOT_WAITING,
+    if (atomic_cmpxchg_release(&bootstate, CPU_BOOT_WAITING,
                                CPU_BOOT_RUNNING) != CPU_BOOT_WAITING)
         return -EIO;
     pr_info("all %u CPU(s) ready\n", nr_cpus);
@@ -125,12 +106,20 @@ int smp_init(void)
 
 __noreturn void smp_main(void)
 {
-    cpu_local_ready();
+    unsigned int cpu_id = current_cpu_id();
+    int ret;
+
+    if (cpu_boot_failed())
+        halt();
+    ret = cpu_local_init();
+    if (ret)
+        panic("CPU%u: local initialization failed (%d)\n", cpu_id, ret);
+    store_release(&cpustate[cpu_id], 1);
     while (!cpu_boot_running()) {
         if (cpu_boot_failed())
             halt();
     }
-    sched_task();
+    sched_idle();
 }
 
 void cpu_send_resched(unsigned int cpu_id)

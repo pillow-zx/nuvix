@@ -1,7 +1,6 @@
 #include <nuvix/device.h>
 #include <nuvix/module.h>
-#include <nuvix/assert.h>
-#include <nuvix/irq.h>
+#include <nuvix/sched.h>
 #include <nuvix/printk.h>
 
 static LIST_HEAD(devices);
@@ -24,7 +23,7 @@ static int devices_init(void)
 {
     struct device *dev;
 
-    Assert(local_irqs_disabled(), "device probing requires IRQs off\n");
+    might_sleep();
     list_for_each_entry (dev, &devices, node) {
         const struct driver *matched = NULL;
         struct driver *drv;

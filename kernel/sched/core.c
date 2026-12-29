@@ -45,7 +45,7 @@ static int stat_show(struct procfs_buf *buf, void *data)
     }
     procfs_printf(buf, "ctxt %llu\n", (unsigned long long)switches);
     procfs_printf(buf, "processes %llu\n",
-                (unsigned long long)pid_procs_created());
+                  (unsigned long long)pid_procs_created());
     procfs_printf(buf, "procs_running %u\n", runnable);
     return 0;
 }
@@ -74,15 +74,20 @@ static inline void double_rq_unlock(struct rq *rq1, struct rq *rq2)
 
 static unsigned int select_cpu(void)
 {
-    unsigned int cpu_id =
-        (unsigned int)atomic_fetch_add_relaxed(1, &nextcpu) % nr_cpus;
-    unsigned int selected = cpu_id;
-    int32_t least = atomic_read(&cpu_rq(cpu_id)->nr_runnable);
+    unsigned int nr = online_cpus();
+    unsigned int cpu_id, selected;
+    int32_t least;
 
-    for (unsigned int i = 1; i < nr_cpus && least > 0; ++i) {
+    if (nr == 1)
+        return 0;
+    cpu_id = (unsigned int)atomic_fetch_add_relaxed(1, &nextcpu) % nr;
+    selected = cpu_id;
+    least = atomic_read(&cpu_rq(cpu_id)->nr_runnable);
+
+    for (unsigned int i = 1; i < nr && least > 0; ++i) {
         int32_t load;
 
-        if (++cpu_id == nr_cpus)
+        if (++cpu_id == nr)
             cpu_id = 0;
         load = atomic_read(&cpu_rq(cpu_id)->nr_runnable);
         if (load < least) {
@@ -95,17 +100,18 @@ static unsigned int select_cpu(void)
 
 static unsigned int select_wake_cpu(unsigned int prev_cpu)
 {
+    unsigned int nr = online_cpus();
     int32_t prev_load = atomic_read(&cpu_rq(prev_cpu)->nr_runnable);
     unsigned int best_cpu = prev_cpu;
     int32_t best_load = prev_load;
     unsigned int start;
 
-    if (nr_cpus <= 1 || prev_load == 0)
+    if (nr <= 1 || prev_load == 0)
         return prev_cpu;
 
     start = current_cpu_id();
-    for (unsigned int i = 0; i < nr_cpus; ++i) {
-        unsigned int cpu_id = (start + i) % nr_cpus;
+    for (unsigned int i = 0; i < nr; ++i) {
+        unsigned int cpu_id = (start + i) % nr;
         int32_t load;
 
         if (cpu_id == prev_cpu)
@@ -156,6 +162,7 @@ void sched_init(void)
         atomic_set(&rq->nr_runnable, 0);
         sched_policy_rq_init(rq);
     }
+    sched_init_idle(0, &boot_task);
 }
 
 void sched_init_idle(unsigned int cpu_id, struct task *idle)
@@ -572,17 +579,18 @@ void sched_irq_exit(void)
 #ifdef CONFIG_SMP
 static bool idle_balance(struct rq *dst)
 {
+    unsigned int nr = online_cpus();
     unsigned int dst_cpu = current_cpu_id();
     unsigned int src_cpu = TASK_CPU_NONE;
     int32_t busiest = 1;
     struct rq *src;
     bool pulled = false;
 
-    if (nr_cpus <= 1)
+    if (nr <= 1)
         return false;
 
-    for (unsigned int i = 1; i < nr_cpus; ++i) {
-        unsigned int cpu_id = (dst_cpu + i) % nr_cpus;
+    for (unsigned int i = 1; i < nr; ++i) {
+        unsigned int cpu_id = (dst_cpu + i) % nr;
         int32_t load = atomic_read(&cpu_rq(cpu_id)->nr_runnable);
 
         if (load > busiest) {
@@ -628,13 +636,15 @@ static bool idle_balance(struct rq *dst)
 }
 #endif
 
-__noreturn void sched_task(void)
+__noreturn void sched_idle(void)
 {
     struct rq *rq = this_rq();
 
-    IFDEF(CONFIG_DEBUG_CONTEXT,
-          Assert(current == rq->idle && preempt_count() == INIT_PREEMPT_COUNT,
-                 "invalid idle entry\n"));
+#ifdef CONFIG_DEBUG_CONTEXT
+    Assert(current == rq->idle && preempt_count() == INIT_PREEMPT_COUNT,
+           "invalid idle entry\n");
+#endif
+
     for (;;) {
         bool work;
 

@@ -488,7 +488,7 @@ static int virtsnd_probe(struct device *device)
     init_completion(&snd->control_done);
     init_completion(&snd->tx_idle);
     device->priv = snd;
-    ret = virtio_dev_ready(dev);
+    ret = virtio_ready(dev);
     if (ret) {
         device->priv = NULL;
         dma_free_coherent(snd->buffer);
