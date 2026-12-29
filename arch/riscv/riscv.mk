@@ -24,6 +24,7 @@ obj-y += arch/riscv/trap.c
 obj-y += arch/riscv/task.c
 obj-y += arch/riscv/irq.c
 obj-y += arch/riscv/init.c
+obj-y += arch/riscv/console.c
 obj-y += arch/riscv/pmap.c
 obj-y += arch/riscv/cpu.c
 obj-y += arch/riscv/signal.c

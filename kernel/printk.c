@@ -1,9 +1,10 @@
+#include <nuvix/console.h>
 #include <nuvix/ctypes.h>
 #include <nuvix/errno.h>
+#include <nuvix/math.h>
 #include <nuvix/printk.h>
 
 #ifdef CONFIG_TRACE_SYSRING
-#include <nuvix/math.h>
 #include <nuvix/alloc.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/syscall.h>
@@ -81,22 +82,14 @@ DEFINE_SYSCALL(syslog, int, type, char *, buf, int, len)
 int vprintk(const char *fmt, va_list args)
 {
     char buf[1024];
-    int len;
-    int out_len;
+    int len = vsnprintf(buf, sizeof(buf), fmt, args);
 
-    len = vsnprintf(buf, sizeof(buf), fmt, args);
-    if (len < 0)
+    if (len <= 0)
         return len;
-    out_len = len < (int)sizeof(buf) ? len : (int)sizeof(buf) - 1;
-
-    IFDEF(CONFIG_TRACE_SYSRING, if (out_len > 0) sysring_write(buf, out_len));
-
-    for (int i = 0; i < out_len; ++i) {
-        if (buf[i] == '\n')
-            putchar('\r');
-        putchar((unsigned char)buf[i]);
-    }
-    return out_len;
+    len = MIN(len, (int)sizeof(buf) - 1);
+    IFDEF(CONFIG_TRACE_SYSRING, sysring_write(buf, len));
+    console_write(buf, len);
+    return len;
 }
 
 int printk(const char *fmt, ...)

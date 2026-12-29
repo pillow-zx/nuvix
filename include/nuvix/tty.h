@@ -4,6 +4,10 @@
 #include <nuvix/ctypes.h>
 #include <nuvix/compiler.h>
 #include <nuvix/assert.h>
+#include <nuvix/chardev.h>
+#include <nuvix/layout.h>
+#include <nuvix/mutex.h>
+#include <nuvix/wait.h>
 
 struct fdtable;
 
@@ -112,6 +116,32 @@ static_assert(sizeof(struct winsize) == 8, "invalid winsize layout");
 #define TIOCGWINSZ 0x5413
 #define TIOCSWINSZ 0x5414
 
+struct tty;
+
+struct tty_operations {
+    ssize_t (*read)(struct tty *tty, void *buf, size_t count);
+    ssize_t (*write)(struct tty *tty, const void *buf, size_t count);
+    int (*set_termios)(struct tty *tty, const struct termios2 *termios);
+    void (*flush_input)(struct tty *tty);
+    int (*flush_output)(struct tty *tty);
+};
+
+struct tty {
+    struct chardev cdev;
+    const struct tty_operations *ops;
+    struct wait_queue rwait;
+    struct mutex rlock;
+    unsigned int head;
+    unsigned int tail;
+    unsigned int canon;
+    struct termios2 termios;
+    struct winsize winsize;
+    struct pid *pgrp;
+    char buffer[PAGE_SIZE];
+};
+
+int tty_register(struct tty *tty, const char *name, dev_t dev,
+                 const struct tty_operations *ops);
 int tty_init(void);
 int init_stdio(struct fdtable *fdt);
 

@@ -3,6 +3,7 @@
 #include <nuvix/printk.h>
 #include <nuvix/dtb.h>
 #include <nuvix/cmdline.h>
+#include <nuvix/console.h>
 #include <nuvix/cpu.h>
 #include <nuvix/memblock.h>
 #include <nuvix/page.h>
@@ -60,6 +61,7 @@ __noreturn void start_kernel(unsigned long hart, paddr_t pa)
 {
     bootinfo("DTB", dtb_init(pa));
     bootinfo("cmdline", cmdline_init());
+    bootinfo("console", console_init());
     bootinfo("CPU", cpu_init(hart));
     bootinfo("memblock", memblock_init());
     bootinfo("page", page_init());

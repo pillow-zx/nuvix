@@ -5,11 +5,8 @@
 
 #define SBI_MAX_ARGS                          6
 
-#define SBI_EXT_0_1_CONSOLE_PUTCHAR           0x01
-#define SBI_EXT_0_1_CONSOLE_GETCHAR           0x02
-
-#define SBI_EXT_BASE                          0x10
-#define SBI_EXT_BASE_PROBE_EXT                3
+#define SBI_EXT_DBCN                          0x4442434E
+#define SBI_EXT_DBCN_WRITE_BYTE               2
 #define SBI_EXT_IPI                           0x735049
 #define SBI_EXT_IPI_SEND_IPI                  0
 #define SBI_EXT_TIME                          0x54494D45
@@ -61,11 +58,6 @@ __sbi_call(int eid, int fid, const unsigned long args[SBI_MAX_ARGS])
 #define sbi_call(eid, fid, ...)                                                \
     __sbi_call((eid), (fid), (const unsigned long[SBI_MAX_ARGS]){__VA_ARGS__})
 
-static inline struct sbiret sbi_probe_extension(int eid)
-{
-    return sbi_call(SBI_EXT_BASE, SBI_EXT_BASE_PROBE_EXT, (unsigned long)eid);
-}
-
 static inline struct sbiret sbi_send_ipi(unsigned long hart_mask,
                                          unsigned long hart_mask_base)
 {
@@ -115,15 +107,9 @@ static inline struct sbiret sbi_system_reset(unsigned int type,
     return sbi_call(SBI_EXT_SRST, SBI_EXT_SRST_RESET, type, reason);
 }
 
-static inline int sbi_putchar(int c)
+static inline struct sbiret sbi_putchar(int c)
 {
-    sbi_call(SBI_EXT_0_1_CONSOLE_PUTCHAR, 0, (unsigned char)c);
-    return (unsigned char)c;
-}
-
-static inline int sbi_getchar(void)
-{
-    return (int)sbi_call(SBI_EXT_0_1_CONSOLE_GETCHAR, 0).error;
+    return sbi_call(SBI_EXT_DBCN, SBI_EXT_DBCN_WRITE_BYTE, (unsigned char)c);
 }
 
 #endif /* _ASM_RISCV_SBI_H */

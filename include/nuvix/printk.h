@@ -6,24 +6,6 @@
 #include <nuvix/stdarg.h>
 #include <nuvix/macro.h>
 
-/* Temporary direct dependency until console I/O has an arch interface. */
-#include <asm/riscv/sbi.h>
-
-static inline int putchar(int c)
-{
-    return sbi_putchar(c);
-}
-
-static inline int getchar(void)
-{
-    int c;
-
-    do {
-        c = sbi_getchar();
-    } while (c < 0);
-    return c;
-}
-
 int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
     __printf(3, 0);
 int snprintf(char *buf, size_t size, const char *fmt, ...) __printf(3, 4);

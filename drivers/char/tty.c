@@ -1,8 +1,6 @@
-#include "uart.h"
-
+#include <nuvix/console.h>
 #include <nuvix/tty.h>
 #include <nuvix/chardev.h>
-#include <nuvix/module.h>
 #include <nuvix/vfs.h>
 #include <nuvix/fdtable.h>
 #include <nuvix/bitops.h>
@@ -18,20 +16,6 @@
 
 #define TTY_WRITE_CHUNK (PAGE_SIZE / 2)
 #define TTY_RX_BATCH    64
-
-struct tty {
-    struct wait_queue rwait;
-    struct mutex rlock;
-    unsigned int head;
-    unsigned int tail;
-    unsigned int canon;
-    struct termios2 termios;
-    struct winsize winsize;
-    struct pid *pgrp;
-    char buffer[PAGE_SIZE];
-};
-
-static struct tty gtty;
 
 static size_t tty_opost(unsigned int oflag, char c, char *out)
 {
@@ -107,7 +91,7 @@ static void tty_receive(struct tty *tty, const char *data, size_t count)
     spin_unlock_irqrestore(&tty->rwait.lock, flags);
 
     if (len)
-        (void)ns16550a_write(echo, len);
+        (void)tty->ops->write(tty, echo, len);
 }
 
 static int tty_task(void *arg)
@@ -116,7 +100,7 @@ static int tty_task(void *arg)
     char buffer[TTY_RX_BATCH];
 
     for (;;) {
-        ssize_t ret = ns16550a_read(buffer, sizeof(buffer));
+        ssize_t ret = tty->ops->read(tty, buffer, sizeof(buffer));
 
         Assert(ret > 0, "TTY receive failed (%ld)\n", ret);
         tty_receive(tty, buffer, (size_t)ret);
@@ -211,7 +195,7 @@ static ssize_t tty_write(struct kiocb *iocb, struct kiov *iov)
         for (size_t i = 0; i < copied; ++i)
             len += tty_opost(oflag, in[i], out + len);
 
-        written = ns16550a_write(out, len);
+        written = tty->ops->write(tty, out, len);
         if (written < 0) {
             ret = written;
             break;
@@ -322,15 +306,15 @@ static int tty_set_termios(struct tty *tty, struct termios2 *termios,
     int ret;
 
     if (drain) {
-        ret = ns16550a_flush_output();
+        ret = tty->ops->flush_output(tty);
         if (ret)
             return ret;
     }
-    ret = ns16550a_set_termios(termios);
+    ret = tty->ops->set_termios(tty, termios);
     if (ret)
         return ret;
     if (discard) {
-        ns16550a_flush_input();
+        tty->ops->flush_input(tty);
         mutex_lock(&tty->rlock);
     }
     spin_lock_irqsave(&tty->rwait.lock, flags);
@@ -461,53 +445,68 @@ static const struct file_operations tty_fops = {
     .ioctl = tty_ioctl,
 };
 
-static struct chardev tty_devices[] = {
-    CHARDEV_INIT("tty", 0666, MKDEV(5, 0), &tty_fops, &gtty),
-    CHARDEV_INIT("console", 0600, MKDEV(5, 1), &tty_fops, &gtty),
+static const struct termios2 default_termios = {
+    .c_iflag = ICRNL | IXON,
+    .c_oflag = OPOST | ONLCR,
+    .c_cflag = B115200 | CS8 | CREAD,
+    .c_lflag = ISIG | ICANON | ECHO | ECHOE | ECHOK | IEXTEN,
+    .c_cc = {[VINTR] = 3,
+             [VQUIT] = 28,
+             [VERASE] = 127,
+             [VKILL] = 21,
+             [VEOF] = 4,
+             [VMIN] = 1,
+             [VSTART] = 17,
+             [VSTOP] = 19,
+             [VSUSP] = 26,
+             [VREPRINT] = 18,
+             [VDISCARD] = 15,
+             [VWERASE] = 23,
+             [VLNEXT] = 22},
+    .c_ispeed = 115200,
+    .c_ospeed = 115200,
 };
 
-static int tty_register(void)
-{
-    for (int i = 0; i < ARRLEN(tty_devices); ++i)
-        chardev_register(&tty_devices[i]);
-    return 0;
-}
+static const struct winsize default_winsize = {.ws_row = 24, .ws_col = 80};
 
-MODULE_INIT(tty_register, 86);
-
-int tty_init(void)
+int tty_register(struct tty *tty, const char *name, dev_t dev,
+                 const struct tty_operations *ops)
 {
     int ret;
 
-    wait_queue_init(&gtty.rwait);
-    mutex_init(&gtty.rlock);
-    gtty.termios = (struct termios2){
-        .c_iflag = ICRNL | IXON,
-        .c_oflag = OPOST | ONLCR,
-        .c_cflag = B115200 | CS8 | CREAD,
-        .c_lflag = ISIG | ICANON | ECHO | ECHOE | ECHOK | IEXTEN,
-        .c_cc = {[VINTR] = 3,
-                 [VQUIT] = 28,
-                 [VERASE] = 127,
-                 [VKILL] = 21,
-                 [VEOF] = 4,
-                 [VMIN] = 1,
-                 [VSTART] = 17,
-                 [VSTOP] = 19,
-                 [VSUSP] = 26,
-                 [VREPRINT] = 18,
-                 [VDISCARD] = 15,
-                 [VWERASE] = 23,
-                 [VLNEXT] = 22},
-        .c_ispeed = 115200,
-        .c_ospeed = 115200,
-    };
-    gtty.winsize = (struct winsize){.ws_row = 24, .ws_col = 80};
-    ret = ns16550a_set_termios(&gtty.termios);
+    tty->ops = ops;
+    tty->cdev = CHARDEV_INIT(name, 0600, dev, &tty_fops, tty);
+    wait_queue_init(&tty->rwait);
+    mutex_init(&tty->rlock);
+    tty->termios = default_termios;
+    tty->winsize = default_winsize;
+
+    ret = ops->set_termios(tty, &tty->termios);
     if (ret)
         return ret;
+    ret = ktask_start(tty_task, tty);
+    if (ret)
+        return ret;
+    chardev_register(&tty->cdev);
+    return 0;
+}
 
-    return ktask_start(tty_task, &gtty);
+static struct chardev tty_devices[] = {
+    CHARDEV_INIT("tty", 0666, MKDEV(5, 0), &tty_fops, NULL),
+    CHARDEV_INIT("console", 0600, MKDEV(5, 1), &tty_fops, NULL),
+};
+
+int tty_init(void)
+{
+    struct tty *tty = console_tty();
+
+    if (!tty)
+        return -ENODEV;
+    for (int i = 0; i < ARRLEN(tty_devices); i++) {
+        tty_devices[i].private = tty;
+        chardev_register(&tty_devices[i]);
+    }
+    return 0;
 }
 
 int init_stdio(struct fdtable *fdt)
