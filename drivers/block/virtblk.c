@@ -364,6 +364,21 @@ static void virtblk_done(struct virtqueue *vq)
         complete(&completed[i]->completion);
 }
 
+static void virtblk_name(struct blkdev *dev, unsigned int index)
+{
+    char suffix[8];
+    char *p = suffix + sizeof(suffix);
+
+    *--p = '\0';
+    for (;;) {
+        *--p = 'a' + index % 26;
+        if (index < 26)
+            break;
+        index = index / 26 - 1;
+    }
+    snprintf(dev->name, sizeof(dev->name), "vd%s", p);
+}
+
 static int virtblk_probe(struct device *device)
 {
     static unsigned int minor;
@@ -429,6 +444,7 @@ static int virtblk_probe(struct device *device)
         return ret;
     }
 
+    virtblk_name(&blk->bdev, minor);
     blk->bdev.dev = MKDEV(240, minor);
     minor++;
     blkdev_register(&blk->bdev);

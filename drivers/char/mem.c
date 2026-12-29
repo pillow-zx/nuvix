@@ -66,8 +66,10 @@ static const struct file_operations full_fops = {
     .llseek = mem_llseek,
 };
 
-static struct chardev null_dev = CHARDEV_INIT(MKDEV(1, 3), &null_fops, NULL);
-static struct chardev full_dev = CHARDEV_INIT(MKDEV(1, 7), &full_fops, NULL);
+static struct chardev null_dev =
+    CHARDEV_INIT("null", 0666, MKDEV(1, 3), &null_fops, NULL);
+static struct chardev full_dev =
+    CHARDEV_INIT("full", 0666, MKDEV(1, 7), &full_fops, NULL);
 
 static int mem_init(void)
 {

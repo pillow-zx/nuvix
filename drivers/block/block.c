@@ -3,7 +3,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/fs.h>
 
-static LIST_HEAD(blkdevs);
+LIST_HEAD(blkdevs);
 
 static void blk_read_pages(struct cache_page *const *pages, unsigned int nr)
 {
@@ -70,7 +70,7 @@ struct blkdev *blkdev_find(dev_t dev)
 {
     struct blkdev *entry;
 
-    list_for_each_entry (entry, &blkdevs, node)
+    for_each_blkdev (entry)
         if (entry->dev == dev)
             return entry;
     return NULL;

@@ -495,7 +495,7 @@ static int virtsnd_probe(struct device *device)
         goto free;
     }
 
-    snd->chardev = CHARDEV_INIT(SND_DEV, &virtsnd_fops, snd);
+    snd->chardev = CHARDEV_INIT("audio", 0600, SND_DEV, &virtsnd_fops, snd);
     chardev_register(&snd->chardev);
     pr_info("device: rate=%u, ch=%u, %u periods of %zu bytes\n", SND_RATE,
             SND_CHANNELS, SND_PERIODS, SND_PERIOD_BYTES);

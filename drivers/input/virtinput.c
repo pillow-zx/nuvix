@@ -209,7 +209,7 @@ static int virtinput_probe(struct device *device)
     vq_kick(source->eventq);
 
     if (!registed) {
-        input.chardev = CHARDEV_INIT(INPUT_DEV, &virtinput_fops, &input);
+        input.chardev = CHARDEV_INIT("input", 0600, INPUT_DEV, &virtinput_fops, &input);
         chardev_register(&input.chardev);
         registed = true;
         pr_info("input stream: events=%u, dev=%u:%u\n", VIRTINPUT_EVENTS,

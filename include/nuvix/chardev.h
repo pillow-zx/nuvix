@@ -9,16 +9,23 @@ struct inode;
 
 struct chardev {
     struct list_head node;
+    const char *name;
+    umode_t mode;
     dev_t dev;
     const struct file_operations *fops;
     void *private;
 };
 
-#define CHARDEV_INIT(device, ops, priv)                                        \
+#define CHARDEV_INIT(label, perm, device, ops, priv)                           \
     (struct chardev)                                                           \
     {                                                                          \
-        .dev = device, .fops = ops, .private = priv                            \
+        .name = label, .mode = perm, .dev = device, .fops = ops,               \
+        .private = priv                                                        \
     }
+
+extern struct list_head chardevs;
+
+#define for_each_chardev(dev) list_for_each_entry (dev, &chardevs, node)
 
 void chardev_register(struct chardev *dev);
 

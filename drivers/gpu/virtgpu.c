@@ -454,7 +454,7 @@ static int virtgpu_probe(struct device *device)
     ret = virtgpu_init_display(gpu, scanouts);
     Assert(!ret, "display initialization failed (%d)\n", ret);
     device->priv = gpu;
-    gpu->chardev = CHARDEV_INIT(GPU_DEV, &virtgpu_fops, gpu);
+    gpu->chardev = CHARDEV_INIT("gpu", 0600, GPU_DEV, &virtgpu_fops, gpu);
     chardev_register(&gpu->chardev);
     pr_info("device: %ux%u, stride=%u, %u %llu-byte buffers, dev=%u:%u\n",
             gpu->info.width, gpu->info.height, gpu->info.stride,

@@ -462,8 +462,8 @@ static const struct file_operations tty_fops = {
 };
 
 static struct chardev tty_devices[] = {
-    {.dev = MKDEV(5, 0), .fops = &tty_fops, .private = &gtty},
-    {.dev = MKDEV(5, 1), .fops = &tty_fops, .private = &gtty},
+    CHARDEV_INIT("tty", 0666, MKDEV(5, 0), &tty_fops, &gtty),
+    CHARDEV_INIT("console", 0600, MKDEV(5, 1), &tty_fops, &gtty),
 };
 
 static int tty_register(void)

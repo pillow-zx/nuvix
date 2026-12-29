@@ -5,6 +5,7 @@
 #include <nuvix/kiov.h>
 #include <nuvix/module.h>
 #include <nuvix/page.h>
+#include <nuvix/printk.h>
 #include <nuvix/sched.h>
 #include <nuvix/string.h>
 #include <nuvix/uaccess.h>
@@ -322,6 +323,7 @@ static int loop_init(void)
     for (unsigned int i = 0; i < LOOP_SLOTS; i++) {
         struct blkdev *dev = &loops[i].bdev;
 
+        snprintf(dev->name, sizeof(dev->name), "loop%u", i);
         dev->dev = MKDEV(LOOP_MAJOR, i);
         dev->ops = &loop_ops;
         dev->fops = &loop_fops;

@@ -29,6 +29,7 @@ struct blkdev_ops {
 };
 
 struct blkdev {
+    char name[16];
     dev_t dev;
     struct list_head node;
     uint64_t sectors;
@@ -38,6 +39,10 @@ struct blkdev {
 };
 
 extern const struct file_operations blkdev_file_operations;
+
+extern struct list_head blkdevs;
+
+#define for_each_blkdev(dev) list_for_each_entry (dev, &blkdevs, node)
 
 void blkdev_register(struct blkdev *dev);
 struct blkdev *blkdev_find(dev_t dev);

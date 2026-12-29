@@ -4,13 +4,13 @@
 #include <nuvix/errno.h>
 #include <nuvix/irq.h>
 
-static LIST_HEAD(chardevs);
+LIST_HEAD(chardevs);
 
 static struct chardev *chardev_find(dev_t dev)
 {
     struct chardev *entry;
 
-    list_for_each_entry (entry, &chardevs, node)
+    for_each_chardev (entry)
         if (entry->dev == dev)
             return entry;
     return NULL;
