@@ -61,12 +61,6 @@ void vfs_follow_mount(struct path *path)
             spin_unlock(&mntlock);
             return;
         }
-        if (mnt->unmounting) {
-            spin_unlock(&mntlock);
-            mutex_lock(&mount_mutex);
-            mutex_unlock(&mount_mutex);
-            continue;
-        }
         next = (struct path){.mnt = mnt, .dentry = mnt->sb->s_root};
         path_get(&next);
         spin_unlock(&mntlock);
@@ -280,14 +274,11 @@ DEFINE_SYSCALL(umount2, const char *, utarget, int, flags)
         ret = -EBUSY;
         goto out;
     }
-    mnt->unmounting = true;
+    list_del(&mnt->node);
     spin_unlock(&mntlock);
 
     path_put(&dst);
     vfs_close_super(mnt->sb, mnt->flags);
-    spin_lock(&mntlock);
-    list_del(&mnt->node);
-    spin_unlock(&mntlock);
     dput(mnt->mntpoint);
     mnt_put(mnt->parent);
     kfree(mnt);

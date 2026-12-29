@@ -19,7 +19,6 @@ struct mount {
     refcount_t refs;
     struct list_head node;
     unsigned int flags;
-    bool unmounting;
 };
 
 extern struct mutex mount_mutex;
