@@ -20,7 +20,7 @@ struct dtb_range {
 typedef int (*dtb_range_fn)(const struct dtb_range *range, void *arg);
 typedef int (*dtb_cpu_fn)(unsigned long hart_id, void *arg);
 
-int dtb_init(const void *blob, paddr_t paddr);
+int dtb_init(paddr_t paddr);
 int dtb_get_string(const char *path, const char *property, const char **value);
 int dtb_get_u32(const char *path, const char *property, uint32_t *value);
 /* 1 for an available node, 0 for a disabled node, or a negative error. */

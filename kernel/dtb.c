@@ -1,6 +1,7 @@
 #include <nuvix/dtb.h>
 #include <nuvix/errno.h>
 #include <nuvix/libfdt.h>
+#include <nuvix/layout.h>
 #include <nuvix/string.h>
 
 struct dtb dtb;
@@ -257,17 +258,18 @@ int dtb_scan_cpus(dtb_cpu_fn visit, void *arg)
     return node == -FDT_ERR_NOTFOUND ? 0 : -EINVAL;
 }
 
-int dtb_init(const void *blob, paddr_t paddr)
+int dtb_init(paddr_t paddr)
 {
+    const void *blob = (const void *)__va(paddr);
     uint32_t size;
 
     dtb = (struct dtb){0};
-    if (!blob || (paddr & 7))
+    if ((paddr & 7) || !linear_range_valid(paddr, sizeof(struct fdt_header)))
         return -EINVAL;
     if (fdt_check_header(blob))
         return -EINVAL;
     size = fdt_totalsize(blob);
-    if (paddr > UINT64_MAX - size)
+    if (!linear_range_valid(paddr, size))
         return -EOVERFLOW;
     if (fdt_check_full(blob, size))
         return -EINVAL;

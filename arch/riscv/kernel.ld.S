@@ -80,5 +80,9 @@ SECTIONS
     }
 
     ASSERT(__start < __end, "empty kernel image")
+    ASSERT(KERNEL_VBASE - LINEAR_VBASE == KERNEL_PBASE - LINEAR_PBASE,
+           "kernel must lie in the linear mapping")
+    ASSERT(__text_end <= LINEAR_VBASE + (1 << PGD_SHIFT),
+           "boot mapping only permits execution in the first GiB")
     ASSERT(_start == __start, "boot entry must be first in the image")
 }

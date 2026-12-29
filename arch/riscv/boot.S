@@ -22,23 +22,34 @@ _start:
     addi        t0, t0, 8
     j           .Lclear_bss
 .Lbss_done:
-    lla         sp, boot_stack_top
-    lla         tp, boot_task
-    call        start_kernel
+    mv          s0, a0
+    lla         a0, boot_pgd
+    li          t0, PGD_INDEX(LINEAR_VBASE) * PT_ENTRY_SIZE
+    add         t0, a0, t0
+    li          t1, (LINEAR_PBASE >> PAGE_SHIFT) << PTE_PPN_SHIFT
+    ori         t1, t1, PTE_KERNEL_RW | PTE_X
+    li          t2, 1 << (PGD_SHIFT - PAGE_SHIFT + PTE_PPN_SHIFT)
+    li          t3, LINEAR_SIZE >> PGD_SHIFT
+.Lmap_linear:
+    sd          t1, 0(t0)
+    andi        t1, t1, ~PTE_X
+    add         t1, t1, t2
+    addi        t0, t0, PT_ENTRY_SIZE
+    addi        t3, t3, -1
+    bnez        t3, .Lmap_linear
 
     srli        a0, a0, PAGE_SHIFT
     li          t0, SATP_SV39
     or          a0, a0, t0
     call        .Lenable_mmu
 
-    li          t0, (KERNEL_VBASE - KERNEL_PBASE)
-    add         sp, sp, t0
-    add         tp, tp, t0
+    lla         sp, boot_stack_top
+    lla         tp, boot_task
     lla         t0, __alltraps
     csrw        stvec, t0
 
-    call        module_init
-    call        sched_task
+    mv          a0, s0
+    call        start_kernel
     .balign 4
 .Lpark:
     wfi
@@ -90,6 +101,9 @@ smp_entry:
 #endif
 
     .section .bss.boot, "aw", @nobits
+    .balign PAGE_SIZE
+boot_pgd:
+    .skip PAGE_SIZE
     .balign 16
     .globl boot_stack
 boot_stack:

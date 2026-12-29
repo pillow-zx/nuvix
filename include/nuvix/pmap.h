@@ -23,7 +23,7 @@ struct pmap {
     struct pmap_context context;
 };
 
-int pmap_init(paddr_t *paddr);
+int pmap_init(void);
 int pmap_create(struct pmap *pmap);
 void pmap_destroy(struct pmap *pmap);
 void pmap_switch(struct pmap *prev, struct pmap *next);

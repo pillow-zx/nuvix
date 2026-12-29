@@ -97,6 +97,8 @@ static int register_memory(const struct dtb_range *range, void *arg)
     (void)arg;
     if (memblock.memory.size)
         return -EOPNOTSUPP;
+    if (!linear_range_valid(range->base, range->size))
+        return -ERANGE;
     memblock.memory.base = range->base;
     memblock.memory.size = range->size;
     return 0;

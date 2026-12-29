@@ -27,7 +27,7 @@ int page_init(void)
     ret = early_alloc(bytes, PAGE_SIZE, &paddr);
     if (ret)
         return ret;
-    pages = (struct page *)(uintptr_t)paddr;
+    pages = (struct page *)__va(paddr);
 
     for (size_t i = 0; i < nr_pages; ++i) {
         pages[i] = (struct page){

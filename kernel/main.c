@@ -6,8 +6,10 @@
 #include <nuvix/page.h>
 #include <nuvix/assert.h>
 #include <nuvix/pmap.h>
+#include <nuvix/module.h>
+#include <nuvix/sched.h>
 
-paddr_t start_kernel(unsigned long hart, paddr_t dtb_pa);
+__noreturn void start_kernel(unsigned long hart, paddr_t dtb_pa);
 
 #define BOOTINFO(ret, name)                                                    \
     ({                                                                         \
@@ -18,12 +20,11 @@ paddr_t start_kernel(unsigned long hart, paddr_t dtb_pa);
         pr_info("%s: initialization success\n", #name);                        \
     })
 
-paddr_t start_kernel(unsigned long hart, paddr_t dtb_pa)
+__noreturn void start_kernel(unsigned long hart, paddr_t dtb_pa)
 {
-    paddr_t root;
     int ret;
 
-    ret = dtb_init((const void *)dtb_pa, dtb_pa);
+    ret = dtb_init(dtb_pa);
     BOOTINFO(ret, DTB);
 
     ret = cpu_init(hart);
@@ -35,13 +36,11 @@ paddr_t start_kernel(unsigned long hart, paddr_t dtb_pa)
     ret = page_init();
     BOOTINFO(ret, page);
 
-    ret = pmap_init(&root);
+    ret = pmap_init();
     BOOTINFO(ret, pmap);
 
-    /* All MMU-off accesses are complete; prepare pointers for the MMU switch. */
-    mem_map = (struct page *)__va((uintptr_t)mem_map);
-    dtb.blob = (const void *)__va(dtb.paddr);
-    return root;
+    module_init();
+    sched_task();
 
 halt:
     panic("Kernel has been halted...\n");

@@ -10,9 +10,6 @@ endif
 ARCH_FLAGS := -march=$(ARCH_ISA) -mabi=lp64 -mno-relax -mcmodel=medany
 ARCH_FLAGS += -DNUVIX_ARCH_RISCV=1
 
-# MMU-off C must not use jump tables containing linked high code addresses.
-CFLAGS-y += -fno-jump-tables
-
 ARCH_LD_EMULATION := elf64lriscv
 ARCH_CC_TARGET    := riscv64-unknown-elf
 
