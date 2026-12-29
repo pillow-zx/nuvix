@@ -59,13 +59,6 @@ static const struct mapping_operations blk_mapping_ops = {
     .write = blk_write_pages,
 };
 
-struct blkdev *blkdev_first(void)
-{
-    if (list_empty(&blkdevs))
-        return NULL;
-    return list_first_entry(&blkdevs, struct blkdev, node);
-}
-
 struct blkdev *blkdev_find(dev_t dev)
 {
     struct blkdev *entry;

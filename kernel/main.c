@@ -1,6 +1,8 @@
 #include <nuvix/ctypes.h>
+#include <nuvix/errno.h>
 #include <nuvix/printk.h>
 #include <nuvix/dtb.h>
+#include <nuvix/cmdline.h>
 #include <nuvix/cpu.h>
 #include <nuvix/memblock.h>
 #include <nuvix/page.h>
@@ -10,78 +12,64 @@
 #include <nuvix/sched.h>
 #include <nuvix/execve.h>
 #include <nuvix/tty.h>
-#include <nuvix/mount.h>
+#include <nuvix/vfs.h>
+#include <nuvix/alloc.h>
 
 __noreturn void start_kernel(unsigned long hart, paddr_t dtb_pa);
 
-#define BOOTINFO(ret, name)                                                    \
-    ({                                                                         \
-        if (ret) {                                                             \
-            pr_err("%s: initialization failed (%d)\n", #name, ret);            \
-            goto halt;                                                         \
-        }                                                                      \
-        pr_info("%s: initialization success\n", #name);                        \
-    })
-
-static int kernel_init(void *args)
+static inline void bootinfo(const char *name, int ret)
 {
-    const char *const argv[] = {"sbin/init", NULL};
+    if (ret)
+        panic("%s: initialization failed (%d)\n", name, ret);
+    pr_info("%s: initialization success\n", name);
+}
+
+static int run_init(void)
+{
+    char *path __free(kfree) = kmalloc(PATH_MAX, ALLOC_WAIT);
+    const char *const argv[] = {path, NULL};
     const char *const envp[] = {NULL};
     int ret;
 
+    if (!path)
+        return -ENOMEM;
+
+    ret = cmdline_get("init", path, PATH_MAX);
+    if (ret)
+        return ret;
+    if (path[0] != '/')
+        return -EINVAL;
+
+    return init_execve(path, argv, envp);
+}
+
+static int kernel_init(void *args)
+{
     (void)args;
     module_init();
 
-    ret = tty_init();
-    if (ret)
-        panic("TTY initialization failed (%d)\n", ret);
+    bootinfo("tty", tty_init());
+    bootinfo("smp", smp_init());
+    bootinfo("vfs", vfs_mount());
+    bootinfo("init", run_init());
 
-    ret = smp_init();
-    if (ret)
-        panic("SMP initialization failed (%d)\n", ret);
-
-    ret = vfs_mount();
-    if (ret)
-        panic("filesystem mount failed (%d)\n", ret);
-
-    ret = init_execve("/sbin/init", argv, envp);
-    if (ret)
-        panic("sbin/init load failed (%d)\n", ret);
     return 0;
 }
 
 __noreturn void start_kernel(unsigned long hart, paddr_t pa)
 {
-    int ret;
-
-    ret = dtb_init(pa);
-    BOOTINFO(ret, DTB);
-
-    ret = cpu_init(hart);
-    BOOTINFO(ret, CPU);
-
-    ret = memblock_init();
-    BOOTINFO(ret, memblock);
-
-    ret = page_init();
-    BOOTINFO(ret, page);
-
-    ret = pmap_init();
-    BOOTINFO(ret, pmap);
+    bootinfo("DTB", dtb_init(pa));
+    bootinfo("cmdline", cmdline_init());
+    bootinfo("CPU", cpu_init(hart));
+    bootinfo("memblock", memblock_init());
+    bootinfo("page", page_init());
+    bootinfo("pmap", pmap_init());
 
     early_init();
     sched_init();
 
-    ret = cpu_local_init();
-    BOOTINFO(ret, cpu_local_init);
-
-    ret = ktask_start(kernel_init, NULL);
-    BOOTINFO(ret, kernel_init);
+    bootinfo("cpu_local", cpu_local_init());
+    bootinfo("kernel_init", ktask_start(kernel_init, NULL));
 
     sched_idle();
-
-halt:
-    panic("Kernel has been halted...\n");
 }
-
-#undef BOOTINFO

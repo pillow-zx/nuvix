@@ -1,4 +1,6 @@
 #include <nuvix/blkdev.h>
+#include <nuvix/cmdline.h>
+#include <nuvix/string.h>
 #include <nuvix/errno.h>
 #include <nuvix/mapping.h>
 #include <nuvix/printk.h>
@@ -140,12 +142,33 @@ out:
     return ret;
 }
 
+static struct blkdev *root_device(void)
+{
+    struct blkdev *dev;
+    static const char prefix[] = "/dev/";
+    const size_t len = sizeof(prefix) - 1;
+    char root[sizeof(prefix) - 1 + sizeof(dev->name)];
+    int ret = cmdline_get("root", root, sizeof(root));
+
+    if (ret)
+        return ERR_PTR(ret);
+    if (strlen(root) <= len || memcmp(root, prefix, len))
+        return ERR_PTR(-EINVAL);
+    for_each_blkdev (dev)
+        if (!strcmp(dev->name, root + len))
+            return dev;
+    return ERR_PTR(-ENODEV);
+}
+
 int vfs_mount(void)
 {
+    struct blkdev *dev = root_device();
     int ret;
 
+    if (IS_ERR(dev))
+        return PTR_ERR(dev);
     mutex_lock(&mount_mutex);
-    ret = mount_create(blkdev_first(), NULL, NULL, MNT_READ | MNT_WRITE);
+    ret = mount_create(dev, NULL, NULL, MNT_READ | MNT_WRITE);
     mutex_unlock(&mount_mutex);
 #ifdef CONFIG_DEVTMPFS
     if (!ret)

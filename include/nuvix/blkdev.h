@@ -46,7 +46,6 @@ extern struct list_head blkdevs;
 
 void blkdev_register(struct blkdev *dev);
 struct blkdev *blkdev_find(dev_t dev);
-struct blkdev *blkdev_first(void);
 
 void blk_read(struct blkdev *dev, struct blkio *ios, unsigned int nr);
 void blk_write(struct blkdev *dev, struct blkio *ios, unsigned int nr);
