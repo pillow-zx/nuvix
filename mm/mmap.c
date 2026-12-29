@@ -166,6 +166,9 @@ DEFINE_SYSCALL(mmap, vaddr_t, addr, size_t, len, unsigned long, prot,
             return -ENODEV;
         if (file->f_ops->mmap && !file->f_ops->fault)
             return -ENODEV;
+        if ((prot & PROT_EXEC) && file->f_path.mnt &&
+            (mnt_flags(file->f_path.mnt) & MS_NOEXEC))
+            return -EPERM;
         if (!FILE_READ(file))
             return -EACCES;
         if ((flags & MAP_SHARED) && !file->f_ops->mmap &&

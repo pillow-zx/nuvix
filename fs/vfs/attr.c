@@ -82,13 +82,16 @@ void vfs_update(const struct path *path)
 {
     struct inode *inode = path->dentry->d_inode;
     struct iattr attr = {.ia_valid = ATTR_ATIME};
+    unsigned int flags = mnt_flags(path->mnt);
 
-    if (mnt_readonly(path->mnt) || !inode->i_ops->setattr)
+    if ((flags & (MS_RDONLY | MS_NOATIME)) ||
+        ((flags & MS_NODIRATIME) && S_ISDIR(inode->i_mode)) ||
+        !inode->i_ops->setattr)
         return;
 
     mutex_lock(&inode->i_mutex);
     attr.ia_atime = inode_timespec(inode);
-    if (atime_needs_update(inode, attr.ia_atime))
+    if (!(flags & MS_RELATIME) || atime_needs_update(inode, attr.ia_atime))
         inode->i_ops->setattr(inode, &attr);
     mutex_unlock(&inode->i_mutex);
 }

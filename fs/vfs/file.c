@@ -113,6 +113,11 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags,
             ret = -ENXIO;
             goto fail;
         }
+        if ((S_ISCHR(inode->i_mode) || S_ISBLK(inode->i_mode)) &&
+            (mnt_flags(resolved.mnt) & MS_NODEV)) {
+            ret = -EACCES;
+            goto fail;
+        }
         if (S_ISBLK(inode->i_mode))
             fops = &blkdev_file_operations;
         else if (S_ISFIFO(inode->i_mode))
@@ -171,7 +176,7 @@ struct file *vfs_open_exec(const char *path)
         return ERR_PTR(ret);
 
     inode = resolved.dentry->d_inode;
-    if (!S_ISREG(inode->i_mode)) {
+    if (!S_ISREG(inode->i_mode) || (mnt_flags(resolved.mnt) & MS_NOEXEC)) {
         path_put(&resolved);
         return ERR_PTR(-EACCES);
     }
@@ -1167,8 +1172,12 @@ static int fill_statfs(struct inode *inode, struct mount *mnt, void *ubuf)
         return ret;
     if (!st.f_frsize)
         st.f_frsize = st.f_bsize;
-    if (sb_readonly(sb) || (flags & MS_RDONLY))
+    st.f_flags |= flags & (MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC |
+                           MS_NOATIME | MS_NODIRATIME);
+    if (sb_readonly(sb))
         st.f_flags |= ST_RDONLY;
+    if (flags & MS_RELATIME)
+        st.f_flags |= ST_RELATIME;
     st.f_flags |= ST_VALID;
 
     if (copy_to_user(ubuf, &st, sizeof(st)))

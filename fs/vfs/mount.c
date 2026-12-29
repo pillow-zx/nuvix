@@ -64,9 +64,21 @@ void vfs_follow_mount(struct path *path)
     }
 }
 
-static int mount_create(struct blkdev *dev, const struct file_system_type *type,
-                        const struct path *target, unsigned int flags)
+static unsigned int mount_flags(unsigned long flags)
 {
+    if (flags & MS_STRICTATIME)
+        flags &= ~(MS_RELATIME | MS_NOATIME);
+    else if (flags & MS_NOATIME)
+        flags &= ~MS_RELATIME;
+    else
+        flags |= MS_RELATIME;
+    return flags & MS_MOUNT_MASK;
+}
+
+static int mount_create(struct blkdev *dev, const struct file_system_type *type,
+                        const struct path *target, unsigned long options)
+{
+    unsigned int flags = mount_flags(options);
     struct mount *mnt __free(kfree) = NULL;
     struct mount *entry;
 
@@ -103,7 +115,7 @@ static int mount_create(struct blkdev *dev, const struct file_system_type *type,
 }
 
 static int mount(struct blkdev *dev, const struct file_system_type *fstype,
-                 const char *target, unsigned int flags)
+                 const char *target, unsigned long flags)
 {
     struct path dst = {0};
     struct inode *inode;
@@ -181,6 +193,29 @@ int vfs_get_root(struct path *path)
     return 0;
 }
 
+static struct blkdev *mount_device(const char *source)
+{
+    struct path src = {0};
+    struct blkdev *dev;
+    struct inode *inode;
+    int ret;
+
+    if (!source)
+        return ERR_PTR(-EINVAL);
+    ret = vfs_look(source, &src);
+    if (ret)
+        return ERR_PTR(ret);
+    inode = src.dentry->d_inode;
+    if (mnt_flags(src.mnt) & MS_NODEV)
+        dev = ERR_PTR(-EACCES);
+    else if (!S_ISBLK(inode->i_mode))
+        dev = ERR_PTR(-ENOTBLK);
+    else
+        dev = blkdev_find(inode->i_rdev);
+    path_put(&src);
+    return dev ? dev : ERR_PTR(-ENXIO);
+}
+
 DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
                const char *, utype, unsigned long, flags, const char *, udata)
 {
@@ -188,13 +223,11 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
     char *target __free(kfree) = NULL;
     char *type __free(kfree) = NULL;
     const struct file_system_type *fstype;
-    struct inode *inode;
     struct blkdev *dev = NULL;
-    int ret;
 
     if ((flags & MS_MGC_MSK) == MS_MGC_VAL)
         flags &= ~MS_MGC_MSK;
-    if (flags & ~(MS_RDONLY | MS_SILENT))
+    if (flags & ~(MS_MOUNT_MASK | MS_STRICTATIME | MS_SILENT))
         return -EINVAL;
     if (udata) {
         char option;
@@ -204,14 +237,15 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
         if (option)
             return -EINVAL;
     }
+    target = get_pathname(utarget);
+    if (IS_ERR(target))
+        return PTR_ERR(move(target));
+
     if (usource) {
         source = get_pathname(usource);
         if (IS_ERR(source))
             return PTR_ERR(move(source));
     }
-    target = get_pathname(utarget);
-    if (IS_ERR(target))
-        return PTR_ERR(move(target));
     type = get_pathname(utype);
     if (IS_ERR(type))
         return PTR_ERR(move(type));
@@ -220,22 +254,11 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
         return -ENODEV;
 
     if (!fstype->nodev) {
-        struct path src = {0};
-
-        if (!source)
-            return -EINVAL;
-        ret = vfs_look(source, &src);
-        if (ret)
-            return ret;
-        inode = src.dentry->d_inode;
-        dev = S_ISBLK(inode->i_mode) ? blkdev_find(inode->i_rdev) : NULL;
-        ret = S_ISBLK(inode->i_mode) ? -ENXIO : -ENOTBLK;
-        path_put(&src);
-        if (!dev)
-            return ret;
+        dev = mount_device(source);
+        if (IS_ERR(dev))
+            return PTR_ERR(dev);
     }
-
-    return mount(dev, fstype, target, flags & MS_RDONLY);
+    return mount(dev, fstype, target, flags);
 }
 
 DEFINE_SYSCALL(umount2, const char *, utarget, int, flags)

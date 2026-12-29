@@ -262,6 +262,9 @@ int vma_protect(struct mm_struct *mm, struct range range,
     for_each_vma_range (vma, mm, range) {
         if (vma->start != addr)
             return -ENOMEM;
+        if ((vm_flags & VM_EXEC) && vma->file && vma->file->f_path.mnt &&
+            (mnt_flags(vma->file->f_path.mnt) & MS_NOEXEC))
+            return -EACCES;
         if ((vma->flags & VM_SHARED) && (vm_flags & VM_WRITE) && vma->file &&
             !FILE_WRITE(vma->file))
             return -EACCES;
