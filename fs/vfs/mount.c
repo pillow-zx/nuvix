@@ -10,7 +10,7 @@
 #include <nuvix/vfs.h>
 #include <asm/trap.h>
 
-static LIST_HEAD(mounts);
+LIST_HEAD(mounts);
 static DEFINE_SPINLOCK(mntlock);
 static struct mount *rootmnt;
 DEFINE_MUTEX(mount_mutex);
@@ -20,7 +20,7 @@ static struct mount *find_mount(const struct path *path)
     struct mount *mnt;
 
     assert_spin_locked(&mntlock);
-    list_for_each_entry (mnt, &mounts, node)
+    for_each_mount (mnt)
         if (mnt->parent == path->mnt && mnt->mntpoint == path->dentry)
             return mnt;
     return NULL;
@@ -64,27 +64,29 @@ void vfs_follow_mount(struct path *path)
     }
 }
 
-static unsigned int mount_flags(unsigned long flags)
+static unsigned int mount_flags(unsigned long flags, unsigned int old)
 {
     if (flags & MS_STRICTATIME)
         flags &= ~(MS_RELATIME | MS_NOATIME);
     else if (flags & MS_NOATIME)
         flags &= ~MS_RELATIME;
-    else
+    else if (!(flags & MS_REMOUNT))
         flags |= MS_RELATIME;
+    else if (!(flags & MS_ATIME_MASK))
+        flags |= old & MS_ATIME_MASK;
     return flags & MS_MOUNT_MASK;
 }
 
 static int mount_create(struct blkdev *dev, const struct file_system_type *type,
                         const struct path *target, unsigned long options)
 {
-    unsigned int flags = mount_flags(options);
+    unsigned int flags = mount_flags(options, 0);
     struct mount *mnt __free(kfree) = NULL;
     struct mount *entry;
 
     assert_mutex_locked(&mount_mutex);
     if (dev) {
-        list_for_each_entry (entry, &mounts, node)
+        for_each_mount (entry)
             if (entry->sb->s_bdev == dev)
                 return -EBUSY;
     }
@@ -114,6 +116,24 @@ static int mount_create(struct blkdev *dev, const struct file_system_type *type,
     return 0;
 }
 
+static int remount(const struct path *dst, unsigned long flags)
+{
+    struct mount *mnt = dst->mnt;
+    unsigned int next = mount_flags(flags, mnt->flags);
+    struct super_block *sb = mnt->sb;
+
+    assert_mutex_locked(&mount_mutex);
+    if (dst->dentry != sb->s_root)
+        return -EINVAL;
+    if (!(next & MS_RDONLY) && sb_readonly(sb))
+        return -EROFS;
+    if ((next & MS_RDONLY) && !mnt_readonly(mnt))
+        return -EOPNOTSUPP;
+
+    store_relaxed(&mnt->flags, next);
+    return 0;
+}
+
 static int mount(struct blkdev *dev, const struct file_system_type *fstype,
                  const char *target, unsigned long flags)
 {
@@ -125,6 +145,10 @@ static int mount(struct blkdev *dev, const struct file_system_type *fstype,
     ret = vfs_look(target, &dst);
     if (ret)
         goto out;
+    if (flags & MS_REMOUNT) {
+        ret = remount(&dst, flags);
+        goto out;
+    }
     vfs_follow_mount(&dst);
     inode = dst.dentry->d_inode;
     if (!S_ISDIR(inode->i_mode)) {
@@ -227,7 +251,7 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
 
     if ((flags & MS_MGC_MSK) == MS_MGC_VAL)
         flags &= ~MS_MGC_MSK;
-    if (flags & ~(MS_MOUNT_MASK | MS_STRICTATIME | MS_SILENT))
+    if (flags & ~(MS_MOUNT_MASK | MS_STRICTATIME | MS_REMOUNT | MS_SILENT))
         return -EINVAL;
     if (udata) {
         char option;
@@ -240,6 +264,8 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
     target = get_pathname(utarget);
     if (IS_ERR(target))
         return PTR_ERR(move(target));
+    if (flags & MS_REMOUNT)
+        return mount(NULL, NULL, target, flags);
 
     if (usource) {
         source = get_pathname(usource);
@@ -311,7 +337,7 @@ DEFINE_SYSCALL(sync)
     mutex_lock(&mount_mutex);
     mapping_wblock();
     mapping_sync();
-    list_for_each_entry (mnt, &mounts, node) {
+    for_each_mount (mnt) {
         if (!mnt_readonly(mnt) && mnt->sb->s_bdev) {
             int ret = blk_flush(mnt->sb->s_bdev);
 

@@ -13,6 +13,7 @@ struct super_block;
 #define MS_NOSUID      (1UL << 1)
 #define MS_NODEV       (1UL << 2)
 #define MS_NOEXEC      (1UL << 3)
+#define MS_REMOUNT     (1UL << 5)
 #define MS_NOATIME     (1UL << 10)
 #define MS_NODIRATIME  (1UL << 11)
 #define MS_SILENT      (1UL << 15)
@@ -35,6 +36,10 @@ struct mount {
 };
 
 extern struct mutex mount_mutex;
+extern struct list_head mounts;
+
+#define for_each_mount(mnt) list_for_each_entry (mnt, &mounts, node)
+
 static inline unsigned int mnt_flags(const struct mount *mnt)
 {
     return load_relaxed(&mnt->flags);

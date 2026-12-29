@@ -72,6 +72,7 @@ ForEachMacros:
   - 'hash_for_each_possible_safe'
   - 'for_each_chardev'
   - 'for_each_blkdev'
+  - 'for_each_mount'
   - 'for_each_thread'
   - 'for_each_set_bit'
   - 'for_each_clear_bit'
