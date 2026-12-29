@@ -13,14 +13,20 @@
 static struct {
     spinlock_t lock;
     struct chacha20_state state;
+    bool ready;
 } random = {
     .lock = SPINLOCK_INITIALIZER,
-    .state = CHACHA20_INITIALIZER,
 };
 
 void random_seed(const uint8_t seed[CHACHA20_KEY_SIZE])
 {
     chacha20_init(&random.state, seed);
+    random.ready = true;
+}
+
+int random_init(void)
+{
+    return random.ready ? 0 : -ENODEV;
 }
 
 void getrandom(void *buf, size_t len)

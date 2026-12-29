@@ -3,6 +3,7 @@
 #include <nuvix/printk.h>
 #include <nuvix/dtb.h>
 #include <nuvix/cmdline.h>
+#include <nuvix/random.h>
 #include <nuvix/console.h>
 #include <nuvix/cpu.h>
 #include <nuvix/memblock.h>
@@ -49,6 +50,7 @@ static int kernel_init(void *args)
     (void)args;
     module_init();
 
+    bootinfo("random", random_init());
     bootinfo("tty", tty_init());
     bootinfo("smp", smp_init());
     bootinfo("vfs", vfs_mount());

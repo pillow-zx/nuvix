@@ -5,19 +5,15 @@
 #include <nuvix/math.h>
 #include <nuvix/mm.h>
 #include <nuvix/page.h>
+#include <nuvix/random.h>
 #include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/vfs.h>
 #include <asm/elf.h>
 
-#define ELF_MAGIC_NUMBER 0x9e3779b97f4a7c15ULL
-
 static_assert(sizeof(struct elf64_ehdr) == 64, "invalid ELF64 header layout");
 static_assert(sizeof(struct elf64_phdr) == 56,
               "invalid ELF64 program header layout");
-
-static const uint64_t initial_random[ELF_RANDOM_SIZE / sizeof(uint64_t)] = {
-    ELF_MAGIC_NUMBER, ELF_MAGIC_NUMBER};
 
 struct exec_image {
     struct elf64_ehdr ehdr;
@@ -174,8 +170,7 @@ static int check_layout(struct exec_image *image)
             ((phdr->p_vaddr ^ phdr->p_offset) & (PAGE_SIZE - 1)))
             return -ENOEXEC;
         start = ALIGN_DOWN(image->offset + phdr->p_vaddr, PAGE_SIZE);
-        end = ALIGN_UP(image->offset + phdr->p_vaddr + phdr->p_memsz,
-                       PAGE_SIZE);
+        end = ALIGN_UP(image->offset + phdr->p_vaddr + phdr->p_memsz, PAGE_SIZE);
         if (start < load_end)
             return -ENOEXEC;
         load_end = end;
@@ -386,6 +381,7 @@ static int setup_stack(struct exec_params *params,
     struct vm_struct *vma = vma_map(
         params->mm, RANGE_INIT(USTACK_BOTTOM, USTACK_TOP), VM_READ | VM_WRITE);
     size_t argc = 0, envc = 0;
+    uint8_t randoms[ELF_RANDOM_SIZE];
     vaddr_t execfn, random_addr, phdr_addr = image->phdr_addr;
     size_t phsize = (size_t)image->ehdr.e_phnum * sizeof(*image->phdrs);
     int ret;
@@ -408,7 +404,8 @@ static int setup_stack(struct exec_params *params,
     if (ret)
         return ret;
     execfn = params->sp;
-    ret = stack_push(params, initial_random, sizeof(initial_random));
+    getrandom(randoms, sizeof(randoms));
+    ret = stack_push(params, randoms, sizeof(randoms));
     if (ret)
         return ret;
     random_addr = params->sp;
