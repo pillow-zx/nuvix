@@ -242,7 +242,7 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags, umode_t mode,
                 if (next.dentry->d_inode && (flags & PATH_EXCL)) {
                     ret = -EEXIST;
                 } else if (!next.dentry->d_inode && (flags & PATH_CREATE)) {
-                    if (!(cur.mnt->flags & MNT_WRITE))
+                    if (mnt_readonly(cur.mnt))
                         ret = -EROFS;
                     else
                         ret = dir->i_ops->create

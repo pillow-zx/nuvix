@@ -129,8 +129,9 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags,
             goto fail;
         }
 
-        if (!(resolved.mnt->flags & MNT_WRITE) && S_ISREG(inode->i_mode) &&
-            (access != O_RDONLY || (flags & O_TRUNC))) {
+        if (S_ISREG(inode->i_mode) &&
+            (access != O_RDONLY || (flags & O_TRUNC)) &&
+            mnt_readonly(resolved.mnt)) {
             ret = -EROFS;
             goto fail;
         }
@@ -369,7 +370,7 @@ static struct dentry *start_create_com(int dirfd, const char *path,
         ret = -EEXIST;
         goto unlock;
     }
-    if (!(parent->mnt->flags & MNT_WRITE)) {
+    if (mnt_readonly(parent->mnt)) {
         ret = -EROFS;
         goto unlock;
     }
@@ -543,7 +544,7 @@ DEFINE_SYSCALL(unlinkat, int, dirfd, const char *, upath, unsigned int, flags)
         ret = -EBUSY;
         goto unlock;
     }
-    if (!(parent.mnt->flags & MNT_WRITE)) {
+    if (mnt_readonly(parent.mnt)) {
         ret = -EROFS;
         goto unlock;
     }
@@ -771,7 +772,7 @@ DEFINE_SYSCALL(renameat2, int, oldfd, const char *, uold, int, newfd,
         ret = -EBUSY;
         goto dirs;
     }
-    if (!(old.parent.mnt->flags & MNT_WRITE)) {
+    if (mnt_readonly(old.parent.mnt)) {
         ret = -EROFS;
         goto dirs;
     }
@@ -1152,10 +1153,11 @@ DEFINE_SYSCALL(fstat, unsigned int, fd, void *, ustat)
     return fill_stat(file->f_inode, ustat);
 }
 
-static int fill_statfs(struct inode *inode, void *ubuf)
+static int fill_statfs(struct inode *inode, struct mount *mnt, void *ubuf)
 {
     struct super_block *sb = inode->i_sb;
     struct statfs st = {0};
+    unsigned int flags = mnt ? mnt_flags(mnt) : 0;
     int ret;
 
     if (!sb->s_ops->statfs)
@@ -1165,7 +1167,7 @@ static int fill_statfs(struct inode *inode, void *ubuf)
         return ret;
     if (!st.f_frsize)
         st.f_frsize = st.f_bsize;
-    if (SB_IS_RDONLY(sb))
+    if (sb_readonly(sb) || (flags & MS_RDONLY))
         st.f_flags |= ST_RDONLY;
     st.f_flags |= ST_VALID;
 
@@ -1188,7 +1190,7 @@ DEFINE_SYSCALL(statfs, const char *, upath, void *, ubuf)
     if (ret)
         return ret;
 
-    ret = fill_statfs(resolved.dentry->d_inode, ubuf);
+    ret = fill_statfs(resolved.dentry->d_inode, resolved.mnt, ubuf);
     path_put(&resolved);
     return ret;
 }
@@ -1200,7 +1202,7 @@ DEFINE_SYSCALL(fstatfs, unsigned int, fd, void *, ubuf)
     if (!file)
         return -EBADF;
 
-    return fill_statfs(file->f_inode, ubuf);
+    return fill_statfs(file->f_inode, file->f_path.mnt, ubuf);
 }
 
 DEFINE_SYSCALL(ftruncate, unsigned int, fd, loff_t, len)

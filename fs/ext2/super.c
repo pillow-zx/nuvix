@@ -106,11 +106,13 @@ static int ext2_open(struct super_block *sb, unsigned int flags)
         ret = -EINVAL;
         goto fail;
     }
-    if ((flags & MNT_WRITE) && (sbi->s_es->s_feature_ro_compat &
-                                ~(EXT2_FEATURE_RO_COMPAT_SPARSE_SUPER |
-                                  EXT2_FEATURE_RO_COMPAT_LARGE_FILE))) {
-        ret = -EOPNOTSUPP;
-        goto fail;
+    if (sbi->s_es->s_feature_ro_compat & ~(EXT2_FEATURE_RO_COMPAT_SPARSE_SUPER |
+                                           EXT2_FEATURE_RO_COMPAT_LARGE_FILE)) {
+        if (!(flags & MS_RDONLY)) {
+            ret = -EOPNOTSUPP;
+            goto fail;
+        }
+        sb->s_flags |= SB_RDONLY;
     }
     sb->s_magic = EXT2_SUPER_MAGIC;
     sb->s_maxbytes = UINT32_MAX;

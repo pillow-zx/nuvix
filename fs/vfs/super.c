@@ -49,6 +49,11 @@ static struct super_block *open_super(struct blkdev *dev,
 
     if (!sb)
         return ERR_PTR(-ENOMEM);
+    if (dev && blkdev_readonly(dev)) {
+        if (!(flags & MS_RDONLY))
+            return ERR_PTR(-EROFS);
+        sb->s_flags |= SB_RDONLY;
+    }
     sb->s_bdev = dev;
     sb->s_type = type;
     ret = type->open(sb, flags);
@@ -70,7 +75,7 @@ struct super_block *vfs_open_super(struct blkdev *dev,
     if (!dev)
         return ERR_PTR(-ENODEV);
     if (dev->ops->claim) {
-        ret = dev->ops->claim(dev, flags);
+        ret = dev->ops->claim(dev);
         if (ret)
             return ERR_PTR(ret);
     }
@@ -103,7 +108,7 @@ void vfs_close_super(struct super_block *sb, unsigned int flags)
     if (dev) {
         mapping_wblock();
         mapping_sync();
-        if (flags & MNT_WRITE) {
+        if (!(flags & MS_RDONLY)) {
             int ret = blk_flush(dev);
 
             if (ret)

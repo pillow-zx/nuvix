@@ -116,6 +116,12 @@ void blk_write(struct blkdev *dev, struct blkio *ios, unsigned int nr)
 {
     unsigned int start = 0;
 
+    if (blkdev_readonly(dev)) {
+        for (unsigned int i = 0; i < nr; i++)
+            ios[i].error = -EROFS;
+        return;
+    }
+
     for (unsigned int i = 0; i < nr; ++i) {
         uint64_t sector = ios[i].sector;
 

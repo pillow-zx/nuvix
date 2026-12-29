@@ -83,7 +83,7 @@ void vfs_update(const struct path *path)
     struct inode *inode = path->dentry->d_inode;
     struct iattr attr = {.ia_valid = ATTR_ATIME};
 
-    if (!(path->mnt->flags & MNT_WRITE) || !inode->i_ops->setattr)
+    if (mnt_readonly(path->mnt) || !inode->i_ops->setattr)
         return;
 
     mutex_lock(&inode->i_mutex);
@@ -101,7 +101,7 @@ int vfs_setattr(const struct path *path, struct iattr *attr)
     struct timespec64 now;
     int ret;
 
-    if (!(path->mnt->flags & MNT_WRITE))
+    if (mnt_readonly(path->mnt))
         return -EROFS;
     if (!inode->i_ops->setattr)
         return -EOPNOTSUPP;

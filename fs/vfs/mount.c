@@ -10,11 +10,6 @@
 #include <nuvix/vfs.h>
 #include <asm/trap.h>
 
-#define MS_RDONLY  1UL
-#define MS_SILENT  (1UL << 15)
-#define MS_MGC_VAL 0xc0ed0000UL
-#define MS_MGC_MSK 0xffff0000UL
-
 static LIST_HEAD(mounts);
 static DEFINE_SPINLOCK(mntlock);
 static struct mount *rootmnt;
@@ -70,7 +65,7 @@ void vfs_follow_mount(struct path *path)
 }
 
 static int mount_create(struct blkdev *dev, const struct file_system_type *type,
-                   const struct path *target, unsigned int flags)
+                        const struct path *target, unsigned int flags)
 {
     struct mount *mnt __free(kfree) = NULL;
     struct mount *entry;
@@ -88,8 +83,8 @@ static int mount_create(struct blkdev *dev, const struct file_system_type *type,
     mnt->sb = vfs_open_super(dev, type, flags);
     if (IS_ERR(mnt->sb))
         return PTR_ERR(mnt->sb);
-    if (SB_IS_RDONLY(mnt->sb))
-        flags &= ~MNT_WRITE;
+    if (sb_readonly(mnt->sb))
+        flags |= MS_RDONLY;
     mnt->flags = flags;
     refcount_set(&mnt->refs, 1);
     if (target) {
@@ -157,17 +152,17 @@ static struct blkdev *root_device(void)
 int vfs_mount(void)
 {
     struct blkdev *dev = root_device();
+    unsigned int flags = cmdline_has("ro") ? MS_RDONLY : 0;
     int ret;
 
     if (IS_ERR(dev))
         return PTR_ERR(dev);
     mutex_lock(&mount_mutex);
-    ret = mount_create(dev, NULL, NULL, MNT_READ | MNT_WRITE);
+    ret = mount_create(dev, NULL, NULL, flags);
     mutex_unlock(&mount_mutex);
 #ifdef CONFIG_DEVTMPFS
     if (!ret)
-        ret = mount(NULL, vfs_find_type("devtmpfs"), "/dev",
-                    MNT_READ | MNT_WRITE);
+        ret = mount(NULL, vfs_find_type("devtmpfs"), "/dev", 0);
 #endif
     return ret;
 }
@@ -195,7 +190,6 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
     const struct file_system_type *fstype;
     struct inode *inode;
     struct blkdev *dev = NULL;
-    unsigned int mntflags = MNT_READ;
     int ret;
 
     if ((flags & MS_MGC_MSK) == MS_MGC_VAL)
@@ -241,9 +235,7 @@ DEFINE_SYSCALL(mount, const char *, usource, const char *, utarget,
             return ret;
     }
 
-    if (!(flags & MS_RDONLY))
-        mntflags |= MNT_WRITE;
-    return mount(dev, fstype, target, mntflags);
+    return mount(dev, fstype, target, flags & MS_RDONLY);
 }
 
 DEFINE_SYSCALL(umount2, const char *, utarget, int, flags)
@@ -297,7 +289,7 @@ DEFINE_SYSCALL(sync)
     mapping_wblock();
     mapping_sync();
     list_for_each_entry (mnt, &mounts, node) {
-        if ((mnt->flags & MNT_WRITE) && mnt->sb->s_bdev) {
+        if (!mnt_readonly(mnt) && mnt->sb->s_bdev) {
             int ret = blk_flush(mnt->sb->s_bdev);
 
             if (ret)

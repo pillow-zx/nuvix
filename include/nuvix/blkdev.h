@@ -7,6 +7,7 @@
 #include <nuvix/mapping.h>
 
 #define BLK_SECTOR_SIZE 512
+#define BLK_RDONLY      (1U << 0)
 
 struct page;
 struct blkdev;
@@ -21,7 +22,7 @@ struct blkio {
 #define BLKIO_INITIALIZER(sect, pg) (struct blkio){.sector = sect, .page = pg}
 
 struct blkdev_ops {
-    int (*claim)(struct blkdev *dev, unsigned int flags);
+    int (*claim)(struct blkdev *dev);
     void (*release)(struct blkdev *dev);
     void (*read)(struct blkdev *dev, struct blkio *ios, unsigned int nr);
     void (*write)(struct blkdev *dev, struct blkio *ios, unsigned int nr);
@@ -33,10 +34,16 @@ struct blkdev {
     dev_t dev;
     struct list_head node;
     uint64_t sectors;
+    unsigned int flags;
     const struct blkdev_ops *ops;
     const struct file_operations *fops;
     struct mapping mapping;
 };
+
+static inline bool blkdev_readonly(const struct blkdev *dev)
+{
+    return dev->flags & BLK_RDONLY;
+}
 
 extern const struct file_operations blkdev_file_operations;
 

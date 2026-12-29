@@ -228,8 +228,7 @@ struct super_operations {
     int (*statfs)(struct super_block *, struct statfs *);
 };
 
-#define SB_RDONLY        (1U << 0)
-#define SB_IS_RDONLY(sb) (!!((sb)->s_flags & SB_RDONLY))
+#define SB_RDONLY (1U << 0)
 
 struct super_block {
     struct blkdev *s_bdev;
@@ -244,6 +243,11 @@ struct super_block {
     const struct file_system_type *s_type;
     void *s_private;
 };
+
+static inline bool sb_readonly(const struct super_block *sb)
+{
+    return sb->s_flags & SB_RDONLY;
+}
 
 struct dentry_operations {
     bool (*d_revalidate)(struct dentry *);

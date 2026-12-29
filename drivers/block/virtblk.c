@@ -390,8 +390,6 @@ static int virtblk_probe(struct device *device)
     uint32_t limit;
     int ret;
 
-    if (dev->features & VIRTIO_BLK_F_RO)
-        return -EROFS;
     blk = kmalloc(sizeof(*blk), ALLOC_NOWAIT | ALLOC_ZERO);
     if (!blk)
         return -ENOMEM;
@@ -445,6 +443,8 @@ static int virtblk_probe(struct device *device)
     }
 
     virtblk_name(&blk->bdev, minor);
+    if (dev->features & VIRTIO_BLK_F_RO)
+        blk->bdev.flags |= BLK_RDONLY;
     blk->bdev.dev = MKDEV(240, minor);
     minor++;
     blkdev_register(&blk->bdev);

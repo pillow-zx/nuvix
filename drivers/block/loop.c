@@ -70,6 +70,7 @@ static struct file *loop_unbind(struct loop_device *loop)
     mapping_reset(&loop->bdev.mapping);
     loop->backing = NULL;
     loop->bdev.sectors = 0;
+    loop->bdev.flags = 0;
     return backing;
 }
 
@@ -81,7 +82,7 @@ static struct file *loop_autoclear(struct loop_device *loop)
     return NULL;
 }
 
-static int loop_claim(struct blkdev *dev, unsigned int flags)
+static int loop_claim(struct blkdev *dev)
 {
     struct loop_device *loop = to_loop(dev);
     int ret = 0;
@@ -91,8 +92,6 @@ static int loop_claim(struct blkdev *dev, unsigned int flags)
         ret = -ENXIO;
     else if (loop->claimed)
         ret = -EBUSY;
-    else if ((flags & MNT_WRITE) && (loop->info.lo_flags & LO_FLAGS_READ_ONLY))
-        ret = -EROFS;
     else
         loop->claimed = true;
     mutex_unlock(&loop_mutex);
@@ -229,10 +228,11 @@ static int loop_configure(struct loop_device *loop, struct file *file,
         .lo_offset = config->info.lo_offset,
         .lo_sizelimit = config->info.lo_sizelimit,
         .lo_number = MINOR(loop->bdev.dev),
-        .lo_flags = config->info.lo_flags | (readonly ? LO_FLAGS_READ_ONLY : 0),
+        .lo_flags = config->info.lo_flags & LO_FLAGS_AUTOCLEAR,
     };
     memcpy(loop->info.lo_file_name, config->info.lo_file_name,
            sizeof(loop->info.lo_file_name) - 1);
+    loop->bdev.flags = readonly ? BLK_RDONLY : 0;
     loop->bdev.sectors = length / BLK_SECTOR_SIZE;
     loop->backing = move(backing);
     ret = 0;
@@ -280,6 +280,8 @@ static long loop_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
             return -ENXIO;
         }
         info = loop->info;
+        if (blkdev_readonly(&loop->bdev))
+            info.lo_flags |= LO_FLAGS_READ_ONLY;
         mutex_unlock(&loop_mutex);
         return copy_to_user(user, &info, sizeof(info)) ? -EFAULT : 0;
     }

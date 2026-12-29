@@ -9,8 +9,10 @@ struct dentry;
 struct path;
 struct super_block;
 
-#define MNT_READ  (1U << 0)
-#define MNT_WRITE (1U << 1)
+#define MS_RDONLY  (1UL << 0)
+#define MS_SILENT  (1UL << 15)
+#define MS_MGC_VAL 0xc0ed0000UL
+#define MS_MGC_MSK 0xffff0000UL
 
 struct mount {
     struct super_block *sb;
@@ -22,6 +24,15 @@ struct mount {
 };
 
 extern struct mutex mount_mutex;
+static inline unsigned int mnt_flags(const struct mount *mnt)
+{
+    return load_relaxed(&mnt->flags);
+}
+
+static inline bool mnt_readonly(const struct mount *mnt)
+{
+    return mnt_flags(mnt) & MS_RDONLY;
+}
 
 int vfs_mount(void);
 int vfs_get_root(struct path *path);
