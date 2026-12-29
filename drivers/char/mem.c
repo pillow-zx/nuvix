@@ -3,6 +3,7 @@
 #include <nuvix/fs.h>
 #include <nuvix/math.h>
 #include <nuvix/module.h>
+#include <nuvix/random.h>
 
 static loff_t mem_llseek(struct file *file, loff_t offset, int whence)
 {
@@ -30,7 +31,7 @@ static ssize_t null_write(struct kiocb *iocb, struct kiov *iov)
     return count;
 }
 
-static ssize_t full_read(struct kiocb *iocb, struct kiov *iov)
+static ssize_t zero_read(struct kiocb *iocb, struct kiov *iov)
 {
     static const char zeros[256];
     size_t done = 0;
@@ -54,27 +55,48 @@ static ssize_t full_write(struct kiocb *iocb, struct kiov *iov)
     return -ENOSPC;
 }
 
+static ssize_t random_read(struct kiocb *iocb, struct kiov *iov)
+{
+    (void)iocb;
+    return random_reads(iov);
+}
+
 static const struct file_operations null_fops = {
     .read = null_read,
     .write = null_write,
     .llseek = mem_llseek,
 };
 
+static const struct file_operations zero_fops = {
+    .read = zero_read,
+    .write = null_write,
+    .llseek = mem_llseek,
+};
+
 static const struct file_operations full_fops = {
-    .read = full_read,
+    .read = zero_read,
     .write = full_write,
     .llseek = mem_llseek,
 };
 
-static struct chardev null_dev =
-    CHARDEV_INIT("null", 0666, MKDEV(1, 3), &null_fops, NULL);
-static struct chardev full_dev =
-    CHARDEV_INIT("full", 0666, MKDEV(1, 7), &full_fops, NULL);
+static const struct file_operations random_fops = {
+    .read = random_read,
+    .llseek = mem_llseek,
+};
+
+static struct chardev mem_devices[] = {
+    CHARDEV_INIT("null", 0666, MKDEV(1, 3), &null_fops, NULL),
+    CHARDEV_INIT("zero", 0666, MKDEV(1, 5), &zero_fops, NULL),
+    CHARDEV_INIT("full", 0666, MKDEV(1, 7), &full_fops, NULL),
+    CHARDEV_INIT("random", 0444, MKDEV(1, 8), &random_fops, NULL),
+    CHARDEV_INIT("urandom", 0444, MKDEV(1, 9), &random_fops, NULL),
+};
 
 static int mem_init(void)
 {
-    chardev_register(&null_dev);
-    chardev_register(&full_dev);
+    for (int i = 0; i < ARRLEN(mem_devices); i++)
+        chardev_register(&mem_devices[i]);
     return 0;
 }
+
 MODULE_INIT(mem_init, 86);

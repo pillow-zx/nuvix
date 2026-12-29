@@ -5,7 +5,7 @@
 #include <nuvix/string.h>
 #include <nuvix/syscall.h>
 #include <nuvix/task.h>
-#include <nuvix/uaccess.h>
+#include <nuvix/kiov.h>
 #include <asm/trap.h>
 
 #define RANDOM_READ_SIZE 256
@@ -48,10 +48,30 @@ void getrandom(void *buf, size_t len)
     }
 }
 
-DEFINE_SYSCALL(getrandom, uintptr_t, addr, size_t, len, unsigned int, flags)
+ssize_t random_reads(struct kiov *iov)
 {
     uint8_t buffer[RANDOM_READ_SIZE];
     size_t done = 0;
+
+    while (iov->count) {
+        size_t count = MIN(iov->count, sizeof(buffer));
+        size_t copied;
+
+        getrandom(buffer, count);
+        copied = copy_to_kiov(buffer, count, iov);
+        done += copied;
+        if (copied != count)
+            return done ? (ssize_t)done : -EFAULT;
+        if (signal_pending(current))
+            break;
+    }
+    return done;
+}
+
+DEFINE_SYSCALL(getrandom, uintptr_t, addr, size_t, len, unsigned int, flags)
+{
+    struct iovec vec;
+    struct kiov iov;
 
     if (flags & ~(GRND_NONBLOCK | GRND_RANDOM | GRND_INSECURE))
         return -EINVAL;
@@ -59,18 +79,7 @@ DEFINE_SYSCALL(getrandom, uintptr_t, addr, size_t, len, unsigned int, flags)
         (GRND_RANDOM | GRND_INSECURE))
         return -EINVAL;
     len = MIN(len, (size_t)INT32_MAX & ~(PAGE_SIZE - 1));
-    while (done < len) {
-        size_t count = MIN(len - done, sizeof(buffer));
-        size_t uncopied;
-
-        getrandom(buffer, count);
-        uncopied = copy_to_user((void *)addr, buffer, count);
-        done += count - uncopied;
-        if (uncopied)
-            return done ? (long)done : -EFAULT;
-        addr += count;
-        if (signal_pending(current))
-            break;
-    }
-    return done;
+    vec = (struct iovec){.iov_base = (void *)addr, .iov_len = len};
+    kiov_init(&iov, &vec, 1, len, true);
+    return random_reads(&iov);
 }
