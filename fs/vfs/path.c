@@ -90,14 +90,9 @@ void fs_set_cwd(struct fs_struct *fs, struct path cwd)
 
 static struct path path_parent(struct path base)
 {
-    struct dentry *parent = dget_parent(base.dentry);
-
-    if (!parent) {
-        path_get(&base);
-        return base;
-    }
+    base.dentry = dget_parent(base.dentry);
     refcount_inc(&base.mnt->refs);
-    return (struct path){.mnt = base.mnt, .dentry = parent};
+    return base;
 }
 
 int vfs_lookone(const struct path *base, const char *name, size_t len,

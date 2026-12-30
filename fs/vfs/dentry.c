@@ -27,10 +27,9 @@ struct dentry *d_alloc(struct dentry *parent, const char *name, size_t len)
     d_name[len] = '\0';
     dentry->d_name = move(d_name);
     dentry->d_nlen = (unsigned int)len;
-    if (parent) {
+    if (parent)
         dget(parent);
-        dentry->d_parent = parent;
-    }
+    dentry->d_parent = parent ? parent : dentry;
     refcount_set(&dentry->d_count, 1);
     return move(dentry);
 }
@@ -53,7 +52,7 @@ void dput(struct dentry *dentry)
         }
         hash_del(&dentry->d_hash);
         spin_unlock(&dcache_lock);
-        parent = dentry->d_parent;
+        parent = d_is_root(dentry) ? NULL : dentry->d_parent;
         inode = dentry->d_inode;
         if (inode)
             iput(inode);
@@ -69,8 +68,7 @@ struct dentry *dget_parent(struct dentry *dentry)
 
     spin_lock(&dcache_lock);
     parent = dentry->d_parent;
-    if (parent)
-        dget(parent);
+    dget(parent);
     spin_unlock(&dcache_lock);
     return parent;
 }

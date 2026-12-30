@@ -264,6 +264,11 @@ struct dentry {
     struct hlist_node d_hash;
 };
 
+static inline bool d_is_root(const struct dentry *dentry)
+{
+    return dentry == dentry->d_parent;
+}
+
 extern const struct file_operations fifo_file_operations;
 
 long pipe_fcntl(struct file *file, unsigned int cmd, unsigned long arg);

@@ -663,11 +663,12 @@ struct renamedata {
 static bool is_ancestor(const struct dentry *ancestor,
                         const struct dentry *dentry)
 {
-    for (; dentry; dentry = dentry->d_parent) {
-        if (dentry == ancestor)
-            return true;
+    while (dentry != ancestor) {
+        if (d_is_root(dentry))
+            return false;
+        dentry = dentry->d_parent;
     }
-    return false;
+    return true;
 }
 
 static int resolve_lastname(int dirfd, const char *path,
