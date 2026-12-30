@@ -9,7 +9,7 @@
 #include <nuvix/mutex.h>
 #include <nuvix/wait.h>
 
-struct fdtable;
+struct pid;
 
 #define NCCS 19
 
@@ -143,6 +143,5 @@ struct tty {
 int tty_register(struct tty *tty, const char *name, dev_t dev,
                  const struct tty_operations *ops);
 int tty_init(void);
-int init_stdio(struct fdtable *fdt);
 
 #endif

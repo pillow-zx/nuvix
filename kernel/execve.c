@@ -7,7 +7,6 @@
 #include <nuvix/vfs.h>
 #include <nuvix/fdtable.h>
 #include <nuvix/sched.h>
-#include <nuvix/tty.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/syscall.h>
 #include <asm/trap.h>
@@ -170,6 +169,25 @@ static void exec_setcomm(struct task *task, const char *path)
     memcpy(task->name, name, len);
     task->name[len] = '\0';
     spin_unlock(&task->lock);
+}
+
+static int init_stdio(struct fdtable *fdt)
+{
+    struct file *console __free(fput) =
+        vfs_open(AT_FDCWD, "/dev/console", O_RDWR, 0);
+
+    if (IS_ERR(console))
+        return PTR_ERR(move(console));
+
+    for (int i = stdin; i <= stderr; i++) {
+        int fd = fd_alloc(fdt);
+
+        if (fd < 0)
+            return fd;
+        Assert(fd == i, "init_stdio expects an empty fdtable\n");
+        fd_install(fdt, fd, fget(console), false);
+    }
+    return 0;
 }
 
 int init_execve(const char *path, const char *const argv[],

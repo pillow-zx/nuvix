@@ -2,7 +2,6 @@
 #include <nuvix/tty.h>
 #include <nuvix/chardev.h>
 #include <nuvix/vfs.h>
-#include <nuvix/fdtable.h>
 #include <nuvix/bitops.h>
 #include <nuvix/alloc.h>
 #include <nuvix/errno.h>
@@ -506,33 +505,5 @@ int tty_init(void)
         tty_devices[i].private = tty;
         chardev_register(&tty_devices[i]);
     }
-    return 0;
-}
-
-int init_stdio(struct fdtable *fdt)
-{
-    struct file *input __free(fput) = NULL;
-    struct file *output __free(fput) = NULL;
-    struct file *error __free(fput) = NULL;
-
-    input = vfs_open(AT_FDCWD, "/dev/console", O_RDONLY, 0);
-    if (IS_ERR(input))
-        return PTR_ERR(move(input));
-    output = vfs_open(AT_FDCWD, "/dev/console", O_WRONLY, 0);
-    if (IS_ERR(output))
-        return PTR_ERR(move(output));
-    error = vfs_open(AT_FDCWD, "/dev/console", O_WRONLY, 0);
-    if (IS_ERR(error))
-        return PTR_ERR(move(error));
-
-    int infd = fd_alloc(fdt);
-    int outfd = fd_alloc(fdt);
-    int errfd = fd_alloc(fdt);
-
-    Assert(infd == stdin && outfd == stdout && errfd == stderr,
-           "init_stdio expects an empty fdtable\n");
-    fd_install(fdt, stdin, move(input), false);
-    fd_install(fdt, stdout, move(output), false);
-    fd_install(fdt, stderr, move(error), false);
     return 0;
 }
