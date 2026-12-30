@@ -88,6 +88,18 @@ void fs_set_cwd(struct fs_struct *fs, struct path cwd)
     path_put(&old);
 }
 
+static struct path path_parent(struct path base)
+{
+    struct dentry *parent = dget_parent(base.dentry);
+
+    if (!parent) {
+        path_get(&base);
+        return base;
+    }
+    refcount_inc(&base.mnt->refs);
+    return (struct path){.mnt = base.mnt, .dentry = parent};
+}
+
 int vfs_lookone(const struct path *base, const char *name, size_t len,
                 struct path *result)
 {
@@ -106,13 +118,7 @@ int vfs_lookone(const struct path *base, const char *name, size_t len,
     }
 
     if (len == 2 && name[0] == '.' && name[1] == '.') {
-        dentry = dget_parent(base->dentry);
-        if (!dentry) {
-            dentry = base->dentry;
-            dget(dentry);
-        }
-        refcount_inc(&base->mnt->refs);
-        *result = (struct path){.mnt = base->mnt, .dentry = dentry};
+        *result = path_parent(*base);
         return 0;
     }
 
@@ -175,6 +181,26 @@ static int path_start(int dirfd, const char *name, struct path *result)
     return 0;
 }
 
+static int lookup_component(const struct path *base, const char *name,
+                            size_t len, unsigned int flags, umode_t mode,
+                            struct path *next)
+{
+    struct inode *dir = base->dentry->d_inode;
+    int ret = vfs_lookone(base, name, len, next);
+
+    if (ret)
+        return ret;
+    if (next->dentry->d_inode)
+        return flags & PATH_EXCL ? -EEXIST : 0;
+    if (!(flags & PATH_CREATE))
+        return -ENOENT;
+    if (mnt_readonly(base->mnt))
+        return -EROFS;
+    if (!dir->i_ops->create)
+        return -EACCES;
+    return dir->i_ops->create(dir, next->dentry, mode);
+}
+
 int vfs_lookup(int dirfd, const char *path, unsigned int flags, umode_t mode,
                struct path *result)
 {
@@ -224,32 +250,18 @@ int vfs_lookup(int dirfd, const char *path, unsigned int flags, umode_t mode,
         }
         if (len == 2 && cursor[0] == '.' && cursor[1] == '.' &&
             cur.dentry == cur.mnt->sb->s_root && cur.mnt->parent) {
-            struct mount *mnt = cur.mnt;
-            struct dentry *dentry = cur.dentry;
+            struct path base = cur;
 
-            while (dentry == mnt->sb->s_root && mnt->parent) {
-                dentry = mnt->mntpoint;
-                mnt = mnt->parent;
+            while (base.dentry == base.mnt->sb->s_root && base.mnt->parent) {
+                base.dentry = base.mnt->mntpoint;
+                base.mnt = base.mnt->parent;
             }
-            next.mnt = mnt;
-            refcount_inc(&next.mnt->refs);
-            next.dentry = dget_parent(dentry);
+            next = path_parent(base);
             ret = last && (flags & PATH_EXCL) ? -EEXIST : 0;
         } else {
             mutex_lock(&dir->i_mutex);
-            ret = vfs_lookone(&cur, cursor, len, &next);
-            if (!ret && last) {
-                if (next.dentry->d_inode && (flags & PATH_EXCL)) {
-                    ret = -EEXIST;
-                } else if (!next.dentry->d_inode && (flags & PATH_CREATE)) {
-                    if (mnt_readonly(cur.mnt))
-                        ret = -EROFS;
-                    else
-                        ret = dir->i_ops->create
-                                  ? dir->i_ops->create(dir, next.dentry, mode)
-                                  : -EACCES;
-                }
-            }
+            ret = lookup_component(&cur, cursor, len, last ? flags : 0, mode,
+                                   &next);
             mutex_unlock(&dir->i_mutex);
         }
         if (ret)
