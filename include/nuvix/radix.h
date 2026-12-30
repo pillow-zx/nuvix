@@ -18,6 +18,7 @@
  *   entries leaves empty nodes or a single-child slot-0 root chain.
  */
 
+#define RADIX_TAGS  2U
 #define RADIX_BITS  6U
 #define RADIX_SLOTS (1U << RADIX_BITS)
 #define RADIX_MASK  (RADIX_SLOTS - 1U)
@@ -28,6 +29,7 @@ struct radix_node {
     uint8_t height;
     /**< Number of non-NULL entries in slots[]. */
     uint8_t count;
+    uint64_t tags[RADIX_TAGS];
     void *slots[RADIX_SLOTS];
 };
 
@@ -101,5 +103,25 @@ static inline void *radix_next(const struct radix_tree *tree, uint64_t *index,
 
 #define radix_for_each(tree, idx, val)                                         \
     radix_for_each_range ((tree), (idx), (val), 0, UINT64_MAX)
+
+void radix_tag_set(struct radix_tree *tree, uint64_t index, unsigned int tag);
+void radix_tag_clear(struct radix_tree *tree, uint64_t index, unsigned int tag);
+
+static inline bool radix_tagged(const struct radix_tree *tree, unsigned int tag)
+{
+    return tree->root && tree->root->tags[tag];
+}
+
+void *radix_find_tagged(const struct radix_tree *tree, uint64_t *index,
+                        uint64_t max, unsigned int tag);
+
+static inline void *radix_next_tagged(const struct radix_tree *tree,
+                                      uint64_t *index, unsigned int tag)
+{
+    if (*index == UINT64_MAX)
+        return NULL;
+    (*index)++;
+    return radix_find_tagged(tree, index, UINT64_MAX, tag);
+}
 
 #endif

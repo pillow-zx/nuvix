@@ -23,20 +23,23 @@ void vma_link(struct vm_struct *vma)
 
     if (!m)
         return;
-    mutex_lock(&m->map_lock);
-    list_add_tail(&vma->mnode, &m->vmas);
-    mutex_unlock(&m->map_lock);
+    mutex_lock(&m->m_mmutex);
+    list_add_tail(&vma->mnode, &m->m_vmas);
+    mutex_unlock(&m->m_mmutex);
 }
 
 void vma_unlink(struct vm_struct *vma)
 {
     struct mapping *m = vma_mapping(vma);
 
-    if (!m)
-        return;
-    mutex_lock(&m->map_lock);
-    list_del_init(&vma->mnode);
-    mutex_unlock(&m->map_lock);
+    if (m)
+        mutex_lock(&m->m_mmutex);
+    pmap_unmap(&vma->mm->pmap, RANGE_INIT(vma->start, vma->end));
+    if (m) {
+        list_del_init(&vma->mnode);
+        mutex_unlock(&m->m_mmutex);
+    }
+    vma_remove(vma);
 }
 
 struct vm_struct *vma_alloc(void)
@@ -163,13 +166,13 @@ static void __vma_split(struct vm_struct *vma, vaddr_t addr,
         right->f_off += addr - vma->start;
     }
     if (m)
-        mutex_lock(&m->map_lock);
+        mutex_lock(&m->m_mmutex);
     vma->end = addr;
     ret = vma_insert(vma->mm, right);
     Assert(!ret, "failed to insert split VMA\n");
     if (m) {
-        list_add_tail(&right->mnode, &m->vmas);
-        mutex_unlock(&m->map_lock);
+        list_add_tail(&right->mnode, &m->m_vmas);
+        mutex_unlock(&m->m_mmutex);
     }
 }
 
@@ -208,8 +211,6 @@ int vma_unmap(struct mm_struct *mm, struct range range)
         struct vm_struct *vma __free(vma) = pos;
 
         vma_unlink(vma);
-        vma_remove(vma);
-        pmap_unmap(&mm->pmap, RANGE_INIT(vma->start, vma->end));
     }
     return 0;
 }
@@ -260,6 +261,8 @@ int vma_protect(struct mm_struct *mm, struct range range,
     if (ret)
         return ret;
     for_each_vma_range (vma, mm, range) {
+        struct mapping *m = vma_mapping(vma);
+
         if (vma->start != addr)
             return -ENOMEM;
         if ((vm_flags & VM_EXEC) && vma->file && vma->file->f_path.mnt &&
@@ -268,8 +271,12 @@ int vma_protect(struct mm_struct *mm, struct range range,
         if ((vma->flags & VM_SHARED) && (vm_flags & VM_WRITE) && vma->file &&
             !FILE_WRITE(vma->file))
             return -EACCES;
+        if (m)
+            mutex_lock(&m->m_mmutex);
         vma->flags = (vma->flags & ~VM_ACCESS) | vm_flags;
         pmap_protect(&mm->pmap, RANGE_INIT(vma->start, vma->end), prot);
+        if (m)
+            mutex_unlock(&m->m_mmutex);
         addr = vma->end;
     }
     return addr == range.end ? 0 : -ENOMEM;

@@ -1,4 +1,5 @@
 #include <nuvix/assert.h>
+#include <nuvix/bitops.h>
 #include <nuvix/errno.h>
 #include <nuvix/radix.h>
 #include <nuvix/alloc.h>
@@ -129,6 +130,8 @@ static int radix_extend(struct radix_tree *tree, uint8_t target)
             }
             return -ENOMEM;
         }
+        for (unsigned int i = 0; i < RADIX_TAGS; ++i)
+            wrap->tags[i] = !!top->tags[i];
         wrap->slots[0] = top;
         wrap->count = 1;
         top = wrap;
@@ -221,54 +224,91 @@ void *radix_replace(struct radix_tree *tree, uint64_t index, void *val)
     return old;
 }
 
+static unsigned int radix_slot(uint64_t index, unsigned int height)
+{
+    return (index >> (height * RADIX_BITS)) & RADIX_MASK;
+}
+
+static void *radix_path(const struct radix_tree *tree, uint64_t index,
+                        struct radix_node **path)
+{
+    struct radix_node *node = tree->root;
+
+    if (!node || index > radix_max_index(tree->height))
+        return NULL;
+    while (node) {
+        unsigned int h = node->height;
+        void *entry = node->slots[radix_slot(index, h)];
+
+        path[h] = node;
+        if (!h)
+            return entry;
+        node = entry;
+    }
+    return NULL;
+}
+
+void radix_tag_set(struct radix_tree *tree, uint64_t index, unsigned int tag)
+{
+    struct radix_node *path[RADIX_MAX_HEIGHT + 1];
+
+    if (!radix_path(tree, index, path))
+        return;
+    for (unsigned int h = 0; h <= tree->height; ++h) {
+        uint64_t bit = BIT_ULL(radix_slot(index, h));
+
+        if (path[h]->tags[tag] & bit)
+            break;
+        path[h]->tags[tag] |= bit;
+    }
+}
+
+static void radix_clear_path(struct radix_node **path, unsigned int height,
+                             uint64_t index, unsigned int tag)
+{
+    if (!(path[0]->tags[tag] & BIT_ULL(radix_slot(index, 0))))
+        return;
+    for (unsigned int h = 0; h <= height; ++h) {
+        path[h]->tags[tag] &= ~BIT_ULL(radix_slot(index, h));
+        if (path[h]->tags[tag])
+            break;
+    }
+}
+
+void radix_tag_clear(struct radix_tree *tree, uint64_t index, unsigned int tag)
+{
+    struct radix_node *path[RADIX_MAX_HEIGHT + 1];
+
+    if (radix_path(tree, index, path))
+        radix_clear_path(path, tree->height, index, tag);
+}
+
 void *radix_remove(struct radix_tree *tree, uint64_t index)
 {
     struct radix_node *path[RADIX_MAX_HEIGHT + 1];
-    unsigned int slots[RADIX_MAX_HEIGHT + 1];
-    struct radix_node *node;
-    unsigned int depth = 0;
-    unsigned int slot;
-    void *val;
+    void *val = radix_path(tree, index, path);
 
-    if (!tree->root || index > radix_max_index(tree->height))
-        return NULL;
-
-    node = tree->root;
-    while (node->height > 0) {
-        unsigned int shift = (unsigned int)node->height * RADIX_BITS;
-
-        slot = (unsigned int)((index >> shift) & RADIX_MASK);
-        if (!node->slots[slot])
-            return NULL;
-        path[depth] = node;
-        slots[depth] = slot;
-        depth++;
-        node = node->slots[slot];
-    }
-
-    slot = (unsigned int)(index & RADIX_MASK);
-    val = node->slots[slot];
     if (!val)
         return NULL;
+    for (unsigned int tag = 0; tag < RADIX_TAGS; ++tag)
+        radix_clear_path(path, tree->height, index, tag);
 
-    node->slots[slot] = NULL;
-    node->count--;
+    for (unsigned int h = 0; h <= tree->height; ++h) {
+        struct radix_node *node = path[h];
 
-    while (node->count == 0 && depth > 0) {
-        depth--;
+        node->slots[radix_slot(index, h)] = NULL;
+        if (--node->count || h == tree->height)
+            break;
         kfree(node);
-        node = path[depth];
-        node->slots[slots[depth]] = NULL;
-        node->count--;
     }
-
     radix_shrink(tree);
     return val;
 }
 
 static struct radix_node *radix_advance(struct radix_node *const *path,
                                         uint8_t top, struct radix_node *node,
-                                        uint64_t *cur, uint64_t max)
+                                        uint64_t *cur, uint64_t max,
+                                        unsigned int tag)
 {
     uint8_t h = node->height;
     unsigned int shift = (unsigned int)h * RADIX_BITS;
@@ -276,8 +316,14 @@ static struct radix_node *radix_advance(struct radix_node *const *path,
 
     for (;;) {
         slot++;
-        while (slot < RADIX_SLOTS && !node->slots[slot])
-            slot++;
+        if (tag == RADIX_TAGS) {
+            while (slot < RADIX_SLOTS && !node->slots[slot])
+                slot++;
+        } else if (slot < RADIX_SLOTS) {
+            uint64_t mask = node->tags[tag] & (UINT64_MAX << slot);
+
+            slot = ctz64(mask);
+        }
 
         if (slot < RADIX_SLOTS) {
             uint64_t mask = radix_max_index(h);
@@ -299,7 +345,8 @@ static struct radix_node *radix_advance(struct radix_node *const *path,
     }
 }
 
-void *radix_find(const struct radix_tree *tree, uint64_t *index, uint64_t max)
+static void *radix_search(const struct radix_tree *tree, uint64_t *index,
+                          uint64_t max, unsigned int tag)
 {
     struct radix_node *path[RADIX_MAX_HEIGHT + 1];
     struct radix_node *node;
@@ -313,8 +360,9 @@ void *radix_find(const struct radix_tree *tree, uint64_t *index, uint64_t max)
         unsigned int shift = (unsigned int)node->height * RADIX_BITS;
         unsigned int slot = (unsigned int)((cur >> shift) & RADIX_MASK);
 
-        if (!node->slots[slot]) {
-            node = radix_advance(path, tree->height, node, &cur, max);
+        if (!node->slots[slot] ||
+            (tag != RADIX_TAGS && !(node->tags[tag] & BIT_ULL(slot)))) {
+            node = radix_advance(path, tree->height, node, &cur, max, tag);
             if (!node)
                 return NULL;
             shift = (unsigned int)node->height * RADIX_BITS;
@@ -329,4 +377,15 @@ void *radix_find(const struct radix_tree *tree, uint64_t *index, uint64_t max)
         path[node->height] = node;
         node = node->slots[slot];
     }
+}
+
+void *radix_find(const struct radix_tree *tree, uint64_t *index, uint64_t max)
+{
+    return radix_search(tree, index, max, RADIX_TAGS);
+}
+
+void *radix_find_tagged(const struct radix_tree *tree, uint64_t *index,
+                        uint64_t max, unsigned int tag)
+{
+    return radix_search(tree, index, max, tag);
 }

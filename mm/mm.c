@@ -39,8 +39,6 @@ void mm_put(struct mm_struct *mm)
         struct vm_struct *vma __free(vma) = pos;
 
         vma_unlink(vma);
-        vma_remove(vma);
-        pmap_unmap(&mm->pmap, RANGE_INIT(vma->start, vma->end));
     }
     mm_drop(mm);
 }

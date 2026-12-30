@@ -299,13 +299,15 @@ static int fault_file_shared(struct fault_ctx *ctx)
     if (ret || !ctx->vma)
         return ret;
 
-    if (!(m->flags & MAPPING_UNEVICTABLE))
+    if (!(m->m_flags & MAPPING_UNEVICTABLE))
         need |= CACHE_PAGE_DIRTY;
-    mutex_lock(&m->map_lock);
+    mutex_lock(&m->m_cmutex);
+    mutex_lock(&m->m_mmutex);
     if ((cp->state & need) == need)
         ret = pmap_map(&ctx->mm->pmap, ctx->addr, page_to_phys(cp->page),
                        ctx->vma->flags & VM_ACCESS);
-    mutex_unlock(&m->map_lock);
+    mutex_unlock(&m->m_mmutex);
+    mutex_unlock(&m->m_cmutex);
     return ret;
 }
 
@@ -337,13 +339,15 @@ static int fault_file_direct(struct fault_ctx *ctx)
         goto out;
 
     prot = (ctx->vma->flags & VM_ACCESS) & ~PMAP_W;
-    mutex_lock(&m->map_lock);
+    mutex_lock(&m->m_cmutex);
+    mutex_lock(&m->m_mmutex);
     if (cp->state & CACHE_PAGE_CACHED) {
         ret = pmap_map(&ctx->mm->pmap, ctx->addr, page_to_phys(cp->page), prot);
         if (!ret && nr_around)
             fault_around_map(ctx->mm, ctx->vma, cp, around, nr_around, prot);
     }
-    mutex_unlock(&m->map_lock);
+    mutex_unlock(&m->m_mmutex);
+    mutex_unlock(&m->m_cmutex);
 out:
     for (unsigned int i = 0; i < nr_around; ++i)
         mapping_put(around[i]);
@@ -372,11 +376,11 @@ static int fault_file_private(struct fault_ctx *ctx)
 
     page->type = PAGE_ANON;
     if (m)
-        mutex_lock(&m->map_lock);
+        mutex_lock(&m->m_mmutex);
     ret = pmap_map(&ctx->mm->pmap, ctx->addr, page_to_phys(page),
                    ctx->vma->flags & VM_ACCESS);
     if (m)
-        mutex_unlock(&m->map_lock);
+        mutex_unlock(&m->m_mmutex);
     if (!ret)
         keep(page);
     return ret;

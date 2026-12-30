@@ -20,39 +20,46 @@ struct page;
 #define MAPPING_READ_MAX  16
 #define MAPPING_WRITE_MAX 32
 
+// clang-format off
 struct mapping_operations {
-    void (*get)(struct mapping *m);
-    void (*put)(struct mapping *m);
-    void (*read)(struct cache_page *const *pages, unsigned int nr);
-    void (*write)(struct cache_page *const *pages, unsigned int nr, int *errors);
-    int (*mkwrite)(struct mapping *m, uint64_t index);
-    ssize_t (*commit)(struct mapping *m, loff_t pos, struct kiov *iov, size_t len);
+    void        (*get)      (struct mapping *m);
+    void        (*put)      (struct mapping *m);
+    void        (*read)     (struct cache_page *const *pages, unsigned int nr);
+    void        (*write)    (struct cache_page *const *pages, unsigned int nr, int *errors);
+    int         (*mkwrite)  (struct mapping *m, uint64_t index);
+    ssize_t     (*commit)   (struct mapping *m, loff_t pos, struct kiov *iov, size_t len);
 };
+// clang-format on
 
 #define MAPPING_UNEVICTABLE BIT(0)
 
 struct mapping {
     const struct mapping_operations *m_ops;
-    struct mutex *mutex;
-    struct radix_tree pages;
-    struct mutex map_lock;
-    struct list_head vmas;
-    unsigned int flags;
+    struct mutex *m_mutex;
+    struct mutex m_cmutex;
+    struct radix_tree m_pages;
+    uint64_t m_index;
+    struct list_head m_dirty;
+    unsigned long m_nr_dirty;
+    struct mutex m_mmutex;
+    struct list_head m_vmas;
+    unsigned int m_flags;
     int m_error;
 };
 
-#define CACHE_PAGE_CACHED BIT(0)
-#define CACHE_PAGE_DIRTY  BIT(1)
+#define CACHE_PAGE_CACHED     BIT(0)
+#define CACHE_PAGE_DIRTY      BIT(1)
+#define CACHE_PAGE_REFERENCED BIT(2)
 
 struct cache_page {
-    struct list_head list;
+    struct list_head lru;
     struct page *page;
     struct mapping *mapping;
     uint64_t index;
     refcount_t refs;
     struct mutex mutex;
-    int error;
     unsigned int state;
+    int error;
 };
 
 static inline void *mapping_data(const struct cache_page *cp)
@@ -66,7 +73,7 @@ void mapping_init(struct mapping *m, const struct mapping_operations *ops,
 struct cache_page *mapping_find_get(struct mapping *m, uint64_t index);
 
 unsigned int mapping_find_range(struct mapping *m, struct range range,
-                            struct cache_page **pages, unsigned int max);
+                                struct cache_page **pages, unsigned int max);
 
 bool mapping_get_ahead(struct mapping *m, uint64_t first, unsigned int nr,
                        unsigned int ahead, struct cache_page **pages);
