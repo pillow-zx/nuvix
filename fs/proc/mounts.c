@@ -1,5 +1,6 @@
 #include <nuvix/alloc.h>
 #include <nuvix/blkdev.h>
+#include <nuvix/errno.h>
 #include <nuvix/module.h>
 #include <nuvix/procfs.h>
 #include <nuvix/vfs.h>
@@ -26,9 +27,26 @@ static void show_mount_path(struct procfs_buf *buf, const char *path)
     }
 }
 
+static char *mount_path(const struct path *root, char **buffer, size_t *size)
+{
+    for (;;) {
+        char *path = dentry_path(root, *buffer, *size);
+
+        if (!IS_ERR(path) || PTR_ERR(path) != -ENAMETOOLONG)
+            return path;
+        if (check_mul_overflow(*size, (size_t)2, size))
+            return ERR_PTR(-EOVERFLOW);
+        kfree(*buffer);
+        *buffer = kmalloc(*size, ALLOC_WAIT);
+        if (!*buffer)
+            return ERR_PTR(-ENOMEM);
+    }
+}
+
 static int mounts_show(struct procfs_buf *buf, void *data)
 {
-    char *buffer __free(kfree) = kmalloc(PATH_MAX, ALLOC_WAIT);
+    size_t size = PATH_MAX;
+    char *buffer __free(kfree) = kmalloc(size, ALLOC_WAIT);
     struct mount *mnt;
     int ret = 0;
 
@@ -39,7 +57,7 @@ static int mounts_show(struct procfs_buf *buf, void *data)
     for_each_mount (mnt) {
         struct super_block *sb = mnt->sb;
         struct path root = {.mnt = mnt, .dentry = sb->s_root};
-        char *path = dentry_path(&root, buffer, PATH_MAX);
+        char *path = mount_path(&root, &buffer, &size);
         unsigned int flags = mnt->flags;
 
         if (IS_ERR(path)) {
