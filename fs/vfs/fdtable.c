@@ -248,7 +248,7 @@ struct file *fd_open(struct fdtable *fdt, unsigned long fd)
     spin_lock_irqsave(&fdt->lock, flags);
     if (fd < fdt->maxfds) {
         struct file *cand = fdt->files[fd];
-        if (cand && !(READ_ONCE(cand->f_flags) & O_PATH))
+        if (cand && !(cand->f_mode & FMODE_PATH))
             file = fget(cand);
     }
     spin_unlock_irqrestore(&fdt->lock, flags);

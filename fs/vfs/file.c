@@ -44,6 +44,14 @@ static struct file *file_open_path(struct path resolved, unsigned int flags,
     file->f_ops = fops;
     file->f_path = move(resolved);
 
+    file->f_mode = file_mode(flags);
+    if (file->f_mode & FMODE_PATH)
+        return move(file);
+
+    file->f_mode |= FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE;
+    if (S_ISREG(file->f_inode->i_mode) || S_ISDIR(file->f_inode->i_mode))
+        file->f_mode |= FMODE_ATOMIC;
+
     if (file->f_ops->open) {
         ret = file->f_ops->open(file);
         if (ret) {
@@ -52,6 +60,11 @@ static struct file *file_open_path(struct path resolved, unsigned int flags,
         }
     }
 
+    if (!file->f_ops->llseek) {
+        file->f_mode &=
+            ~(FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE | FMODE_ATOMIC);
+        file->f_mode |= FMODE_STREAM;
+    }
     return move(file);
 }
 
@@ -974,7 +987,7 @@ DEFINE_SYSCALL(fcntl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
 
     if (!file)
         return -EBADF;
-    if ((READ_ONCE(file->f_flags) & O_PATH) && cmd != F_DUPFD &&
+    if ((file->f_mode & FMODE_PATH) && cmd != F_DUPFD &&
         cmd != F_DUPFD_CLOEXEC && cmd != F_GETFL)
         return -EBADF;
 
@@ -1252,7 +1265,7 @@ DEFINE_SYSCALL(lseek, unsigned int, fd, loff_t, offset, int, whence)
 
     if (!file)
         return -EBADF;
-    if (!file->f_ops->llseek)
+    if (!(file->f_mode & FMODE_LSEEK))
         return -ESPIPE;
     return file->f_ops->llseek(file, offset, whence);
 }
@@ -1350,40 +1363,28 @@ DEFINE_SYSCALL(ioctl, unsigned int, fd, unsigned int, cmd, unsigned long, arg)
     return file->f_ops->ioctl(file, cmd, arg);
 }
 
-static ssize_t file_read(struct file *file, struct kiov *iov)
+static ssize_t file_io(struct file *file, struct kiov *iov, bool write)
 {
     struct kiocb iocb = {.file = file};
+    bool lock = file->f_mode & FMODE_ATOMIC;
     ssize_t ret;
 
-    if (!file->f_ops->llseek)
-        return vfs_read(&iocb, iov);
-    ret = mutex_lock_interruptible(&file->f_pos_lock);
-    if (ret)
-        return ret;
-    iocb.pos = file->f_pos;
-    ret = vfs_read(&iocb, iov);
-    if (ret > 0)
-        file->f_pos = iocb.pos;
-    mutex_unlock(&file->f_pos_lock);
-    return ret;
-}
+    if (write)
+        iocb.flags = kiocb_flags(file);
+    if (file->f_mode & FMODE_STREAM)
+        return write ? vfs_write(&iocb, iov) : vfs_read(&iocb, iov);
 
-static ssize_t file_write(struct file *file, struct kiov *iov)
-{
-    struct kiocb iocb = {.file = file};
-    ssize_t ret;
-
-    iocb.flags = kiocb_flags(file);
-    if (!file->f_ops->llseek)
-        return vfs_write(&iocb, iov);
-    ret = mutex_lock_interruptible(&file->f_pos_lock);
-    if (ret)
-        return ret;
-    iocb.pos = file->f_pos;
-    ret = vfs_write(&iocb, iov);
+    if (lock) {
+        ret = mutex_lock_interruptible(&file->f_pos_lock);
+        if (ret)
+            return ret;
+    }
+    iocb.pos = READ_ONCE(file->f_pos);
+    ret = write ? vfs_write(&iocb, iov) : vfs_read(&iocb, iov);
     if (ret > 0)
-        file->f_pos = iocb.pos;
-    mutex_unlock(&file->f_pos_lock);
+        WRITE_ONCE(file->f_pos, iocb.pos);
+    if (lock)
+        mutex_unlock(&file->f_pos_lock);
     return ret;
 }
 
@@ -1397,7 +1398,7 @@ DEFINE_SYSCALL(read, unsigned int, fd, void *, buffer, size_t, len)
     if (!file || !FILE_READ(file))
         return -EBADF;
     kiov_init(&iov, &vec, 1, count, true);
-    return file_read(file, &iov);
+    return file_io(file, &iov, false);
 }
 
 DEFINE_SYSCALL(pread64, unsigned int, fd, void *, buffer, size_t, len, loff_t,
@@ -1413,7 +1414,7 @@ DEFINE_SYSCALL(pread64, unsigned int, fd, void *, buffer, size_t, len, loff_t,
         return -EINVAL;
     if (!file || !FILE_READ(file))
         return -EBADF;
-    if (!file->f_ops->llseek)
+    if (!(file->f_mode & FMODE_PREAD))
         return -ESPIPE;
 
     kiov_init(&iov, &vec, 1, count, true);
@@ -1430,7 +1431,7 @@ DEFINE_SYSCALL(write, unsigned int, fd, void *, buffer, size_t, len)
     if (!file || !FILE_WRITE(file))
         return -EBADF;
     kiov_init(&iov, &vec, 1, count, true);
-    return file_write(file, &iov);
+    return file_io(file, &iov, true);
 }
 
 DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len, loff_t,
@@ -1446,7 +1447,7 @@ DEFINE_SYSCALL(pwrite64, unsigned int, fd, void *, buffer, size_t, len, loff_t,
         return -EINVAL;
     if (!file || !FILE_WRITE(file))
         return -EBADF;
-    if (!file->f_ops->llseek)
+    if (!(file->f_mode & FMODE_PWRITE))
         return -ESPIPE;
 
     iocb.flags = kiocb_flags(file);
@@ -1469,7 +1470,7 @@ DEFINE_SYSCALL(readv, unsigned int, fd, const struct iovec *, uvec, int, nr)
     ret = kiov_import(uvec, nr, fast, ARRLEN(fast), &vec, &iov);
     if (ret)
         return ret;
-    return file_read(file, &iov);
+    return file_io(file, &iov, false);
 }
 
 DEFINE_SYSCALL(writev, unsigned int, fd, const struct iovec *, uvec, int, nr)
@@ -1487,7 +1488,7 @@ DEFINE_SYSCALL(writev, unsigned int, fd, const struct iovec *, uvec, int, nr)
     ret = kiov_import(uvec, nr, fast, ARRLEN(fast), &vec, &iov);
     if (ret)
         return ret;
-    return file_write(file, &iov);
+    return file_io(file, &iov, true);
 }
 
 DEFINE_SYSCALL(faccessat, int, dirfd, const char *, upath, int, mode)

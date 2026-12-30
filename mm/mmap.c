@@ -74,6 +74,7 @@ static struct file *shmem_file(void)
                  MAPPING_UNEVICTABLE);
     refcount_set(&file->f_count, 1);
     file->f_flags = O_RDWR;
+    file->f_mode = FMODE_RDWR;
     file->f_ops = &shmem_file_ops;
     file->f_private = move(shm);
     return file;

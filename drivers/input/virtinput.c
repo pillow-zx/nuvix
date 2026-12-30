@@ -90,7 +90,7 @@ static int virtinput_open(struct file *file)
     unsigned long flags;
     int ret = 0;
 
-    if ((file->f_flags & O_ACCMODE) != O_RDONLY)
+    if ((file->f_mode & FMODE_RDWR) != FMODE_READ)
         return -EINVAL;
     spin_lock_irqsave(&stream->wait.lock, flags);
     if (stream->opened)

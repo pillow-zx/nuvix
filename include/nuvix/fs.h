@@ -54,18 +54,28 @@
 
 #define FIONREAD         0x541b
 
-#define FILE_READ(file)                                                        \
-    ({                                                                         \
-        unsigned int __flags = READ_ONCE((file)->f_flags);                     \
-        !(__flags & O_PATH) && ((__flags & O_ACCMODE) != O_WRONLY);            \
-    })
-#define FILE_WRITE(file)                                                       \
-    ({                                                                         \
-        unsigned int __flags = READ_ONCE((file)->f_flags);                     \
-        !(__flags & O_PATH) && ((__flags & O_ACCMODE) != O_RDONLY);            \
-    })
-#define FILE_RDWR(file)                                                        \
-    ((READ_ONCE((file)->f_flags) & (O_PATH | O_ACCMODE)) == O_RDWR)
+#define FMODE_READ       (1U << 0)
+#define FMODE_WRITE      (1U << 1)
+#define FMODE_LSEEK      (1U << 2)
+#define FMODE_PREAD      (1U << 3)
+#define FMODE_PWRITE     (1U << 4)
+#define FMODE_PATH       (1U << 5)
+#define FMODE_ATOMIC     (1U << 6)
+#define FMODE_STREAM     (1U << 7)
+#define FMODE_RDWR       (FMODE_READ | FMODE_WRITE)
+
+#define FILE_READ(file)  (!!((file)->f_mode & FMODE_READ))
+#define FILE_WRITE(file) (!!((file)->f_mode & FMODE_WRITE))
+#define FILE_RDWR(file)  (((file)->f_mode & FMODE_RDWR) == FMODE_RDWR)
+
+static inline unsigned int file_mode(unsigned int flags)
+{
+    if (flags & O_PATH)
+        return FMODE_PATH;
+    if ((flags & O_ACCMODE) == O_RDWR)
+        return FMODE_RDWR;
+    return (flags & O_ACCMODE) == O_WRONLY ? FMODE_WRITE : FMODE_READ;
+}
 
 struct blkdev;
 struct file;
@@ -172,6 +182,7 @@ struct file {
     unsigned int f_pipe;
     struct mutex f_pos_lock;
     unsigned int f_flock_state;
+    unsigned int f_mode;
     int64_t f_pos;
     struct file_ra f_ra;
     struct inode *f_inode;

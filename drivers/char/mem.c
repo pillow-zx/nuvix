@@ -7,11 +7,9 @@
 
 static loff_t mem_llseek(struct file *file, loff_t offset, int whence)
 {
+    (void)file;
     (void)offset;
     (void)whence;
-    mutex_lock(&file->f_pos_lock);
-    file->f_pos = 0;
-    mutex_unlock(&file->f_pos_lock);
     return 0;
 }
 

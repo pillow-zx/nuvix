@@ -422,6 +422,7 @@ static struct file *sock_file_alloc(struct sock *sk, unsigned int flags)
     refcount_set(&file->f_count, 1);
     mutex_init(&file->f_pos_lock);
     file->f_flags = O_RDWR | (flags & O_NONBLOCK);
+    file->f_mode = FMODE_RDWR | FMODE_STREAM;
     file->f_inode = inode;
     file->f_ops = &socket_file_operations;
     file->f_private = sk;

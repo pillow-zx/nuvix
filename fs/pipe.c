@@ -348,7 +348,7 @@ static void fifo_detach(struct inode *inode, struct file *file,
 static int fifo_open(struct file *file)
 {
     struct inode *inode = file->f_inode;
-    unsigned int accmode = file->f_flags & O_ACCMODE;
+    unsigned int accmode = file->f_mode & FMODE_RDWR;
     bool nonblock = !!(file->f_flags & O_NONBLOCK);
     struct pipe *pipe;
     unsigned int counter = 0;
@@ -364,7 +364,7 @@ static int fifo_open(struct file *file)
 
     pipe = inode->i_pipe;
     if (!pipe) {
-        if (accmode == O_WRONLY && nonblock) {
+        if (accmode == FMODE_WRITE && nonblock) {
             mutex_unlock(&inode->i_mutex);
             return -ENXIO;
         }
@@ -378,7 +378,7 @@ static int fifo_open(struct file *file)
 
     spin_lock_irqsave(&pipe->wq.lock, flags);
     switch (accmode) {
-    case O_RDONLY:
+    case FMODE_READ:
         pipe->r_counter++;
         if (pipe->readers++ == 0)
             wake_up_all_locked(&pipe->wq);
@@ -391,7 +391,7 @@ static int fifo_open(struct file *file)
             }
         }
         break;
-    case O_WRONLY:
+    case FMODE_WRITE:
         if (nonblock && !pipe->readers) {
             spin_unlock_irqrestore(&pipe->wq.lock, flags);
             mutex_unlock(&inode->i_mutex);
@@ -405,7 +405,7 @@ static int fifo_open(struct file *file)
             wait = true;
         }
         break;
-    case O_RDWR:
+    case FMODE_RDWR:
         pipe->r_counter++;
         pipe->w_counter++;
         pipe->readers++;
@@ -422,7 +422,7 @@ static int fifo_open(struct file *file)
     mutex_unlock(&inode->i_mutex);
 
     if (wait) {
-        if (accmode == O_RDONLY)
+        if (accmode == FMODE_READ)
             ret = wait_event_interruptible(
                 &pipe->wq, pipe->writers > 0 || pipe->w_counter != counter);
         else
@@ -526,6 +526,7 @@ static struct file *pipe_file(unsigned int flags, struct pipe *pipe)
     refcount_set(&file->f_count, 1);
     mutex_init(&file->f_pos_lock);
     file->f_flags = flags;
+    file->f_mode = file_mode(flags) | FMODE_STREAM;
     file->f_inode = pipe->inode;
     file->f_ops = pipe->inode->i_fops;
     file->f_private = pipe;

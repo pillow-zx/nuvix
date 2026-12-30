@@ -323,7 +323,7 @@ static int virtgpu_open(struct file *file)
     struct virtgpu *gpu = file->f_private;
     int ret = 0;
 
-    if ((file->f_flags & O_ACCMODE) != O_RDWR)
+    if (!FILE_RDWR(file))
         return -EACCES;
     mutex_lock(&gpu->lock);
     if (gpu->failed)
