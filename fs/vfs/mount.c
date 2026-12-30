@@ -70,10 +70,10 @@ static unsigned int mount_flags(unsigned long flags, unsigned int old)
         flags &= ~(MS_RELATIME | MS_NOATIME);
     else if (flags & MS_NOATIME)
         flags &= ~MS_RELATIME;
-    else if (!(flags & MS_REMOUNT))
-        flags |= MS_RELATIME;
-    else if (!(flags & MS_ATIME_MASK))
+    else if ((flags & MS_REMOUNT) && !(flags & MS_ATIME_MASK))
         flags |= old & MS_ATIME_MASK;
+    else
+        flags |= MS_RELATIME;
     return flags & MS_MOUNT_MASK;
 }
 
