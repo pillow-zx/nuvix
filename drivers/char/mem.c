@@ -4,6 +4,7 @@
 #include <nuvix/math.h>
 #include <nuvix/module.h>
 #include <nuvix/random.h>
+#include <nuvix/task.h>
 
 static loff_t mem_llseek(struct file *file, loff_t offset, int whence)
 {
@@ -42,6 +43,8 @@ static ssize_t zero_read(struct kiocb *iocb, struct kiov *iov)
         done += copied;
         if (copied != count)
             return done ? (ssize_t)done : -EFAULT;
+        if (signal_pending(current))
+            break;
     }
     return done;
 }
