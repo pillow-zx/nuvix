@@ -19,8 +19,7 @@
 
 #define VFS_OPEN_FLAGS                                                         \
     (O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND | O_NONBLOCK |          \
-     O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_PATH)
-#define VFS_IGNORED_OPEN_FLAGS (O_NOCTTY | O_LARGEFILE)
+     O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_PATH | O_NOCTTY)
 
 static const struct file_operations opath_file_operations = {0};
 
@@ -60,6 +59,7 @@ static struct file *file_open_path(struct path resolved, unsigned int flags,
         }
     }
 
+    file->f_flags &= ~O_NOCTTY;
     if (!file->f_ops->llseek) {
         file->f_mode &=
             ~(FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE | FMODE_ATOMIC);
@@ -88,7 +88,7 @@ struct file *vfs_open(int dirfd, const char *path, unsigned long flags,
         flags &= O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
         access = 0;
     } else {
-        flags &= ~VFS_IGNORED_OPEN_FLAGS;
+        flags &= ~O_LARGEFILE;
         if (flags & ~VFS_OPEN_FLAGS)
             return ERR_PTR(-EOPNOTSUPP);
         access = flags & O_ACCMODE;

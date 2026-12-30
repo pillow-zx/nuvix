@@ -107,6 +107,7 @@ static_assert(sizeof(struct winsize) == 8, "invalid winsize layout");
 #define TCSETS     0x5402
 #define TCSETSW    0x5403
 #define TCSETSF    0x5404
+#define TIOCSCTTY  0x540e
 #define TIOCGPGRP  0x540f
 #define TIOCSPGRP  0x5410
 #define TCGETS2    0x802c542a
@@ -136,6 +137,7 @@ struct tty {
     unsigned int canon;
     struct termios2 termios;
     struct winsize winsize;
+    struct pid *session;
     struct pid *pgrp;
     char buffer[PAGE_SIZE];
 };

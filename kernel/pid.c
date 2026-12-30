@@ -1,6 +1,7 @@
 #include <nuvix/pid.h>
 #include <nuvix/proc.h>
 #include <nuvix/task.h>
+#include <nuvix/tty.h>
 #include <nuvix/signal.h>
 #include <nuvix/bitmap.h>
 #include <nuvix/spinlock.h>
@@ -198,18 +199,106 @@ out:
     return ret;
 }
 
-struct pid *pid_get_group(pid_t pgid)
+struct tty *pid_get_ctty(void)
+{
+    struct tty *tty;
+
+    spin_lock(&pid_lock);
+    tty = current->proc->tty;
+    spin_unlock(&pid_lock);
+    return tty;
+}
+
+int pid_set_ctty(struct tty *tty)
+{
+    struct proc *proc = current->proc;
+    struct pid *sid;
+    int ret = -EPERM;
+
+    spin_lock(&pid_lock);
+    sid = proc->pids[PIDTYPE_SID];
+    if (proc->pids[PIDTYPE_TGID] != sid)
+        goto out;
+    if (proc->tty == tty) {
+        ret = 0;
+        goto out;
+    }
+    if (proc->tty || tty->session)
+        goto out;
+    tty->session = pid_get(sid);
+    tty->pgrp = pid_get(proc->pids[PIDTYPE_PGID]);
+    proc->tty = tty;
+    ret = 0;
+out:
+    spin_unlock(&pid_lock);
+    return ret;
+}
+
+void pid_exit_tty(struct proc *proc)
+{
+    struct pid *sid __free(pid_put) = NULL;
+    struct pid *pgrp __free(pid_put) = NULL;
+    struct tty *tty;
+    struct task *member;
+
+    spin_lock(&pid_lock);
+    tty = proc->tty;
+    proc->tty = NULL;
+    if (tty && tty->session == proc->pids[PIDTYPE_TGID]) {
+        sid = move(tty->session);
+        pgrp = move(tty->pgrp);
+        hlist_for_each_entry (member, &sid->tasks[PIDTYPE_SID],
+                              pid_links[PIDTYPE_SID])
+            member->proc->tty = NULL;
+    }
+    spin_unlock(&pid_lock);
+}
+
+struct pid *pid_tty_pgrp(struct tty *tty)
 {
     struct pid *pgrp;
 
     spin_lock(&pid_lock);
-    pgrp = pgid ? find_pid_locked(pgid) : task_pid_locked(current, PIDTYPE_PGID);
-    if (pgrp && !hlist_empty(&pgrp->tasks[PIDTYPE_PGID]))
-        pid_get(pgrp);
-    else
-        pgrp = NULL;
+    pgrp = pid_get(tty->pgrp);
     spin_unlock(&pid_lock);
     return pgrp;
+}
+
+pid_t pid_tcgetpgrp(struct tty *tty)
+{
+    pid_t pgid = -ENOTTY;
+
+    spin_lock(&pid_lock);
+    if (current->proc->tty == tty)
+        pgid = tty->pgrp->nr;
+    spin_unlock(&pid_lock);
+    return pgid;
+}
+
+int pid_tcsetpgrp(struct tty *tty, pid_t pgid)
+{
+    struct pid *old __free(pid_put) = NULL;
+    struct pid *pgrp;
+    struct task *member;
+    int ret = -ENOTTY;
+
+    spin_lock(&pid_lock);
+    if (current->proc->tty != tty)
+        goto out;
+    ret = -ESRCH;
+    pgrp = find_pid_locked(pgid);
+    member = pid_task_locked(pgrp, PIDTYPE_PGID);
+    if (!member)
+        goto out;
+    ret = -EPERM;
+    if (member->proc->pids[PIDTYPE_SID] != tty->session)
+        goto out;
+    old = tty->pgrp;
+    tty->pgrp = pid_get(pgrp);
+    ret = 0;
+out:
+    spin_unlock(&pid_lock);
+    return ret;
 }
 
 static int signal_group(struct pid *pgrp, pid_t pgid,
@@ -329,7 +418,12 @@ void pid_discard(struct task *task)
 
 void pid_publish(struct task *task)
 {
+    struct proc *proc = task->proc;
+
     spin_lock(&pid_lock);
+    if (task == proc->leader && proc->parent &&
+        proc->pids[PIDTYPE_SID] == proc->parent->pids[PIDTYPE_SID])
+        proc->tty = proc->parent->tty;
     Assert(hlist_empty(&task->tid->tasks[PIDTYPE_TID]),
            "TID already has a task\n");
     for (enum pid_type type = PIDTYPE_TID; type < pid_link_limit(task); ++type) {
@@ -490,6 +584,7 @@ int pid_setsid(struct task *task)
         goto out;
     old_pgrp = task->proc->pids[PIDTYPE_PGID];
     old_sid = task->proc->pids[PIDTYPE_SID];
+    task->proc->tty = NULL;
     refcount_inc(&old_pgrp->refcount);
     refcount_inc(&old_sid->refcount);
     hlist_for_each_entry (member, &tgid->tasks[PIDTYPE_TGID],

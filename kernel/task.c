@@ -345,6 +345,7 @@ void task_finish_exit(struct task *task)
             pid_unpublish(task);
         if (proc_remove_thread(task)) {
             Assert(task->proc != init, "init cannot exit\n");
+            pid_exit_tty(task->proc);
             reparent_children(task->proc);
             notify_parent(task->proc);
         }

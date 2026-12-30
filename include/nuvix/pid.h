@@ -30,6 +30,7 @@ struct pid {
 struct task;
 struct proc;
 struct siginfo;
+struct tty;
 
 static inline struct pid *pid_get(struct pid *pid)
 {
@@ -69,7 +70,17 @@ struct task *pid_lookup_task(pid_t nr, enum pid_type type);
 
 struct task *pid_get_task(struct pid *pid, enum pid_type type);
 
-struct pid *pid_get_group(pid_t pgid);
+struct tty *pid_get_ctty(void);
+
+int pid_set_ctty(struct tty *tty);
+
+void pid_exit_tty(struct proc *proc);
+
+struct pid *pid_tty_pgrp(struct tty *tty);
+
+pid_t pid_tcgetpgrp(struct tty *tty);
+
+int pid_tcsetpgrp(struct tty *tty, pid_t pgid);
 
 int broadcast_signal(const struct siginfo *info);
 

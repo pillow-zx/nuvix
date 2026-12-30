@@ -42,7 +42,7 @@ static void tty_receive(struct tty *tty, const char *data, size_t count)
 
         if ((tty->termios.c_lflag & ISIG) && tty->termios.c_cc[VINTR] &&
             (unsigned char)c == tty->termios.c_cc[VINTR]) {
-            struct pid *pgrp = pid_get(tty->pgrp);
+            struct pid *pgrp = pid_tty_pgrp(tty);
             siginfo_t info = {.si_signo = SIGINT, .si_code = SI_KERNEL};
 
             spin_unlock_irqrestore(&tty->rwait.lock, flags);
@@ -336,20 +336,19 @@ static long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
     struct termios2 termios;
     struct termios ktermios;
     struct winsize winsize;
-    struct pid *pgrp __free(pid_put) = NULL;
-    struct pid *old_pgrp __free(pid_put) = NULL;
     unsigned long flags;
     pid_t pgid;
     int ret;
 
     switch (cmd) {
+    case TIOCSCTTY:
+        if (!FILE_READ(file))
+            return -EPERM;
+        return pid_set_ctty(tty);
     case TIOCGPGRP:
-        pgrp = pid_get_group(0);
-        spin_lock_irqsave(&tty->rwait.lock, flags);
-        if (!tty->pgrp)
-            tty->pgrp = move(pgrp);
-        pgid = tty->pgrp->nr;
-        spin_unlock_irqrestore(&tty->rwait.lock, flags);
+        pgid = pid_tcgetpgrp(tty);
+        if (pgid < 0)
+            return pgid;
         if (copy_to_user((void *)arg, &pgid, sizeof(pgid)))
             return -EFAULT;
         return 0;
@@ -358,16 +357,7 @@ static long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
             return -EFAULT;
         if (pgid < 0)
             return -EINVAL;
-        if (!pgid)
-            return -ESRCH;
-        pgrp = pid_get_group(pgid);
-        if (!pgrp)
-            return -ESRCH;
-        spin_lock_irqsave(&tty->rwait.lock, flags);
-        old_pgrp = tty->pgrp;
-        tty->pgrp = move(pgrp);
-        spin_unlock_irqrestore(&tty->rwait.lock, flags);
-        return 0;
+        return pid_tcsetpgrp(tty, pgid);
     case TCGETS:
         spin_lock_irqsave(&tty->rwait.lock, flags);
         tty_termios_to_user(&tty->termios, &ktermios);
@@ -437,7 +427,22 @@ static poll_t tty_poll(struct file *file, struct poll_table *table)
     return mask;
 }
 
+static int tty_open(struct file *file)
+{
+    struct tty *tty = file->f_private;
+
+    if (!tty) {
+        file->f_private = pid_get_ctty();
+        return file->f_private ? 0 : -ENXIO;
+    }
+    if (file->f_inode->i_rdev == tty->cdev.dev && FILE_READ(file) &&
+        !(file->f_flags & O_NOCTTY))
+        pid_set_ctty(tty);
+    return 0;
+}
+
 static const struct file_operations tty_fops = {
+    .open = tty_open,
     .read = tty_read,
     .write = tty_write,
     .poll = tty_poll,
@@ -490,20 +495,17 @@ int tty_register(struct tty *tty, const char *name, dev_t dev,
     return 0;
 }
 
-static struct chardev tty_devices[] = {
-    CHARDEV_INIT("tty", 0666, MKDEV(5, 0), &tty_fops, NULL),
-    CHARDEV_INIT("console", 0600, MKDEV(5, 1), &tty_fops, NULL),
-};
+static struct chardev ctty_dev =
+    CHARDEV_INIT("tty", 0666, MKDEV(5, 0), &tty_fops, NULL);
+static struct chardev console_dev =
+    CHARDEV_INIT("console", 0600, MKDEV(5, 1), &tty_fops, NULL);
 
 int tty_init(void)
 {
-    struct tty *tty = console_tty();
-
-    if (!tty)
+    console_dev.private = console_tty();
+    if (!console_dev.private)
         return -ENODEV;
-    for (int i = 0; i < ARRLEN(tty_devices); i++) {
-        tty_devices[i].private = tty;
-        chardev_register(&tty_devices[i]);
-    }
+    chardev_register(&ctty_dev);
+    chardev_register(&console_dev);
     return 0;
 }

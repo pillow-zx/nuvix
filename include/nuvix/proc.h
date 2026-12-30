@@ -25,6 +25,7 @@ struct proc {
     int status;
     struct completion *done;
     struct pid *pids[PIDTYPE_MAX];
+    struct tty *tty;
 
     int sigstop;
     unsigned int remaining;
