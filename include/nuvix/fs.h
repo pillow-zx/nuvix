@@ -80,7 +80,8 @@ struct inode_operations;
 struct super_operations;
 struct vm_struct;
 
-#define IOCB_APPEND (1U << 0)
+#define IOCB_APPEND    (1U << 0)
+#define IOCB_WRITEBACK (1U << 1)
 
 struct kiocb {
     struct file *file;

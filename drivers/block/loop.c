@@ -144,6 +144,7 @@ static void loop_write(struct blkdev *dev, struct blkio *ios, unsigned int nr)
             .iov_len = PAGE_SIZE,
         };
         struct kiocb iocb = {
+            .flags = IOCB_WRITEBACK,
             .file = loop->backing,
             .pos = loop->info.lo_offset + ios[i].sector * BLK_SECTOR_SIZE,
         };

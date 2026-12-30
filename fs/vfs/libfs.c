@@ -163,7 +163,8 @@ ssize_t generic_file_write(struct kiocb *iocb, struct kiov *iov)
         done += copied;
         pos += copied;
         iocb->pos = pos;
-        mapping_balance(m);
+        if (!(iocb->flags & IOCB_WRITEBACK))
+            mapping_balance(m);
     }
 out:
     mutex_unlock(&inode->i_wlock);
