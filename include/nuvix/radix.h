@@ -1,10 +1,12 @@
 #ifndef _NUVIX_RADIX_H
 #define _NUVIX_RADIX_H
 
+#include <nuvix/assert.h>
 #include <nuvix/ctypes.h>
+#include <nuvix/range.h>
 
 /**
- * Sparse 64-way radix tree mapping 64-bit integer keys to non-NULL pointers.
+ * Sparse 64-way radix tree mapping [0, UINT64_MAX) to non-NULL pointers.
  *
  * Organization and indexing:
  * - Each node holds RADIX_SLOTS (64) slots indexed by RADIX_BITS (6) bits of
@@ -18,18 +20,20 @@
  *   entries leaves empty nodes or a single-child slot-0 root chain.
  */
 
-#define RADIX_TAGS  2U
 #define RADIX_BITS  6U
 #define RADIX_SLOTS (1U << RADIX_BITS)
 #define RADIX_MASK  (RADIX_SLOTS - 1U)
 
-/** Node in a radix tree; allocated and managed internally. */
+enum radix_tag {
+    RADIX_PRESENT,
+    RADIX_TAG_0,
+    RADIX_TAG_1,
+    RADIX_TAG_COUNT,
+};
+
+/** RADIX_PRESENT tracks occupied slots and is maintained by the tree. */
 struct radix_node {
-    /**< Distance from leaves (0 for leaf nodes). */
-    uint8_t height;
-    /**< Number of non-NULL entries in slots[]. */
-    uint8_t count;
-    uint64_t tags[RADIX_TAGS];
+    uint64_t tags[RADIX_TAG_COUNT];
     void *slots[RADIX_SLOTS];
 };
 
@@ -48,15 +52,22 @@ static inline void radix_init(struct radix_tree *tree)
     tree->height = 0;
 }
 
+static inline bool radix_empty(const struct radix_tree *tree)
+{
+    return !tree->root;
+}
+
 /** Look up the value at @index, or return NULL if absent. */
 void *radix_lookup(const struct radix_tree *tree, uint64_t index);
 
 /**
- * Insert @val at @index. @val must be non-NULL.
+ * Insert @val at @index, allocating nodes with @flags.
+ * Returns -EINVAL for a NULL value or the reserved index UINT64_MAX.
  * Returns 0 on success, -EEXIST if @index is already occupied, or -ENOMEM on
  * allocation failure (leaving the tree unchanged).
  */
-int radix_insert(struct radix_tree *tree, uint64_t index, void *val);
+int radix_insert(struct radix_tree *tree, uint64_t index, void *val,
+                 unsigned long flags);
 
 /**
  * Replace an existing entry at @index with @val (@val must be non-NULL).
@@ -70,58 +81,38 @@ void *radix_replace(struct radix_tree *tree, uint64_t index, void *val);
  */
 void *radix_remove(struct radix_tree *tree, uint64_t index);
 
-/**
- * Find the first present entry in the closed range [*@index, @max].
- * On hit, updates *@index to the entry's key and returns its value; returns
- * NULL if no entry exists in that range. Does not cache node pointers, so
- * callers may safely mutate the tree between calls.
- */
-void *radix_find(const struct radix_tree *tree, uint64_t *index, uint64_t max);
+void radix_tag_set(struct radix_tree *tree, uint64_t index, enum radix_tag tag);
+void radix_tag_clear(struct radix_tree *tree, uint64_t index, enum radix_tag tag);
 
-/**
- * Advance past *@index and find the next entry in (*@index, @max].
- * Guards against uint64_t wraparound when *@index == @max (e.g. UINT64_MAX).
- */
-static inline void *radix_next(const struct radix_tree *tree, uint64_t *index,
-                               uint64_t max)
+static inline bool radix_tagged(const struct radix_tree *tree, enum radix_tag tag)
 {
-    if (*index >= max)
-        return NULL;
-
-    (*index)++;
-    return radix_find(tree, index, max);
-}
-
-/**
- * Iterate over all present entries in @tree in ascending key order.
- * @idx must be a uint64_t lvalue and @val a pointer lvalue. Safe against
- * radix_remove(@tree, @idx) inside the loop body.
- */
-#define radix_for_each_range(tree, idx, val, start, max)                       \
-    for ((idx) = (start), (val) = radix_find((tree), &(idx), (max)); (val);    \
-         (val) = radix_next((tree), &(idx), (max)))
-
-#define radix_for_each(tree, idx, val)                                         \
-    radix_for_each_range ((tree), (idx), (val), 0, UINT64_MAX)
-
-void radix_tag_set(struct radix_tree *tree, uint64_t index, unsigned int tag);
-void radix_tag_clear(struct radix_tree *tree, uint64_t index, unsigned int tag);
-
-static inline bool radix_tagged(const struct radix_tree *tree, unsigned int tag)
-{
+    if (WARN((unsigned int)tag >= RADIX_TAG_COUNT, "invalid radix tag\n"))
+        return false;
     return tree->root && tree->root->tags[tag];
 }
 
-void *radix_find_tagged(const struct radix_tree *tree, uint64_t *index,
-                        uint64_t max, unsigned int tag);
+struct radix_iter {
+    const struct radix_tree *tree;
+    struct range range;
+    uint64_t index;
+    enum radix_tag tag;
+};
 
-static inline void *radix_next_tagged(const struct radix_tree *tree,
-                                      uint64_t *index, unsigned int tag)
-{
-    if (*index == UINT64_MAX)
-        return NULL;
-    (*index)++;
-    return radix_find_tagged(tree, index, UINT64_MAX, tag);
-}
+#define RADIX_ITER_INIT(t, r, tag_)                                            \
+    ((struct radix_iter){.tree = (t), .range = (r), .tag = (tag_)})
+
+#define DEFINE_RADIX_ITER(name, t, r, tag_)                                    \
+    struct radix_iter name = RADIX_ITER_INIT(t, r, tag_)
+
+/**
+ * Search the remaining half-open range for the next tagged entry.
+ * On a hit, index holds its key and range.start advances past it.
+ * Returns NULL on exhaustion. No node pointers survive between calls,
+ * so callers may modify the tree or remove the current entry.
+ */
+void *radix_iter_next(struct radix_iter *iter);
+
+#define radix_for_each(iter, value)                                            \
+    while (((value) = radix_iter_next(&(iter))) != NULL)
 
 #endif

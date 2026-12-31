@@ -163,7 +163,7 @@ static int ext2_setsize(struct inode *inode, loff_t nsize)
     if (nsize < oldsize) {
         uint64_t first = DIV_ROUND_UP((uint64_t)nsize, PAGE_SIZE);
 
-        mapping_purge(&inode->i_mapping, first, UINT64_MAX);
+        mapping_purge(&inode->i_mapping, RANGE_INIT(first, UINT64_MAX));
         ret = ext2_truncate_blocks(
             inode, DIV_ROUND_UP((uint64_t)nsize, sbi->block_size));
         if (ret)
@@ -231,7 +231,7 @@ static void ext2_evict_inode(struct inode *inode)
     int ret;
 
     mutex_lock(&inode->i_mutex);
-    mapping_purge(&inode->i_mapping, 0, UINT64_MAX);
+    mapping_purge(&inode->i_mapping, RANGE_ALL);
     if (inode->i_nlink)
         goto out;
 

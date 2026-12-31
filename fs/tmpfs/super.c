@@ -69,7 +69,7 @@ static void tmpfs_destroy_inode(struct inode *inode)
         size_t purged;
 
         mutex_lock(&inode->i_mutex);
-        purged = mapping_purge(&inode->i_mapping, 0, UINT64_MAX);
+        purged = mapping_purge(&inode->i_mapping, RANGE_ALL);
         mutex_unlock(&inode->i_mutex);
         tmpfs_uncharge_blocks(tsb, purged);
     } else if (S_ISDIR(inode->i_mode)) {

@@ -136,7 +136,7 @@ int ext2_free_block(struct super_block *sb, uint32_t blk)
     }
     mutex_unlock(&bp->mutex);
 
-    mapping_purge(&sb->s_bdev->mapping, blk, (uint64_t)blk + 1);
+    mapping_purge(&sb->s_bdev->mapping, RANGE_INIT(blk, (uint64_t)blk + 1));
     mutex_lock(&bp->mutex);
     clear_bit(bit, mapping_data(bp));
     mapping_dirty(bp);

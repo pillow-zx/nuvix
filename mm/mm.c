@@ -45,7 +45,7 @@ void mm_put(struct mm_struct *mm)
 
         vma_unlink(vma);
     }
-    if (WARN(mm->privanon.root != NULL, "orphaned private pages\n")) {
+    if (WARN(!radix_empty(&mm->privanon), "orphaned private pages\n")) {
         struct range range = RANGE_INIT(UVADDR_START, USTACK_TOP);
 
         pmap_unmap(&mm->pmap, range);

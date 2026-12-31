@@ -94,7 +94,7 @@ void mapping_wbunlock(void);
 
 void mapping_sync(void);
 
-size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end);
+size_t mapping_purge(struct mapping *m, struct range range);
 
 void mapping_reset(struct mapping *m);
 

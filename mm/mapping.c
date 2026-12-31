@@ -14,8 +14,8 @@
 #include <nuvix/wait.h>
 #include <nuvix/workqueue.h>
 
-#define MAPPING_TAG_DIRTY     0
-#define MAPPING_TAG_WRITEBACK 1
+#define MAPPING_TAG_DIRTY     RADIX_TAG_0
+#define MAPPING_TAG_WRITEBACK RADIX_TAG_1
 #define MAPPING_LRU_BITS      4
 #define MAPPING_LRUS          (1U << MAPPING_LRU_BITS)
 
@@ -270,6 +270,7 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
     struct cache_page *cp;
     struct cache_page *cached;
     struct page *page;
+    int ret;
 
     mutex_lock(&m->m_cmutex);
     cp = mapping_lookup_locked(m, index, demand);
@@ -301,11 +302,12 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
         cache_page_destroy(cp);
         return cached;
     }
-    if (radix_insert(&m->m_pages, index, cp)) {
+    ret = radix_insert(&m->m_pages, index, cp, ALLOC_NOWAIT);
+    if (ret) {
         mutex_unlock(&m->m_cmutex);
         mutex_unlock(&cp->mutex);
         cache_page_destroy(cp);
-        return ERR_PTR(-ENOMEM);
+        return ERR_PTR(ret);
     }
     cp->state = CACHE_PAGE_CACHED;
     refcount_inc(&cp->refs);
@@ -342,12 +344,26 @@ struct cache_page *mapping_find_get(struct mapping *m, uint64_t index)
     return mapping_result(cp);
 }
 
+static unsigned int mapping_collect(struct radix_iter *iter,
+                                    struct cache_page **pages,
+                                    unsigned int limit)
+{
+    struct cache_page *cp;
+    unsigned int nr = 0;
+
+    while (nr < limit && (cp = radix_iter_next(iter)) != NULL) {
+        refcount_inc(&cp->refs);
+        pages[nr++] = cp;
+    }
+    return nr;
+}
+
 unsigned int mapping_find_range(struct mapping *m, struct range range,
                                 struct cache_page **pages, unsigned int max)
 {
+    DEFINE_RADIX_ITER(iter, &m->m_pages, range, RADIX_PRESENT);
     struct cache_page *cp;
-    uint64_t idx;
-    unsigned int nr = 0;
+    unsigned int nr;
     unsigned int ready = 0;
 
     might_sleep();
@@ -356,12 +372,7 @@ unsigned int mapping_find_range(struct mapping *m, struct range range,
         return 0;
 
     mutex_lock(&m->m_cmutex);
-    radix_for_each_range (&m->m_pages, idx, cp, range.start, range.end - 1) {
-        refcount_inc(&cp->refs);
-        pages[nr++] = cp;
-        if (nr == max)
-            break;
-    }
+    nr = mapping_collect(&iter, pages, max);
     mutex_unlock(&m->m_cmutex);
 
     for (unsigned int i = 0; i < nr; ++i) {
@@ -549,35 +560,21 @@ static bool mapping_drop_dirty(struct mapping *m, unsigned int nr)
     return true;
 }
 
-static unsigned int mapping_collect(struct mapping *m,
-                                    struct cache_page **pages,
-                                    unsigned int limit, uint64_t *cursor)
+static unsigned int mapping_collect_background(struct mapping *m,
+                                               struct cache_page **pages,
+                                               unsigned int limit)
 {
-    struct cache_page *cp;
-    unsigned int nr = 0;
-    uint64_t index;
+    DEFINE_RADIX_ITER(iter, &m->m_pages, RANGE_ALL, MAPPING_TAG_DIRTY);
+    unsigned int nr;
 
     mutex_lock(&m->m_cmutex);
-    index = cursor ? *cursor : m->m_index;
-    cp = radix_find_tagged(&m->m_pages, &index, UINT64_MAX, MAPPING_TAG_DIRTY);
-    if (!cursor && !cp && index &&
-        radix_tagged(&m->m_pages, MAPPING_TAG_DIRTY)) {
-        index = 0;
-        cp = radix_find_tagged(&m->m_pages, &index, UINT64_MAX,
-                               MAPPING_TAG_DIRTY);
+    iter.range.start = m->m_index;
+    nr = mapping_collect(&iter, pages, limit);
+    if (!nr && m->m_index && radix_tagged(&m->m_pages, MAPPING_TAG_DIRTY)) {
+        iter.range.start = 0;
+        nr = mapping_collect(&iter, pages, limit);
     }
-    while (cp) {
-        refcount_inc(&cp->refs);
-        pages[nr++] = cp;
-        if (nr == limit)
-            break;
-        cp = radix_next_tagged(&m->m_pages, &index, MAPPING_TAG_DIRTY);
-    }
-    index = nr == limit ? index + 1 : 0;
-    if (cursor)
-        *cursor = index;
-    else
-        m->m_index = index;
+    m->m_index = nr == limit ? iter.range.start : 0;
     mutex_unlock(&m->m_cmutex);
     return nr;
 }
@@ -657,14 +654,13 @@ static int mapping_write(struct mapping *m, struct cache_page **pages,
 
 static void mapping_wait_writeback(struct mapping *m)
 {
-    uint64_t index = 0;
+    DEFINE_RADIX_ITER(iter, &m->m_pages, RANGE_ALL, MAPPING_TAG_WRITEBACK);
 
     for (;;) {
         struct cache_page *cp;
 
         mutex_lock(&m->m_cmutex);
-        cp = radix_find_tagged(&m->m_pages, &index, UINT64_MAX,
-                               MAPPING_TAG_WRITEBACK);
+        cp = radix_iter_next(&iter);
         if (cp)
             refcount_inc(&cp->refs);
         mutex_unlock(&m->m_cmutex);
@@ -673,16 +669,13 @@ static void mapping_wait_writeback(struct mapping *m)
         mutex_lock(&cp->mutex);
         mutex_unlock(&cp->mutex);
         mapping_put(cp);
-        if (index == UINT64_MAX)
-            return;
-        index++;
     }
 }
 
 int mapping_flush(struct mapping *m)
 {
     struct cache_page *pages[MAPPING_WRITE_MAX];
-    uint64_t cursor = 0;
+    DEFINE_RADIX_ITER(iter, &m->m_pages, RANGE_ALL, MAPPING_TAG_DIRTY);
     int ret;
 
     might_sleep();
@@ -690,16 +683,19 @@ int mapping_flush(struct mapping *m)
     mutex_lock(&m->m_cmutex);
     ret = m->m_error;
     mutex_unlock(&m->m_cmutex);
-    do {
-        unsigned int nr = mapping_collect(m, pages, ARRLEN(pages), &cursor);
+    while (!range_empty(iter.range)) {
+        unsigned int nr;
         int err;
 
+        mutex_lock(&m->m_cmutex);
+        nr = mapping_collect(&iter, pages, ARRLEN(pages));
+        mutex_unlock(&m->m_cmutex);
         if (!nr)
             break;
         err = mapping_write(m, pages, nr);
         if (err && !ret)
             ret = err;
-    } while (cursor);
+    }
     mapping_wait_writeback(m);
     if (!ret) {
         mutex_lock(&m->m_cmutex);
@@ -709,23 +705,19 @@ int mapping_flush(struct mapping *m)
     return ret;
 }
 
-size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
+size_t mapping_purge(struct mapping *m, struct range range)
 {
+    DEFINE_RADIX_ITER(iter, &m->m_pages, range, RADIX_PRESENT);
     size_t purged = 0;
     bool purged_dirty = false;
-    uint64_t cur = start;
-    uint64_t max;
 
     mapping_assert_locked(m);
-    if (start >= end)
-        return 0;
-    max = end - 1;
     for (;;) {
         struct cache_page *victim;
         bool release = false;
 
         mutex_lock(&m->m_cmutex);
-        victim = radix_find(&m->m_pages, &cur, max);
+        victim = radix_iter_next(&iter);
         if (victim)
             refcount_inc(&victim->refs);
         mutex_unlock(&m->m_cmutex);
@@ -754,9 +746,6 @@ size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
         mapping_put(victim);
         if (release)
             mapping_release(m);
-        if (cur >= max)
-            break;
-        cur++;
     }
     if (purged_dirty)
         mapping_notify();
@@ -765,7 +754,7 @@ size_t mapping_purge(struct mapping *m, uint64_t start, uint64_t end)
 
 void mapping_reset(struct mapping *m)
 {
-    mapping_purge(m, 0, UINT64_MAX);
+    mapping_purge(m, RANGE_ALL);
     mutex_lock(&m->m_cmutex);
     m->m_error = 0;
     m->m_index = 0;
@@ -802,8 +791,8 @@ static void mapping_write_background(void)
             break;
         if (m->m_mutex)
             mutex_lock(m->m_mutex);
-        nr = mapping_collect(
-            m, pages, MIN_T(unsigned long, remaining, ARRLEN(pages)), NULL);
+        nr = mapping_collect_background(
+            m, pages, MIN_T(unsigned long, remaining, ARRLEN(pages)));
         if (nr)
             ret = mapping_write(m, pages, nr);
         if (m->m_mutex)

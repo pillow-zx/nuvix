@@ -21,7 +21,7 @@ int anon_install(struct vm_struct *vma, vaddr_t addr, struct page *page)
         return -EINVAL;
     page->type = PAGE_ANON;
     if (!old) {
-        ret = radix_insert(pages, index, page);
+        ret = radix_insert(pages, index, page, ALLOC_WAIT);
         if (ret)
             return ret;
     }
@@ -40,11 +40,11 @@ int anon_install(struct vm_struct *vma, vaddr_t addr, struct page *page)
 
 int anon_clone(struct mm_struct *dst, struct mm_struct *src)
 {
+    DEFINE_RADIX_ITER(iter, &src->privanon, RANGE_ALL, RADIX_PRESENT);
     struct page *page;
-    uint64_t index;
 
-    radix_for_each (&src->privanon, index, page) {
-        int ret = radix_insert(&dst->privanon, index, page);
+    radix_for_each (iter, page) {
+        int ret = radix_insert(&dst->privanon, iter.index, page, ALLOC_WAIT);
 
         if (ret)
             return ret;
@@ -53,42 +53,43 @@ int anon_clone(struct mm_struct *dst, struct mm_struct *src)
     return 0;
 }
 
+static inline struct range page_range(struct range range)
+{
+    return RANGE_INIT(range.start >> PAGE_SHIFT, range.end >> PAGE_SHIFT);
+}
+
 static void anon_purge(struct radix_tree *pages, struct range range)
 {
+    DEFINE_RADIX_ITER(iter, pages, range, RADIX_PRESENT);
     struct page *page;
-    uint64_t index;
 
-    if (range_empty(range))
-        return;
-    radix_for_each_range (pages, index, page, range.start >> PAGE_SHIFT,
-                          (range.end - 1) >> PAGE_SHIFT) {
-        radix_remove(pages, index);
+    radix_for_each (iter, page) {
+        radix_remove(pages, iter.index);
         free_pages(page);
     }
 }
 
 void anon_unmap(struct mm_struct *mm, struct range range)
 {
-    anon_purge(&mm->privanon, range);
+    anon_purge(&mm->privanon, page_range(range));
 }
 
 int anon_move(struct mm_struct *mm, struct range old, struct range new)
 {
     struct radix_tree *pages = &mm->privanon;
-    uint64_t from = old.start >> PAGE_SHIFT;
-    uint64_t to = new.start >> PAGE_SHIFT;
+    struct range from = page_range(old);
+    struct range to = page_range(new);
+    DEFINE_RADIX_ITER(iter, pages, from, RADIX_PRESENT);
     struct page *page;
-    uint64_t index;
 
     if (WARN(range_overlaps(old, new), "overlapping anonymous move\n"))
         return -EINVAL;
-    radix_for_each_range (pages, index, page, from,
-                          (old.end - 1) >> PAGE_SHIFT) {
-        int ret = radix_insert(pages, to + (index - from), page);
+    radix_for_each (iter, page) {
+        uint64_t index = to.start + (iter.index - from.start);
+        int ret = radix_insert(pages, index, page, ALLOC_WAIT);
 
         if (ret) {
-            new.end = new.start + ((index - from) << PAGE_SHIFT);
-            anon_purge(pages, new);
+            anon_purge(pages, RANGE_INIT(to.start, index));
             return ret;
         }
         refcount_inc(&page->refcount);
@@ -122,8 +123,8 @@ void amapping_put(struct amapping *map)
         return;
     if (WARN(!list_empty(&map->vmas), "destroying mapped amapping\n"))
         return;
-    if (WARN(map->pages.root != NULL, "orphaned shared pages\n"))
-        anon_purge(&map->pages, RANGE_INIT(0, UINT64_MAX));
+    if (WARN(!radix_empty(&map->pages), "orphaned shared pages\n"))
+        anon_purge(&map->pages, RANGE_ALL);
     kfree(map);
 }
 
@@ -147,7 +148,8 @@ void amapping_link_locked(struct vm_struct *vma)
 
 static inline struct range amapping_range(const struct vm_struct *vma)
 {
-    return RANGE_INIT(vma->offset, vma->offset + (vma->end - vma->start));
+    return page_range(
+        RANGE_INIT(vma->offset, vma->offset + (vma->end - vma->start)));
 }
 
 void amapping_unlink_locked(struct vm_struct *vma)
@@ -190,7 +192,7 @@ int amapping_fault(struct vm_struct *vma, vaddr_t addr)
             goto out;
         }
         page->type = PAGE_ANON;
-        ret = radix_insert(&map->pages, index, page);
+        ret = radix_insert(&map->pages, index, page, ALLOC_WAIT);
         if (ret) {
             free_pages(page);
             goto out;

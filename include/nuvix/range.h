@@ -10,6 +10,7 @@ struct range {
 };
 
 #define RANGE_INIT(s, e)         ((struct range){.start = (s), .end = (e)})
+#define RANGE_ALL                RANGE_INIT(0, UINT64_MAX)
 #define DEFINE_RANGE(name, s, e) struct range name = RANGE_INIT(s, e)
 
 static __always_inline bool range_empty(struct range r)

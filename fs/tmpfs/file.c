@@ -61,7 +61,7 @@ static ssize_t tmpfs_commit(struct mapping *m, loff_t pos, struct kiov *iov,
         size_t purged;
 
         mapping_put(move(cp));
-        purged = mapping_purge(&inode->i_mapping, idx, idx + 1);
+        purged = mapping_purge(&inode->i_mapping, RANGE_INIT(idx, idx + 1));
         inode->i_blocks -= (uint64_t)purged * (PAGE_SIZE / 512);
         tmpfs_uncharge_blocks(tsb, purged);
     }

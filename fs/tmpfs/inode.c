@@ -82,7 +82,8 @@ static int tmpfs_setsize(struct inode *inode, loff_t nsize)
 
     if (nsize < oldsize) {
         uint64_t first = DIV_ROUND_UP((uint64_t)nsize, PAGE_SIZE);
-        size_t purged = mapping_purge(&inode->i_mapping, first, UINT64_MAX);
+        size_t purged =
+            mapping_purge(&inode->i_mapping, RANGE_INIT(first, UINT64_MAX));
         uint64_t sectors = (uint64_t)purged * (PAGE_SIZE / 512);
 
         WARN(inode->i_blocks < sectors, "tmpfs i_blocks underflow\n");

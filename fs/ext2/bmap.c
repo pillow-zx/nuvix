@@ -139,7 +139,8 @@ static int ext2_alloc_branch(struct super_block *sb, unsigned int need,
         ret = ext2_alloc_block(sb, &blks[*nr]);
         if (ret)
             return ret;
-        mapping_purge(&sb->s_bdev->mapping, blks[*nr], (uint64_t)blks[*nr] + 1);
+        mapping_purge(&sb->s_bdev->mapping,
+                      RANGE_INIT(blks[*nr], (uint64_t)blks[*nr] + 1));
     }
     /* Acquire every indirect page before modifying the new branch. */
     for (unsigned int i = 0; i < need - 1; i++) {
