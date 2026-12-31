@@ -7,6 +7,7 @@
 #include <nuvix/task.h>
 #include <nuvix/kiov.h>
 #include <asm/trap.h>
+#include "internal.h"
 
 #define RANDOM_READ_SIZE 256
 

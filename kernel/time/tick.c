@@ -5,6 +5,7 @@
 #include <nuvix/sched.h>
 #include <nuvix/time.h>
 #include <nuvix/timer.h>
+#include "../internal.h"
 
 /*
  * Each CPU's single hardware timer comparator is shared between the software

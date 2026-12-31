@@ -5,8 +5,6 @@
 
 #define INIT_PREEMPT_COUNT 1U
 
-void preempt_schedule(void);
-
 unsigned int preempt_count(void);
 
 void preempt_disable(void);

@@ -58,7 +58,6 @@ struct vm_struct {
 
 struct mm_struct *mm_alloc(void);
 int mm_clone(struct mm_struct *dst, struct mm_struct *src);
-void switch_mm(struct mm_struct *mm);
 
 void mm_get(struct mm_struct *mm);
 void mm_put(struct mm_struct *mm);

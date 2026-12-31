@@ -3,8 +3,6 @@
 
 #include <nuvix/ctypes.h>
 
-int cmdline_init(void);
-
 const char *cmdline_raw(void);
 
 bool cmdline_has(const char *name);

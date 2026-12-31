@@ -7,7 +7,7 @@
 #include <nuvix/printk.h>
 #include <nuvix/procfs.h>
 #include <nuvix/task.h>
-#include <nuvix/tick.h>
+#include "internal.h"
 
 struct cpu cpus[CONFIG_NR_CPUS];
 unsigned int nr_cpus;

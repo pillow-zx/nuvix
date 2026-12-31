@@ -2,7 +2,6 @@
 #include <nuvix/bitmap.h>
 #include <nuvix/errno.h>
 #include <nuvix/pid.h>
-#include <nuvix/tick.h>
 #include <nuvix/time.h>
 #include <nuvix/mm.h>
 #include <nuvix/pmap.h>
@@ -10,10 +9,10 @@
 #include <nuvix/procfs.h>
 #include <nuvix/module.h>
 #include <nuvix/syscall.h>
-#include <nuvix/trace.h>
 #include <nuvix/uaccess.h>
 #include <asm/trap.h>
 
+#include "../internal.h"
 #include "sched.h"
 
 struct rq runqueues[CONFIG_NR_CPUS];

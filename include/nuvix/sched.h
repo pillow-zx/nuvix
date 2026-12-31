@@ -19,43 +19,10 @@ bool sched_is_idle(void);
                      "invalid sleep context\n"));                              \
     } while (0)
 
-void sched_init(void);
-
-/*
- * Boot-only registration of a prepared NEW kernel task. Takes a permanent
- * scheduler reference.
- */
-void sched_init_idle(unsigned int cpu_id, struct task *idle);
-
-void sched_publish(struct task *task);
-
 bool sched_wake(struct task *task);
-
-bool sched_wake_interruptible(struct task *task);
-
-bool sched_wake_signal(struct task *task, int sig);
-
-void sched_wake_group_exit(struct task *task);
-
-void sched_wake_stop(struct task *task);
-
-bool sched_resume(struct task *task);
-
-void sched_stop_unlock(void);
 
 void sched_set_sleep(unsigned int state);
 
-/*
- * Last switch after exit cleanup. Ordinary current, IRQs enabled, no caller
- * locks, exactly one scheduler-owned preempt-disable level; never returns.
- */
-__noreturn void sched_exit(void);
-
-/*
- * Wait commit: no caller locks, IRQs enabled, exactly one wait-owned
- * preempt-disable level. Rechecks state under rq.lock; consumes the level and
- * restores ordinary preemption on return.
- */
 void sched_park(void);
 
 void sched_finish_switch(struct task *prev);
@@ -86,10 +53,6 @@ static inline void task_acct_flush(void)
     local_irq_restore(flags);
 }
 
-uint64_t sched_next_deadline(void);
-uint64_t sched_tick(uint64_t now);
 void sched_irq_exit(void);
-/* Initial per-CPU idle context, with the boot preempt-disable level retained. */
-__noreturn void sched_idle(void);
 
 #endif /* _NUVIX_SCHED_H */

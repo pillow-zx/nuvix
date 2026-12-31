@@ -17,6 +17,19 @@
 #include <nuvix/time.h>
 #include <nuvix/math.h>
 #include <asm/trap.h>
+#include "internal.h"
+
+struct futex_key {
+    struct mm_struct *mm;
+    uint32_t *addr;
+};
+
+struct futex_waiter {
+    struct futex_key key;
+    struct list_head node;
+    struct task *task;
+    bool woken;
+};
 
 struct futex_bucket {
     spinlock_t lock;

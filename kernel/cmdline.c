@@ -2,6 +2,7 @@
 #include <nuvix/dtb.h>
 #include <nuvix/errno.h>
 #include <nuvix/string.h>
+#include "internal.h"
 
 static struct {
     const char *raw;

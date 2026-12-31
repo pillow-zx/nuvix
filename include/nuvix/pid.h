@@ -6,8 +6,6 @@
 #include <nuvix/refcount.h>
 #include <nuvix/alloc.h>
 
-typedef int pid_t;
-
 #define PID_INIT 1
 #define PID_MAX  32768
 

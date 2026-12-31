@@ -3,7 +3,7 @@
 #include <nuvix/printk.h>
 #include <nuvix/irq.h>
 #include <nuvix/cpu.h>
-#include <nuvix/trace.h>
+#include "internal.h"
 
 __noreturn void __panic(const char *fmt, ...)
 {

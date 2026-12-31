@@ -100,29 +100,10 @@ struct task {
 };
 
 extern struct task boot_task;
-extern struct proc *init;
-
-struct task *task_alloc(void);
-
-struct task *ktask_alloc(int (*fn)(void *), void *arg);
 
 int ktask_start(int (*fn)(void *), void *arg);
 
-void task_free(struct task *task);
-
-__noreturn void task_exit(int status);
-
 __noreturn void task_exit_group(int status);
-
-int de_thread(struct proc *proc);
-
-int exec_mm_release(void);
-
-void task_vfork_done(struct task *task);
-
-void task_finish_exit(struct task *task);
-
-void wake_child_waiters(void);
 
 void task_get(struct task *task);
 
@@ -131,7 +112,6 @@ void task_put(struct task *task);
 __noreturn void ktask_entry(struct task *prev, int (*fn)(void *), void *arg);
 
 DECLARE_FREE(task_put, struct task *, if (_T) task_put(_T));
-DECLARE_FREE(task, struct task *, if (_T) task_free(_T));
 
 #define task_test_flag(task, mask)  (!!(atomic_read(&(task)->flags) & (mask)))
 #define task_set_flag(task, mask)   atomic_or((mask), &(task)->flags)

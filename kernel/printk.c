@@ -1,8 +1,8 @@
-#include <nuvix/console.h>
 #include <nuvix/ctypes.h>
 #include <nuvix/errno.h>
 #include <nuvix/math.h>
 #include <nuvix/printk.h>
+#include "internal.h"
 
 #ifdef CONFIG_TRACE_SYSRING
 #include <nuvix/alloc.h>

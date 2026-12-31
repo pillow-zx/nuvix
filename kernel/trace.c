@@ -1,4 +1,5 @@
 #include <nuvix/trace.h>
+#include "internal.h"
 
 #ifdef CONFIG_TRACE_CPURING
 #include <nuvix/cpu.h>

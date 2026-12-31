@@ -70,7 +70,6 @@
 #define SEGV_MAPERR  1
 #define SEGV_ACCERR  2
 
-typedef unsigned long sigset_t;
 typedef void (*sighandler_t)(int);
 
 typedef struct sigaltstack {
@@ -154,18 +153,6 @@ struct sighand {
 #define sig_valid(task, sig)   (!(((task)->pending.signal) & sigmask((sig))))
 #define sig_pending(task, sig) (!!(((task)->pending.signal) & sigmask((sig))))
 
-struct sighand *sighand_alloc(void);
-struct sighand *sighand_clone(struct sighand *src);
-void sighand_get(struct sighand *sighand);
-void sighand_put(struct sighand *sighand);
-
-DECLARE_FREE(sighand, struct sighand *, sighand_put(_T));
-
-void signal_task_init(struct task *task);
-void signal_task_free(struct task *task);
-
-void signal_exec(struct sighand *new);
-
 int sigstack_flags(unsigned long sp);
 int signal_set_stack(const stack_t *stack, unsigned long sp);
 
@@ -173,8 +160,6 @@ bool get_signal(struct ksignal *signal, const siginfo_t *fault);
 void signal_delivered(const struct ksignal *signal);
 
 void recalc_sigpending(struct task *task);
-void signal_kill(struct task *task);
-void flush_sigpending(struct sigpending *pending, sigset_t mask);
 
 int send_signal(struct proc *proc, struct task *task, const siginfo_t *info);
 

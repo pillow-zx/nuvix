@@ -37,16 +37,6 @@ struct trace_ring {
     unsigned int used;
     struct trace_event events[TRACE_RING_SIZE];
 };
-
-struct task;
-
-void trace_switch(const struct task *next, unsigned int prev_state);
-void trace_wake(const struct task *target, unsigned int old_state);
-void trace_irq_enter(unsigned int irq);
-void trace_irq_leave(unsigned int irq);
-
-void trace_dump(void);
-
 #endif /* CONFIG_TRACE_CPURING */
 
 #endif /* _NUVIX_TRACE_H */

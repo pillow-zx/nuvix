@@ -10,7 +10,6 @@
 struct kiov;
 
 void random_seed(const uint8_t seed[CHACHA20_KEY_SIZE]);
-int random_init(void);
 ssize_t random_reads(struct kiov *iov);
 
 void getrandom(void *buf, size_t len);

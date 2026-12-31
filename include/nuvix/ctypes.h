@@ -73,6 +73,8 @@ typedef size_t usize;
 typedef uintptr_t vaddr_t;
 typedef uint64_t paddr_t;
 
+typedef int pid_t;
+typedef unsigned long sigset_t;
 typedef long long loff_t;
 typedef unsigned int poll_t;
 typedef unsigned short umode_t;

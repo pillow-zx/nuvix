@@ -53,24 +53,6 @@ static inline rlim_t proc_rlimit(const struct proc *proc,
     return READ_ONCE(proc->rlim[resource].rlim_cur);
 }
 
-struct proc *proc_alloc(struct task *leader);
-
-void proc_get(struct proc *proc);
-
-void proc_put(struct proc *proc);
-
-void proc_kill(struct proc *proc);
-
-int proc_add_thread(struct task *task);
-
-bool proc_remove_thread(struct task *task);
-
-bool proc_finish_stop_locked(struct task *task);
-
-void proc_itreal_init(struct proc *proc);
-
-void proc_itreal_stop(struct proc *proc);
-
 #define for_each_thread(proc, task)                                            \
     list_for_each_entry (task, &(proc)->threads, thread)
 

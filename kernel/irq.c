@@ -4,7 +4,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
 #include <nuvix/alloc.h>
-#include <nuvix/trace.h>
+#include "internal.h"
 
 struct irq_action {
     irq_handler_t handler;

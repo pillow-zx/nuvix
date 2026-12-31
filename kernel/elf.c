@@ -1,7 +1,6 @@
 #include <nuvix/assert.h>
 #include <nuvix/elf.h>
 #include <nuvix/errno.h>
-#include <nuvix/execve.h>
 #include <nuvix/math.h>
 #include <nuvix/mm.h>
 #include <nuvix/page.h>
@@ -10,6 +9,7 @@
 #include <nuvix/string.h>
 #include <nuvix/vfs.h>
 #include <asm/elf.h>
+#include "internal.h"
 
 static_assert(sizeof(struct elf64_ehdr) == 64, "invalid ELF64 header layout");
 static_assert(sizeof(struct elf64_phdr) == 56,

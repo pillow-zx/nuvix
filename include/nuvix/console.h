@@ -13,9 +13,7 @@ struct console {
 
 extern struct console early_console;
 
-int console_init(void);
 void console_register(struct console *con);
-void console_write(const char *buf, size_t len);
 struct tty *console_tty(void);
 
 #endif

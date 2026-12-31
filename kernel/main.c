@@ -1,21 +1,16 @@
 #include <nuvix/ctypes.h>
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
-#include <nuvix/dtb.h>
 #include <nuvix/cmdline.h>
-#include <nuvix/random.h>
-#include <nuvix/console.h>
-#include <nuvix/cpu.h>
 #include <nuvix/memblock.h>
 #include <nuvix/page.h>
 #include <nuvix/assert.h>
 #include <nuvix/pmap.h>
-#include <nuvix/module.h>
-#include <nuvix/sched.h>
-#include <nuvix/execve.h>
+#include <nuvix/task.h>
 #include <nuvix/tty.h>
 #include <nuvix/vfs.h>
 #include <nuvix/alloc.h>
+#include "internal.h"
 
 __noreturn void start_kernel(unsigned long hart, paddr_t dtb_pa);
 

@@ -3,6 +3,7 @@
 #include <nuvix/libfdt.h>
 #include <nuvix/layout.h>
 #include <nuvix/string.h>
+#include "internal.h"
 
 struct dtb dtb;
 

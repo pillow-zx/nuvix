@@ -13,6 +13,7 @@
 #include <nuvix/task.h>
 #include <nuvix/time.h>
 #include <nuvix/wait.h>
+#include "internal.h"
 
 #define WORK_PENDING  (1U << 0)
 #define WORK_RUNNING  (1U << 1)

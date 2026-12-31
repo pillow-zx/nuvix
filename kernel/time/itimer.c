@@ -11,6 +11,7 @@
 #include <nuvix/uaccess.h>
 #include <nuvix/workqueue.h>
 #include <asm/trap.h>
+#include "../internal.h"
 
 static DEFINE_MUTEX(itreal_mutex);
 

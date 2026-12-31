@@ -2,8 +2,6 @@
 #define _NUVIX_FUTEX_H
 
 #include <nuvix/ctypes.h>
-#include <nuvix/list.h>
-#include <nuvix/spinlock.h>
 
 #define FUTEX_WAIT            0
 #define FUTEX_WAKE            1
@@ -36,27 +34,9 @@ struct robust_list_head {
     struct robust_list *pending;
 };
 
-struct futex_key {
-    struct mm_struct *mm;
-    uint32_t *addr;
-};
-
-#define FUTEX_KEY_INIT  (struct futex_key){ .mm = NULL }
-
-struct futex_waiter {
-    struct futex_key key;
-    struct list_head node;
-    struct task *task;
-    bool woken;
-};
-
 int __futex_cmpxchg_u32(uint32_t *obs, uint32_t *addr, uint32_t val, uint32_t desired);
 
 extern char __futex_cmpxchg_load32[], __futex_cmpxchg_store32[];
 extern char __futex_cmpxchg_fixup[];
-
-void futex_release(void);
-
-int futex_wake(uint32_t *addr, unsigned int nr_wake);
 
 #endif /* ifndef _NUVIX_FUTEX_H */

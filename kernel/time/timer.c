@@ -3,8 +3,8 @@
 #include <nuvix/cpu.h>
 #include <nuvix/errno.h>
 #include <nuvix/module.h>
-#include <nuvix/tick.h>
 #include <nuvix/wait.h>
+#include "../internal.h"
 
 /*
  * Per-CPU timer queue and lifecycle state machine.

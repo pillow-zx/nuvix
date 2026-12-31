@@ -1,5 +1,6 @@
 #include <nuvix/preempt.h>
 #include <nuvix/task.h>
+#include "internal.h"
 
 unsigned int preempt_count(void)
 {

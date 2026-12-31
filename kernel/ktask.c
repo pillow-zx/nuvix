@@ -2,6 +2,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/sched.h>
 #include <nuvix/assert.h>
+#include "internal.h"
 
 static __noreturn void ktask_exit(void)
 {

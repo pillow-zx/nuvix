@@ -17,6 +17,7 @@
 #include <nuvix/bitmap.h>
 #include <asm/signal.h>
 #include <asm/trap.h>
+#include "internal.h"
 
 // clang-format off
 #define SIG_IGNORED     (sigmask(SIGCHLD) | sigmask(SIGCONT) | \

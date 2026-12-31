@@ -6,6 +6,7 @@
 #include <nuvix/sched.h>
 #include <nuvix/alloc.h>
 #include <nuvix/task.h>
+#include "internal.h"
 
 static void proc_init_rlim(struct proc *proc)
 {

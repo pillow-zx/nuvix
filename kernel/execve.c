@@ -1,4 +1,3 @@
-#include <nuvix/execve.h>
 #include <nuvix/errno.h>
 #include <nuvix/alloc.h>
 #include <nuvix/task.h>
@@ -10,6 +9,7 @@
 #include <nuvix/uaccess.h>
 #include <nuvix/syscall.h>
 #include <asm/trap.h>
+#include "internal.h"
 
 #define EXEC_MAX_DEPTH  4
 #define SHEBANG_BUF_MAX 256

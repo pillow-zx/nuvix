@@ -86,21 +86,4 @@ int timer_cancel(struct timer *timer);
  */
 void timer_cancel_sync(struct timer *timer);
 
-/**
- * Return the earliest queued timer deadline on the current CPU.
- *
- * @return Earliest deadline in hardware ticks, or UINT64_MAX if none queued.
- * @pre Preemption or local IRQs disabled.
- */
-uint64_t timer_next_deadline(void);
-
-/**
- * Expire all timers on the current CPU due at or before @p now and return the
- * next pending deadline.
- *
- * @return Earliest remaining deadline, or UINT64_MAX if the queue is empty.
- * @pre Hard IRQ context with local IRQs disabled.
- */
-uint64_t timer_tick(uint64_t now);
-
 #endif /* _NUVIX_TIMER_H */

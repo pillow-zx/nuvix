@@ -51,7 +51,4 @@ struct module_initcall {
 #define PROC_FILE_INIT(fname, perm, show_fn) struct __proc_##fname##_unused
 #endif
 
-void early_init(void);
-void module_init(void);
-
 #endif /* _NUVIX_MODULE_H */

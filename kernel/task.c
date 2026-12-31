@@ -19,6 +19,7 @@
 #include <nuvix/futex.h>
 #include <nuvix/resource.h>
 #include <asm/trap.h>
+#include "internal.h"
 
 static_assert(KSTACK_ORDER < CONFIG_MAX_ORDER,
               "kernel task stack order must be smaller than MAX_ORDER");
@@ -279,7 +280,7 @@ __noreturn void task_exit_group(int status)
     task_exit(status);
 }
 
-int de_thread(struct proc *proc)
+static int de_thread(struct proc *proc)
 {
     struct task *thread;
     DEFINE_COMPLETION(done);

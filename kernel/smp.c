@@ -7,8 +7,8 @@
 #include <nuvix/sched.h>
 #include <nuvix/page.h>
 #include <nuvix/layout.h>
-#include <nuvix/tick.h>
 #include <nuvix/time.h>
+#include "internal.h"
 
 enum cpu_boot_state {
     CPU_BOOT_WAITING,

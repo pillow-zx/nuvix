@@ -3,6 +3,7 @@
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
 #include <nuvix/string.h>
+#include "internal.h"
 
 static struct {
     char name[32];

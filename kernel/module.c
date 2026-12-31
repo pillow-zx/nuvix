@@ -1,6 +1,7 @@
 #include <nuvix/module.h>
 #include <nuvix/assert.h>
 #include <nuvix/printk.h>
+#include "internal.h"
 
 extern const struct module_initcall __early_init_start[], __early_init_end[];
 extern const struct module_initcall __module_init_start[], __module_init_end[];
