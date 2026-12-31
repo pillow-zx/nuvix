@@ -83,9 +83,9 @@ static void mapping_unmap(struct mapping *m, const struct cache_page *cp)
         paddr_t cur;
         vaddr_t va;
 
-        if (file_off < vma->f_off || file_off - vma->f_off >= len)
+        if (file_off < vma->offset || file_off - vma->offset >= len)
             continue;
-        va = vma->start + (file_off - vma->f_off);
+        va = vma->start + (file_off - vma->offset);
         if (pmap_lookup(&vma->mm->pmap, va, &cur, NULL) && cur == paddr)
             pmap_unmap(&vma->mm->pmap, RANGE_INIT(va, va + PAGE_SIZE));
     }
@@ -102,11 +102,10 @@ static void mapping_mkclean(struct mapping *m, const struct cache_page *cp)
 
         if (!(vma->flags & VM_SHARED) || !(vma->flags & VM_WRITE))
             continue;
-        if (file_off < vma->f_off || file_off - vma->f_off >= len)
+        if (file_off < vma->offset || file_off - vma->offset >= len)
             continue;
-        va = vma->start + (file_off - vma->f_off);
-        pmap_protect(&vma->mm->pmap, RANGE_INIT(va, va + PAGE_SIZE),
-                     vma->flags & PMAP_RO);
+        va = vma->start + (file_off - vma->offset);
+        pmap_wrprotect(&vma->mm->pmap, RANGE_INIT(va, va + PAGE_SIZE));
     }
 }
 

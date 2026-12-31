@@ -49,13 +49,6 @@ static inline unsigned long pte_to_pmap(pte_t entry)
     return prot;
 }
 
-static inline struct page *anon_page(paddr_t paddr)
-{
-    struct page *page = phys_to_page(paddr);
-
-    return (page && page->type == PAGE_ANON) ? page : NULL;
-}
-
 struct pte_iter {
     pte_t *pgd;
     pte_t *table;
@@ -274,8 +267,6 @@ int pmap_map(struct pmap *pmap, vaddr_t addr, paddr_t paddr, unsigned long prot)
     if (ret || !pte_valid(old))
         return ret;
     flush_tlb_page(pmap, addr);
-    if (pte_paddr(old) != paddr)
-        free_pages(anon_page(pte_paddr(old)));
     return 0;
 }
 
@@ -306,10 +297,9 @@ bool pmap_lookup(struct pmap *pmap, vaddr_t addr, paddr_t *paddr,
 void pmap_unmap(struct pmap *pmap, struct range range)
 {
     DEFINE_PTEITER(it, pmap_ptr(pmap->pgd), range);
-    struct page *batch[PMAP_UNMAP_BATCH];
+    DEFINE_RANGE(flush, 0, 0);
 
     while (it.addr < it.end) {
-        DEFINE_RANGE(flush, 0, 0);
         unsigned int nr = 0;
         unsigned long flags;
         vaddr_t addr;
@@ -318,23 +308,19 @@ void pmap_unmap(struct pmap *pmap, struct range range)
         it.limit = 0;
         spin_lock_irqsave(&pmap->lock, flags);
         while (nr < PMAP_UNMAP_BATCH && (slot = pte_iter_next(&it, &addr))) {
-            struct page *page = anon_page(pte_paddr(pte_read(slot)));
-
             pte_write(slot, 0);
             range_extend(&flush, addr, addr + PAGE_SIZE);
-            if (page)
-                batch[nr++] = page;
+            nr++;
         }
         spin_unlock_irqrestore(&pmap->lock, flags);
-
-        if (!range_empty(flush))
-            flush_tlb_range(pmap, flush);
-        for (unsigned int i = 0; i < nr; ++i)
-            free_pages(batch[i]);
     }
+
+    if (!range_empty(flush))
+        flush_tlb_range(pmap, flush);
 }
 
-void pmap_protect(struct pmap *pmap, struct range range, unsigned long prot)
+static void pmap_update(struct pmap *pmap, struct range range,
+                        unsigned long prot, bool wrprotect)
 {
     DEFINE_PTEITER(it, pmap_ptr(pmap->pgd), range);
     DEFINE_RANGE(flush, 0, 0);
@@ -345,13 +331,13 @@ void pmap_protect(struct pmap *pmap, struct range range, unsigned long prot)
 
     if (range_empty(range))
         return;
-    if (prot & PMAP_X)
+    if (!wrprotect && (prot & PMAP_X))
         flush_icache_all();
 
     spin_lock_irqsave(&pmap->lock, flags);
     for_each_pte (it, addr, slot) {
         pte_t cur = pte_read(slot);
-        pte_t val = pte_make(pte_paddr(cur), bits);
+        pte_t val = wrprotect ? cur & ~PTE_W : pte_make(pte_paddr(cur), bits);
 
         if (val == cur)
             continue;
@@ -364,87 +350,14 @@ void pmap_protect(struct pmap *pmap, struct range range, unsigned long prot)
         flush_tlb_range(pmap, flush);
 }
 
-int pmap_copy(struct pmap *dst, struct pmap *src, struct range range)
+void pmap_protect(struct pmap *pmap, struct range range, unsigned long prot)
 {
-    DEFINE_PTEITER(it, pmap_ptr(src->pgd), range);
-    DEFINE_RANGE(flush, 0, 0);
-    pte_t *pgd = pmap_ptr(dst->pgd);
-    unsigned long flags;
-    vaddr_t addr;
-    pte_t *slot;
-    int ret = 0;
-
-    spin_lock_irqsave(&src->lock, flags);
-    for_each_pte (it, addr, slot) {
-        pte_t cur = pte_read(slot);
-        paddr_t paddr = pte_paddr(cur);
-        struct page *page = anon_page(paddr);
-        unsigned long prot;
-        pte_t *dslot;
-
-        if (!page)
-            continue;
-        ret = walk_pte_create(pgd, addr, &dslot);
-        if (ret)
-            break;
-        prot = pte_to_pmap(cur) & ~PMAP_W;
-        if (cur & PTE_W) {
-            pte_write(slot, pte_make(paddr, pmap_to_pte(prot)));
-            range_extend(&flush, addr, addr + PAGE_SIZE);
-        }
-        refcount_inc(&page->refcount);
-        pte_write(dslot, pte_make(paddr, pmap_to_pte(prot)));
-    }
-    spin_unlock_irqrestore(&src->lock, flags);
-
-    if (!range_empty(flush))
-        flush_tlb_range(src, flush);
-    return ret;
+    pmap_update(pmap, range, prot, false);
 }
 
-int pmap_move(struct pmap *pmap, vaddr_t ostart, vaddr_t nstart, size_t len)
+void pmap_wrprotect(struct pmap *pmap, struct range range)
 {
-    pte_t *pgd = pmap_ptr(pmap->pgd);
-    vaddr_t oend = ostart + len;
-    DEFINE_PTEITER(it, pgd, RANGE_INIT(ostart, oend));
-    DEFINE_RANGE(flush, 0, 0);
-    vaddr_t addr;
-    pte_t *slot;
-    unsigned long flags;
-    int ret = 0;
-
-    spin_lock_irqsave(&pmap->lock, flags);
-    for_each_pte (it, addr, slot) {
-        pte_t cur = pte_read(slot);
-        pte_t *dslot;
-
-        if (!anon_page(pte_paddr(cur)))
-            goto clear;
-        ret = walk_pte_create(pgd, nstart + (addr - ostart), &dslot);
-        if (ret)
-            goto rollback;
-        pte_write(dslot, cur);
-    clear:
-        pte_write(slot, 0);
-        range_extend(&flush, addr, addr + PAGE_SIZE);
-    }
-    goto out;
-
-rollback:
-    it = PTEITER_INIT(pgd, RANGE_INIT(nstart, nstart + (addr - ostart)));
-    for_each_pte (it, addr, slot) {
-        pte_t *oslot = walk_pte(pgd, ostart + (addr - nstart));
-
-        Assert(oslot != NULL, "rollback slot vanished in pmap_move\n");
-        pte_write(oslot, pte_read(slot));
-        pte_write(slot, 0);
-    }
-out:
-    spin_unlock_irqrestore(&pmap->lock, flags);
-
-    if (!range_empty(flush))
-        flush_tlb_range(pmap, flush);
-    return ret;
+    pmap_update(pmap, range, 0, true);
 }
 
 int pmap_map_io(vaddr_t vaddr, paddr_t paddr, size_t size)

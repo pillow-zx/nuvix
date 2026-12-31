@@ -1,3 +1,4 @@
+#include <nuvix/anon.h>
 #include <nuvix/mm.h>
 #include <nuvix/pmap.h>
 #include <nuvix/layout.h>
@@ -21,6 +22,12 @@ void vma_link(struct vm_struct *vma)
 {
     struct mapping *m = vma_mapping(vma);
 
+    if (vma->shanon) {
+        mutex_lock(&vma->shanon->lock);
+        amapping_link_locked(vma);
+        mutex_unlock(&vma->shanon->lock);
+        return;
+    }
     if (!m)
         return;
     mutex_lock(&m->m_mmutex);
@@ -31,13 +38,22 @@ void vma_link(struct vm_struct *vma)
 void vma_unlink(struct vm_struct *vma)
 {
     struct mapping *m = vma_mapping(vma);
+    struct range range = RANGE_INIT(vma->start, vma->end);
 
+    if (vma->shanon)
+        mutex_lock(&vma->shanon->lock);
     if (m)
         mutex_lock(&m->m_mmutex);
-    pmap_unmap(&vma->mm->pmap, RANGE_INIT(vma->start, vma->end));
+    pmap_unmap(&vma->mm->pmap, range);
     if (m) {
         list_del_init(&vma->mnode);
         mutex_unlock(&m->m_mmutex);
+    }
+    if (vma->shanon) {
+        amapping_unlink_locked(vma);
+        mutex_unlock(&vma->shanon->lock);
+    } else if (!(vma->flags & VM_SHARED)) {
+        anon_unmap(vma->mm, range);
     }
     vma_remove(vma);
 }
@@ -54,10 +70,24 @@ struct vm_struct *vma_alloc(void)
     return move(vma);
 }
 
+void vma_copy(struct vm_struct *dst, const struct vm_struct *src)
+{
+    dst->start = src->start;
+    dst->end = src->end;
+    dst->flags = src->flags;
+    dst->offset = src->offset;
+    dst->file = fget(src->file);
+    dst->shanon = src->shanon;
+    if (dst->shanon)
+        amapping_get(dst->shanon);
+}
+
 void vma_free(struct vm_struct *vma)
 {
     Assert(!vma->mm && RB_EMPTY_NODE(&vma->node) && list_empty(&vma->mnode),
            "VMA free requires a detached VMA\n");
+    if (vma->shanon)
+        amapping_put(vma->shanon);
     fput(vma->file);
     kfree(vma);
 }
@@ -156,20 +186,21 @@ static void __vma_split(struct vm_struct *vma, vaddr_t addr,
     struct mapping *m = vma_mapping(vma);
     int ret;
 
-    *right = *vma;
-    right->mm = NULL;
-    RB_CLEAR_NODE(&right->node);
-    INIT_LIST_HEAD(&right->mnode);
+    vma_copy(right, vma);
     right->start = addr;
-    if (right->file) {
-        fget(right->file);
-        right->f_off += addr - vma->start;
-    }
+    if (right->file || right->shanon)
+        right->offset += addr - vma->start;
+    if (right->shanon)
+        mutex_lock(&right->shanon->lock);
     if (m)
         mutex_lock(&m->m_mmutex);
     vma->end = addr;
     ret = vma_insert(vma->mm, right);
     Assert(!ret, "failed to insert split VMA\n");
+    if (right->shanon) {
+        amapping_link_locked(right);
+        mutex_unlock(&right->shanon->lock);
+    }
     if (m) {
         list_add_tail(&right->mnode, &m->m_vmas);
         mutex_unlock(&m->m_mmutex);
@@ -220,7 +251,6 @@ int vma_move(struct mm_struct *mm, struct range old, struct range new)
     struct vm_struct *vma = vma_find(mm, old.start);
     struct vm_struct *left __free(vma) = NULL;
     struct vm_struct *right __free(vma) = NULL;
-    size_t len = range_len(old);
     int ret;
 
     if (vma->start < old.start) {
@@ -233,7 +263,7 @@ int vma_move(struct mm_struct *mm, struct range old, struct range new)
         if (!right)
             return -ENOMEM;
     }
-    ret = pmap_move(&mm->pmap, old.start, new.start, len);
+    ret = anon_move(mm, old, new);
     if (ret)
         return ret;
     if (left) {
@@ -254,7 +284,7 @@ int vma_protect(struct mm_struct *mm, struct range range,
                 unsigned long vm_flags)
 {
     vaddr_t addr = range.start;
-    unsigned long prot = vm_flags & PMAP_RO;
+    unsigned long prot = vm_flags & VM_ACCESS & ~VM_WRITE;
     struct vm_struct *vma;
     int ret = vma_split(mm, range);
 

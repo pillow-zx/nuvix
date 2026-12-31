@@ -34,6 +34,11 @@ static inline unsigned int refcount_read(const refcount_t *r)
     return (unsigned int)atomic_read(&r->refs);
 }
 
+static inline unsigned int refcount_read_acquire(const refcount_t *r)
+{
+    return (unsigned int)atomic_read_acquire(&r->refs);
+}
+
 /*
  * The caller must keep the object's storage valid throughout this operation.
  * Object visibility must be established by the lookup/publication protocol;

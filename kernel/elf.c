@@ -1,3 +1,4 @@
+#include <nuvix/anon.h>
 #include <nuvix/assert.h>
 #include <nuvix/elf.h>
 #include <nuvix/errno.h>
@@ -198,9 +199,7 @@ static int load_partial_page(struct vm_struct *vma, struct file *file,
     ret = read_exact(file, data + (addr - start), size, offset);
     if (ret)
         return ret;
-    page->type = PAGE_ANON;
-    ret = pmap_map(&vma->mm->pmap, start, page_to_phys(page),
-                   vma->flags & VM_ACCESS);
+    ret = anon_install(vma, start, page);
     if (!ret)
         keep(page);
     return ret;
@@ -241,7 +240,7 @@ static int load_segment(struct mm_struct *mm, struct file *file,
         if (IS_ERR(vma))
             return PTR_ERR(vma);
         vma->file = fget(file);
-        vma->f_off = phdr->p_offset + (start - addr);
+        vma->offset = phdr->p_offset + (start - addr);
         vma_link(vma);
         start = full_end;
     }
@@ -344,23 +343,21 @@ static int stack_copy(struct mm_struct *mm, vaddr_t addr, const void *src,
     while (size) {
         vaddr_t va = ALIGN_DOWN(addr, PAGE_SIZE);
         size_t count = MIN(size, PAGE_SIZE - (addr & (PAGE_SIZE - 1)));
-        paddr_t paddr;
+        struct page *page = anon_lookup(mm, va);
 
-        if (!pmap_lookup(&mm->pmap, va, &paddr, NULL)) {
+        if (!page) {
             struct page *fresh __free(page) =
                 alloc_page(ALLOC_WAIT | ALLOC_ZERO);
             int ret;
 
             if (!fresh)
                 return -ENOMEM;
-            paddr = page_to_phys(fresh);
-            fresh->type = PAGE_ANON;
-            ret = pmap_map(&mm->pmap, va, paddr, vma->flags & VM_ACCESS);
+            ret = anon_install(vma, va, fresh);
             if (ret)
                 return ret;
-            keep(fresh);
+            page = move(fresh);
         }
-        memcpy((void *)__va(paddr + (addr & (PAGE_SIZE - 1))), data, count);
+        memcpy((char *)page_to_virt(page) + (addr - va), data, count);
         addr += count;
         data += count;
         size -= count;

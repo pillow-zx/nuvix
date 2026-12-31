@@ -356,7 +356,7 @@ static int virtgpu_mmap(struct file *file, struct vm_struct *vma)
         size > buffer_size)
         return -EINVAL;
     for (unsigned int i = 0; i < VIRTGPU_BUFFERS; ++i)
-        if (vma->f_off == gpu->info.offsets[i])
+        if (vma->offset == gpu->info.offsets[i])
             return 0;
     return -EINVAL;
 }

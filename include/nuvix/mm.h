@@ -7,6 +7,7 @@
 #include <nuvix/mutex.h>
 #include <nuvix/list.h>
 #include <nuvix/rbtree.h>
+#include <nuvix/radix.h>
 #include <nuvix/range.h>
 #include <nuvix/bitops.h>
 #include <nuvix/pmap.h>
@@ -39,6 +40,7 @@ struct mm_struct {
 
     struct mutex mmap_lock;
     struct rb_root vma_tree;
+    struct radix_tree privanon;
     vaddr_t sbrk;
     vaddr_t brk;
 
@@ -52,7 +54,8 @@ struct vm_struct {
     unsigned long flags;
     struct rb_node node;
     struct file *file;
-    uint64_t f_off;
+    struct amapping *shanon;
+    uint64_t offset;
     struct list_head mnode;
 };
 
@@ -61,13 +64,14 @@ int mm_clone(struct mm_struct *dst, struct mm_struct *src);
 
 void mm_get(struct mm_struct *mm);
 void mm_put(struct mm_struct *mm);
-DECLARE_FREE(mm_put, struct mm_struct *, if (_T) mm_put(_T));
+DECLARE_FREE(mm_put, struct mm_struct *, mm_put(_T));
 
 void mm_grab(struct mm_struct *mm);
 void mm_drop(struct mm_struct *mm);
 DECLARE_FREE(mm_drop, struct mm_struct *, if (_T) mm_drop(_T));
 
 struct vm_struct *vma_alloc(void);
+void vma_copy(struct vm_struct *dst, const struct vm_struct *src);
 void vma_free(struct vm_struct *vma);
 DECLARE_FREE(vma, struct vm_struct *, if (_T) vma_free(_T));
 

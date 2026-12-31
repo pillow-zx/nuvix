@@ -1,3 +1,4 @@
+#include <nuvix/anon.h>
 #include <nuvix/alloc.h>
 #include <nuvix/mm.h>
 #include <nuvix/pmap.h>
@@ -37,7 +38,7 @@ MODULE_INIT(zero_page_init, 30);
 
 static inline loff_t vma_offset(const struct vm_struct *vma, vaddr_t addr)
 {
-    return (loff_t)(vma->f_off + (addr - vma->start));
+    return (loff_t)(vma->offset + (addr - vma->start));
 }
 
 static int fault_anon_existing(struct vm_struct *vma, vaddr_t addr,
@@ -49,20 +50,19 @@ static int fault_anon_existing(struct vm_struct *vma, vaddr_t addr,
     int ret;
 
     if (!(access & VM_WRITE)) {
-        if (refcount_read(&page->refcount) > 1)
+        if (refcount_read_acquire(&page->refcount) > 1)
             prot &= ~PMAP_W;
         return pmap_map(&mm->pmap, addr, page_to_phys(page), prot);
     }
 
-    if (refcount_read(&page->refcount) == 1)
+    if (refcount_read_acquire(&page->refcount) == 1)
         return pmap_map(&mm->pmap, addr, page_to_phys(page), prot);
 
     copy = alloc_page(ALLOC_WAIT);
     if (!copy)
         return -ENOMEM;
     memcpy(page_to_virt(copy), page_to_virt(page), PAGE_SIZE);
-    copy->type = PAGE_ANON;
-    ret = pmap_map(&mm->pmap, addr, page_to_phys(copy), prot);
+    ret = anon_install(vma, addr, copy);
     if (!ret)
         keep(copy);
     return ret;
@@ -71,13 +71,9 @@ static int fault_anon_existing(struct vm_struct *vma, vaddr_t addr,
 static bool fault_anon_try(struct vm_struct *vma, vaddr_t addr,
                            unsigned long access, int *ret)
 {
-    paddr_t paddr;
-    struct page *page;
+    struct page *page = anon_lookup(vma->mm, addr);
 
-    if (!pmap_lookup(&vma->mm->pmap, addr, &paddr, NULL))
-        return false;
-    page = phys_to_page(paddr);
-    if (!page || page->type != PAGE_ANON)
+    if (!page)
         return false;
     *ret = fault_anon_existing(vma, addr, access, page);
     return true;
@@ -95,8 +91,7 @@ static int fault_anon(struct vm_struct *vma, vaddr_t addr, unsigned long access)
     page = alloc_page(ALLOC_WAIT | ALLOC_ZERO);
     if (!page)
         return -ENOMEM;
-    page->type = PAGE_ANON;
-    ret = pmap_map(&vma->mm->pmap, addr, page_to_phys(page), prot);
+    ret = anon_install(vma, addr, page);
     if (!ret)
         keep(page);
     return ret;
@@ -148,9 +143,11 @@ static void fault_around_map(struct mm_struct *mm, const struct vm_struct *vma,
 
         if (ac == primary || !(ac->state & CACHE_PAGE_CACHED))
             continue;
-        if (file_off < vma->f_off || file_off - vma->f_off >= len)
+        if (file_off < vma->offset || file_off - vma->offset >= len)
             continue;
-        va = vma->start + (file_off - vma->f_off);
+        va = vma->start + (file_off - vma->offset);
+        if (!(vma->flags & VM_SHARED) && anon_lookup(mm, va))
+            continue;
         if (pmap_lookup(&mm->pmap, va, NULL, NULL))
             continue;
         if (pmap_map(&mm->pmap, va, page_to_phys(ac->page), map_prot))
@@ -374,11 +371,9 @@ static int fault_file_private(struct fault_ctx *ctx)
     if (fault_anon_try(ctx->vma, ctx->addr, ctx->access, &ret))
         return ret;
 
-    page->type = PAGE_ANON;
     if (m)
         mutex_lock(&m->m_mmutex);
-    ret = pmap_map(&ctx->mm->pmap, ctx->addr, page_to_phys(page),
-                   ctx->vma->flags & VM_ACCESS);
+    ret = anon_install(ctx->vma, ctx->addr, page);
     if (m)
         mutex_unlock(&m->m_mmutex);
     if (!ret)
@@ -439,7 +434,9 @@ int handle_page_fault(struct mm_struct *mm, vaddr_t addr, unsigned long access)
     addr = ALIGN_DOWN(addr, PAGE_SIZE);
     if (!(vma->flags & VM_SHARED) && fault_anon_try(vma, addr, access, &ret))
         goto out;
-    if (vma->file)
+    if (vma->shanon)
+        ret = amapping_fault(vma, addr);
+    else if (vma->file)
         ret = fault_file(mm, vma, addr, access, &file);
     else
         ret = fault_anon(vma, addr, access);
