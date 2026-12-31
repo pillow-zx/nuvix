@@ -339,7 +339,8 @@ static int stack_copy(struct mm_struct *mm, vaddr_t addr, const void *src,
     const char *data = src;
     struct vm_struct *vma = vma_find(mm, addr);
 
-    Assert(vma != NULL, "invalid initial stack address\n");
+    if (WARN(!vma, "invalid initial stack address\n"))
+        return -EFAULT;
     while (size) {
         vaddr_t va = ALIGN_DOWN(addr, PAGE_SIZE);
         size_t count = MIN(size, PAGE_SIZE - (addr & (PAGE_SIZE - 1)));

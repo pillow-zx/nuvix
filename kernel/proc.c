@@ -141,8 +141,9 @@ bool proc_finish_stop_locked(struct task *task)
     assert_spin_locked(&proc->lock);
     if (!task_test_flag(task, TF_STOPPENDING))
         return false;
-    Assert(proc->remaining, "pending stop requires a remaining thread\n");
     task_clear_flag(task, TF_STOPPENDING);
+    if (WARN(!proc->remaining, "pending stop requires a remaining thread\n"))
+        return false;
     return --proc->remaining == 0;
 }
 

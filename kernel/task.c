@@ -171,7 +171,8 @@ static void free_resource(struct task *task)
 
 void task_free(struct task *task)
 {
-    Assert(task->state == TASK_NEW, "cannot discard a published task\n");
+    if (WARN(task->state != TASK_NEW, "cannot discard a published task\n"))
+        return;
     pid_discard(move(task->tid));
     if (task->proc)
         free_resource(task);
