@@ -9,6 +9,7 @@ obj-y += kernel/cmdline.c
 obj-y += kernel/irq.c
 obj-y += kernel/cpu.c
 obj-y += kernel/pid.c
+obj-y += kernel/pgrp.c
 obj-y += kernel/proc.c
 obj-y += kernel/task.c
 obj-y += kernel/wait.c

@@ -4,6 +4,7 @@
 #include <nuvix/printk.h>
 #include <nuvix/task.h>
 #include <asm/trap.h>
+#include "internal.h"
 
 #define __SYSCALL_ENTRY(name) [__NR_##name] = sys_##name,
 static long (*const syscalls[__NR_syscalls])(struct trap_frame *) = {
@@ -42,7 +43,7 @@ long syscall_dispatch(unsigned long nr, struct trap_frame *frame)
 
 #ifdef CONFIG_TRACE_SYSCALL
     const char *name = "unknown";
-    pid_t tid = task_pid_nr(current, PIDTYPE_TID);
+    pid_t tid = task_tid(current);
 
     if (nr < __NR_syscalls && syscall_names[nr])
         name = syscall_names[nr];

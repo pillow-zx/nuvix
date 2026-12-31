@@ -4,6 +4,8 @@
 #include <nuvix/page.h>
 #include <nuvix/alloc.h>
 #include <nuvix/pid.h>
+#include <nuvix/pgrp.h>
+#include <nuvix/tty.h>
 #include <nuvix/proc.h>
 #include <nuvix/layout.h>
 #include <nuvix/assert.h>
@@ -93,6 +95,64 @@ struct task *task_alloc(void)
     return task;
 }
 
+int task_prepare_tid(struct task *task)
+{
+    struct pid *pid = pid_alloc();
+
+    if (IS_ERR(pid))
+        return PTR_ERR(pid);
+    task->tid = pid;
+    return 0;
+}
+
+pid_t task_tid(const struct task *task)
+{
+    pid_t nr;
+
+    spin_lock(&proctree_lock);
+    nr = task->tid ? task->tid->nr : 0;
+    spin_unlock(&proctree_lock);
+    return nr;
+}
+
+DEFINE_SYSCALL(gettid)
+{
+    return task_tid(current);
+}
+
+struct task *task_find(pid_t tid)
+{
+    struct pid *pid;
+    struct task *task;
+
+    spin_lock(&proctree_lock);
+    pid = pid_find_locked(tid);
+    task = pid ? pid->task : NULL;
+    if (task)
+        task_get(task);
+    spin_unlock(&proctree_lock);
+    return task;
+}
+
+static void task_unpublish(struct task *task)
+{
+    struct proc *proc = task->proc;
+    struct pid *pid;
+
+    spin_lock(&proctree_lock);
+    pid = move(task->tid);
+    Assert(pid && pid->task == task, "ID removal requires a published task\n");
+    if (task == proc->leader) {
+        pgrp_leave_locked(proc);
+        proc->leader = NULL;
+        proc->pid = NULL;
+        pid->proc = NULL;
+    }
+    pid->task = NULL;
+    pid_release_locked(pid);
+    spin_unlock(&proctree_lock);
+}
+
 void task_get(struct task *task)
 {
     refcount_inc(&task->refcount);
@@ -112,7 +172,7 @@ static void free_resource(struct task *task)
 void task_free(struct task *task)
 {
     Assert(task->state == TASK_NEW, "cannot discard a published task\n");
-    pid_discard(task);
+    pid_discard(move(task->tid));
     if (task->proc)
         free_resource(task);
     free_pages(phys_to_page(__pa((vaddr_t)task->kstack)));
@@ -160,7 +220,7 @@ static void notify_parent(struct proc *proc)
     int status = proc->status;
 
     info.si_signo = SIGCHLD;
-    info.si_pid = task_pid_nr(proc->leader, PIDTYPE_TGID);
+    info.si_pid = proc_pid(proc);
     info.si_code = (status & 0x7f) ? CLD_KILLED : CLD_EXITED;
     info.si_status = (status & 0x7f) ? status & 0x7f : status >> 8;
     send_signal(proc->parent, NULL, &info);
@@ -174,8 +234,7 @@ static void reparent_children(struct proc *proc)
 
     assert_spin_locked(&child_wait.lock);
     list_for_each_entry_safe (child, next, &proc->children, sibling) {
-        pid_reparent(child, reaper);
-        list_move_tail(&child->sibling, &reaper->children);
+        proc_reparent(child, reaper);
         if (proc_waitable(child))
             notify_parent(child);
     }
@@ -323,8 +382,7 @@ int exec_mm_release(void)
 
     spin_lock_irqsave(&child_wait.lock, flags);
     spin_lock(&proc->lock);
-    old = proc->leader;
-    pid_take_leader(current, old);
+    old = proc_replace_leader(current);
     spin_unlock(&proc->lock);
     spin_unlock_irqrestore(&child_wait.lock, flags);
     task_put(old);
@@ -343,10 +401,10 @@ void task_finish_exit(struct task *task)
         leader = task == task->proc->leader;
 
         if (!leader)
-            pid_unpublish(task);
+            task_unpublish(task);
         if (proc_remove_thread(task)) {
             Assert(task->proc != init, "init cannot exit\n");
-            pid_exit_tty(task->proc);
+            tty_proc_exit(task->proc);
             reparent_children(task->proc);
             notify_parent(task->proc);
         }
@@ -365,7 +423,6 @@ void task_put(struct task *task)
         return;
     if (task->proc)
         signal_task_free(task);
-    pid_put(task->tid);
     proc_put(task->proc);
     kfree(task);
 }
@@ -383,7 +440,7 @@ DEFINE_SYSCALL(exit_group, int, code)
 DEFINE_SYSCALL(set_tid_address, uint32_t *, tidptr)
 {
     current->clear_child_tid = tidptr;
-    return task_pid_nr(current, PIDTYPE_TID);
+    return task_tid(current);
 }
 
 static int copy_proc(struct task *child, unsigned long uflags)
@@ -473,7 +530,7 @@ static int copy_task(struct task *child, unsigned long flags)
     ret = copy_signals(child, flags);
     if (ret)
         return ret;
-    return pid_prepare(child, current);
+    return task_prepare_tid(child);
 }
 
 static int publish_child(struct task *child)
@@ -482,15 +539,11 @@ static int publish_child(struct task *child)
     int ret;
 
     spin_lock_irqsave(&child_wait.lock, flags);
-    if (child->proc != current->proc) {
-        pid_reparent(child->proc, current->proc);
-        list_add_tail(&child->proc->sibling, &current->proc->children);
-    }
+    if (child->proc != current->proc)
+        proc_reparent(child->proc, current->proc);
     ret = proc_add_thread(child);
-    if (ret && child->proc != current->proc) {
-        list_del_init(&child->proc->sibling);
-        pid_reparent(child->proc, NULL);
-    }
+    if (ret && child->proc != current->proc)
+        proc_reparent(child->proc, NULL);
     spin_unlock_irqrestore(&child_wait.lock, flags);
     if (!ret)
         sched_publish(child);
@@ -519,7 +572,7 @@ DEFINE_SYSCALL(clone, unsigned long, uflags, unsigned long, newsp,
     if (ret)
         return ret;
     arch_task_clone(child);
-    pid = task_pid_nr(child, PIDTYPE_TID);
+    pid = task_tid(child);
     if (uflags & CLONE_PARENT_SETTID) {
         size_t nocopied = copy_to_user(parent_tid, &pid, sizeof(pid));
         (void)nocopied;
@@ -564,13 +617,12 @@ enum wait_mode {
     WAIT_PGID,
 };
 
-static bool wait_matches(enum wait_mode mode, pid_t id,
-                         const struct task *child)
+static bool wait_matches(enum wait_mode mode, pid_t id, const struct proc *child)
 {
     if (mode == WAIT_PID)
-        return task_pid_nr(child, PIDTYPE_TGID) == id;
+        return proc_pid(child) == id;
     if (mode == WAIT_PGID)
-        return task_pid_nr(child, PIDTYPE_PGID) == id;
+        return proc_pgid(child) == id;
     return true;
 }
 
@@ -593,7 +645,7 @@ static long wait_child(enum wait_mode mode, pid_t id, int options,
             struct task *leader = child->leader;
             bool exited;
 
-            if (!wait_matches(mode, id, leader))
+            if (!wait_matches(mode, id, child))
                 continue;
             ret = 0;
             exited = proc_waitable(child);
@@ -604,13 +656,14 @@ static long wait_child(enum wait_mode mode, pid_t id, int options,
             } else if (!(options & WUNTRACED) ||
                        !wait_stopped(child, &event->status))
                 continue;
-            event->pid = task_pid_nr(leader, PIDTYPE_TGID);
+            event->pid = proc_pid(child);
             ret = event->pid;
             if (exited && !(options & WNOWAIT)) {
                 dead = leader;
-                pid_unpublish(leader);
-                list_del_init(&child->sibling);
-                pid_reparent(child, NULL);
+                spin_lock(&child->lock);
+                task_unpublish(leader);
+                spin_unlock(&child->lock);
+                proc_reparent(child, NULL);
             }
             break;
         }
@@ -692,7 +745,7 @@ DEFINE_SYSCALL(waitid, int, which, pid_t, id, siginfo_t *, infop, int, options,
     if (mode == WAIT_PGID && id < 0)
         return -EINVAL;
     if (mode == WAIT_PGID && !id)
-        id = task_pid_nr(current, PIDTYPE_PGID);
+        id = proc_pgid(current->proc);
 
     ret = wait_child(mode, id, options, &event);
     if (ret < 0)
@@ -777,7 +830,7 @@ DEFINE_SYSCALL(prlimit64, pid_t, pid, unsigned int, resource,
     }
 
     if (pid) {
-        target = pid_lookup_task(pid, PIDTYPE_TID);
+        target = task_find(pid);
         if (!target || !target->proc)
             return -ESRCH;
         proc = target->proc;

@@ -32,10 +32,12 @@ static pid_t procfs_parse_pid(const char *name)
 
 static bool procfs_pid_valid(struct inode *inode)
 {
-    struct task *task __free(task_put) =
-        pid_get_task(proc_i(inode)->pid, PIDTYPE_TGID);
+    bool valid;
 
-    return task != NULL;
+    spin_lock(&proctree_lock);
+    valid = proc_i(inode)->pid->proc != NULL;
+    spin_unlock(&proctree_lock);
+    return valid;
 }
 
 static bool procfs_pid_revalidate(struct dentry *dentry)
@@ -101,12 +103,15 @@ static int status_show(struct procfs_buf *buf, struct task *task)
 {
     struct task *state_task __free(task_put) = procfs_state_task(task);
     char name[2 * TASK_NAME_LEN];
+    pid_t nr = proc_pid(task->proc);
 
+    if (!nr)
+        return -ESRCH;
     procfs_task_name(task, name);
     procfs_printf(buf, "Name:\t%s\n", name);
     procfs_printf(buf, "State:\t%s\n", procfs_task_state(state_task));
-    procfs_printf(buf, "Pid:\t%d\n", task_pid_nr(task, PIDTYPE_TGID));
-    procfs_printf(buf, "PPid:\t%d\n", task_ppid_nr(task));
+    procfs_printf(buf, "Pid:\t%d\n", nr);
+    procfs_printf(buf, "PPid:\t%d\n", proc_ppid(task->proc));
     return 0;
 }
 
@@ -114,7 +119,14 @@ static int procfs_pid_show(struct procfs_buf *buf, void *data)
 {
     struct inode *inode = data;
     struct proc_inode *pi = proc_i(inode);
-    struct task *task __free(task_put) = pid_get_task(pi->pid, PIDTYPE_TGID);
+    struct task *task __free(task_put) = NULL;
+
+    spin_lock(&proctree_lock);
+    if (pi->pid->proc) {
+        task = pi->pid->proc->leader;
+        task_get(task);
+    }
+    spin_unlock(&proctree_lock);
 
     if (!task)
         return -ESRCH;
@@ -213,13 +225,16 @@ static const struct inode_operations procfs_pid_iops = {
 struct dentry *procfs_pid_lookup(struct inode *dir, struct dentry *dentry)
 {
     pid_t nr = procfs_parse_pid(dentry->d_name);
-    struct task *task __free(task_put) = NULL;
+    struct pid *pid __free(pid_put) = NULL;
     struct inode *inode;
 
     if (!nr)
         return ERR_PTR(-ENOENT);
-    task = pid_lookup_task(nr, PIDTYPE_TGID);
-    if (!task)
+    spin_lock(&proctree_lock);
+    pid = pid_find_locked(nr);
+    pid = pid && pid->proc ? pid_get(pid) : NULL;
+    spin_unlock(&proctree_lock);
+    if (!pid)
         return ERR_PTR(-ENOENT);
     inode = i_alloc(dir->i_sb);
     if (!inode)
@@ -229,7 +244,7 @@ struct dentry *procfs_pid_lookup(struct inode *dir, struct dentry *dentry)
     inode->i_nlink = 2;
     inode->i_ops = &procfs_pid_iops;
     inode->i_fops = &procfs_pid_fops;
-    proc_i(inode)->pid = pid_get(task->proc->pids[PIDTYPE_TGID]);
+    proc_i(inode)->pid = move(pid);
     dentry->d_inode = inode;
     dentry->d_ops = &proc_pid_dops;
     return dentry;
@@ -255,8 +270,14 @@ void procfs_emit_pids(struct dirctx *ctx, loff_t base)
 {
     while (ctx->pos < base + PID_MAX) {
         char name[PROC_U64_DIGITS + 1];
-        pid_t nr = pid_next_proc(MAX_T(pid_t, PID_INIT, ctx->pos - base));
+        struct pid *pid;
+        pid_t nr;
         int len;
+
+        spin_lock(&proctree_lock);
+        pid = pid_next_proc_locked(MAX_T(pid_t, PID_INIT, ctx->pos - base));
+        nr = pid ? pid->nr : PID_MAX;
+        spin_unlock(&proctree_lock);
 
         if (nr == PID_MAX) {
             ctx->pos = base + PID_MAX;
@@ -272,7 +293,7 @@ void procfs_emit_pids(struct dirctx *ctx, loff_t base)
 
 static ssize_t procfs_self_readlink(struct inode *inode, char *buf, size_t size)
 {
-    pid_t nr = task_pid_nr(current, PIDTYPE_TGID);
+    pid_t nr = proc_pid(current->proc);
     char name[PROC_U64_DIGITS + 1];
     size_t len;
 

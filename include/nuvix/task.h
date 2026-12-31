@@ -72,7 +72,6 @@ struct task {
 
     struct pid *tid;
     struct proc *proc;
-    struct hlist_node pid_links[PIDTYPE_MAX];
     struct list_head thread;
     char name[TASK_NAME_LEN];
 

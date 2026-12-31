@@ -229,7 +229,7 @@ int futex_wake(uint32_t *addr, unsigned int nr_wake)
 
 static int futex_death(uint32_t *addr, bool pending)
 {
-    uint32_t tid = task_pid_nr(current, PIDTYPE_TID);
+    uint32_t tid = task_tid(current);
     uint32_t word, observed, desired;
     int ret;
 
@@ -414,7 +414,7 @@ DEFINE_SYSCALL(get_robust_list, int, tid, struct robust_list_head **, uhead,
         task = current;
         task_get(task);
     } else
-        task = pid_lookup_task(tid, PIDTYPE_TID);
+        task = task_find(tid);
 
     if (!task)
         return -ESRCH;

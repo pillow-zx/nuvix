@@ -60,17 +60,37 @@ static inline unsigned int online_cpus(void)
 }
 #endif
 
+/* ================================== PID =================================== */
+
+struct pid *pid_alloc(void);
+
+void pid_discard(struct pid *pid);
+
+void pid_publish_locked(struct pid *pid);
+
+void pid_release_locked(struct pid *pid);
+
+#ifdef CONFIG_PROC_FS
+uint64_t pid_procs_created(void);
+#endif
+
 /* ================================ Process ================================= */
 
 extern struct proc *init;
 
 struct proc *proc_alloc(struct task *leader);
 
+struct proc *proc_find(pid_t nr);
+
 void proc_get(struct proc *proc);
 
 void proc_put(struct proc *proc);
 
 DECLARE_FREE(proc_put, struct proc *, if (_T) proc_put(_T))
+
+void proc_reparent(struct proc *proc, struct proc *parent);
+
+struct task *proc_replace_leader(struct task *task);
 
 void proc_kill(struct proc *proc);
 
@@ -84,6 +104,14 @@ void proc_itreal_init(struct proc *proc);
 
 void proc_itreal_stop(struct proc *proc);
 
+/* ============================= Process group ============================== */
+
+pid_t proc_pgid(const struct proc *proc);
+
+int pgrp_inherit_locked(struct proc *proc);
+
+void pgrp_leave_locked(struct proc *proc);
+
 /* ================================== Task ================================== */
 
 struct task *task_alloc(void);
@@ -93,6 +121,12 @@ struct task *ktask_alloc(int (*fn)(void *), void *arg);
 void task_free(struct task *task);
 
 DECLARE_FREE(task, struct task *, if (_T) task_free(_T));
+
+int task_prepare_tid(struct task *task);
+
+pid_t task_tid(const struct task *task);
+
+struct task *task_find(pid_t tid);
 
 void task_vfork_done(struct task *task);
 

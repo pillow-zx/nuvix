@@ -9,12 +9,111 @@
 #include <nuvix/math.h>
 #include <nuvix/string.h>
 #include <nuvix/task.h>
-#include <nuvix/pid.h>
+#include <nuvix/pgrp.h>
 #include <nuvix/signal.h>
 #include <nuvix/uaccess.h>
 
 #define TTY_WRITE_CHUNK (PAGE_SIZE / 2)
 #define TTY_RX_BATCH    64
+
+static struct tty *tty_get_ctty(void)
+{
+    struct tty *tty;
+
+    spin_lock(&proctree_lock);
+    tty = current->proc->tty;
+    spin_unlock(&proctree_lock);
+    return tty;
+}
+
+static int tty_set_ctty(struct tty *tty)
+{
+    struct proc *proc = current->proc;
+    int ret = -EPERM;
+
+    spin_lock(&proctree_lock);
+    if (!proc_is_session_leader(proc))
+        goto out;
+    if (proc->tty == tty) {
+        ret = 0;
+        goto out;
+    }
+    if (proc->tty || tty->session)
+        goto out;
+    tty->session = proc_session(proc);
+    tty->foreground = pid_get(proc->pgrp->pgid);
+    proc->tty = tty;
+    ret = 0;
+out:
+    spin_unlock(&proctree_lock);
+    return ret;
+}
+
+void tty_proc_exit(struct proc *proc)
+{
+    struct pid *foreground __free(pid_put) = NULL;
+    struct tty *tty;
+
+    spin_lock(&proctree_lock);
+    tty = move(proc->tty);
+    if (tty && proc_is_session_leader(proc)) {
+        struct session *session = move(tty->session);
+        struct pgrp *group;
+        struct proc *member;
+
+        foreground = move(tty->foreground);
+        list_for_each_entry (group, &session->groups, sibling) {
+            list_for_each_entry (member, &group->members, node)
+                member->tty = NULL;
+        }
+    }
+    spin_unlock(&proctree_lock);
+}
+
+static struct pid *tty_get_foreground(struct tty *tty)
+{
+    struct pid *foreground;
+
+    spin_lock(&proctree_lock);
+    foreground = pid_get(tty->foreground);
+    spin_unlock(&proctree_lock);
+    return foreground;
+}
+
+static pid_t tty_tcgetpgrp(struct tty *tty)
+{
+    pid_t pgid = -ENOTTY;
+
+    spin_lock(&proctree_lock);
+    if (current->proc->tty == tty)
+        pgid = tty->foreground->nr;
+    spin_unlock(&proctree_lock);
+    return pgid;
+}
+
+static int tty_tcsetpgrp(struct tty *tty, pid_t pgid)
+{
+    struct pid *old __free(pid_put) = NULL;
+    struct pid *pid;
+    int ret = -ENOTTY;
+
+    spin_lock(&proctree_lock);
+    if (current->proc->tty != tty)
+        goto out;
+    ret = -ESRCH;
+    pid = pid_find_locked(pgid);
+    if (!pid || !pid->pgrp)
+        goto out;
+    ret = -EPERM;
+    if (pid->pgrp->session != tty->session)
+        goto out;
+    old = tty->foreground;
+    tty->foreground = pid_get(pid);
+    ret = 0;
+out:
+    spin_unlock(&proctree_lock);
+    return ret;
+}
 
 static size_t tty_opost(unsigned int oflag, char c, char *out)
 {
@@ -42,13 +141,13 @@ static void tty_receive(struct tty *tty, const char *data, size_t count)
 
         if ((tty->termios.c_lflag & ISIG) && tty->termios.c_cc[VINTR] &&
             (unsigned char)c == tty->termios.c_cc[VINTR]) {
-            struct pid *pgrp = pid_tty_pgrp(tty);
+            struct pid *foreground = tty_get_foreground(tty);
             siginfo_t info = {.si_signo = SIGINT, .si_code = SI_KERNEL};
 
             spin_unlock_irqrestore(&tty->rwait.lock, flags);
-            if (pgrp) {
-                (void)send_group_signal_pid(pgrp, &info);
-                pid_put(pgrp);
+            if (foreground) {
+                (void)send_group_signal(foreground, &info);
+                pid_put(foreground);
             }
             spin_lock_irqsave(&tty->rwait.lock, flags);
             continue;
@@ -344,9 +443,9 @@ static long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
     case TIOCSCTTY:
         if (!FILE_READ(file))
             return -EPERM;
-        return pid_set_ctty(tty);
+        return tty_set_ctty(tty);
     case TIOCGPGRP:
-        pgid = pid_tcgetpgrp(tty);
+        pgid = tty_tcgetpgrp(tty);
         if (pgid < 0)
             return pgid;
         if (copy_to_user((void *)arg, &pgid, sizeof(pgid)))
@@ -357,7 +456,7 @@ static long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
             return -EFAULT;
         if (pgid < 0)
             return -EINVAL;
-        return pid_tcsetpgrp(tty, pgid);
+        return tty_tcsetpgrp(tty, pgid);
     case TCGETS:
         spin_lock_irqsave(&tty->rwait.lock, flags);
         tty_termios_to_user(&tty->termios, &ktermios);
@@ -432,12 +531,12 @@ static int tty_open(struct file *file)
     struct tty *tty = file->f_private;
 
     if (!tty) {
-        file->f_private = pid_get_ctty();
+        file->f_private = tty_get_ctty();
         return file->f_private ? 0 : -ENXIO;
     }
     if (file->f_inode->i_rdev == tty->cdev.dev && FILE_READ(file) &&
         !(file->f_flags & O_NOCTTY))
-        pid_set_ctty(tty);
+        tty_set_ctty(tty);
     return 0;
 }
 

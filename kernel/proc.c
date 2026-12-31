@@ -1,4 +1,5 @@
 #include <nuvix/proc.h>
+#include <nuvix/pgrp.h>
 #include <nuvix/fdtable.h>
 #include <nuvix/completion.h>
 #include <nuvix/errno.h>
@@ -6,7 +7,84 @@
 #include <nuvix/sched.h>
 #include <nuvix/alloc.h>
 #include <nuvix/task.h>
+#include <nuvix/syscall.h>
+#include <asm/trap.h>
 #include "internal.h"
+
+DEFINE_SPINLOCK(proctree_lock);
+
+struct proc *proc_find(pid_t nr)
+{
+    struct pid *pid;
+    struct proc *proc;
+
+    spin_lock(&proctree_lock);
+    pid = pid_find_locked(nr);
+    proc = pid ? pid->proc : NULL;
+    if (proc)
+        proc_get(proc);
+    spin_unlock(&proctree_lock);
+    return proc;
+}
+
+pid_t proc_pid(const struct proc *proc)
+{
+    pid_t nr;
+
+    spin_lock(&proctree_lock);
+    nr = proc->pid ? proc->pid->nr : 0;
+    spin_unlock(&proctree_lock);
+    return nr;
+}
+
+pid_t proc_ppid(const struct proc *proc)
+{
+    pid_t nr = 0;
+
+    spin_lock(&proctree_lock);
+    if (proc->pid && proc->parent)
+        nr = proc->parent->pid->nr;
+    spin_unlock(&proctree_lock);
+    return nr;
+}
+
+DEFINE_SYSCALL(getpid)
+{
+    return proc_pid(current->proc);
+}
+
+DEFINE_SYSCALL(getppid)
+{
+    return proc_ppid(current->proc);
+}
+
+struct task *proc_replace_leader(struct task *task)
+{
+    struct task *old;
+    struct pid *tid;
+
+    assert_spin_locked(&task->proc->lock);
+    spin_lock(&proctree_lock);
+    old = task->proc->leader;
+    tid = task->tid;
+    tid->task = NULL;
+    task->tid = move(old->tid);
+    task->tid->task = task;
+    task->proc->leader = task;
+    pid_release_locked(tid);
+    spin_unlock(&proctree_lock);
+    return old;
+}
+
+void proc_reparent(struct proc *proc, struct proc *parent)
+{
+    spin_lock(&proctree_lock);
+    list_del_init(&proc->sibling);
+    proc->parent = parent;
+    if (parent)
+        list_add_tail(&proc->sibling, &parent->children);
+    spin_unlock(&proctree_lock);
+}
 
 static void proc_init_rlim(struct proc *proc)
 {
@@ -52,8 +130,6 @@ void proc_put(struct proc *proc)
 {
     if (!proc || !refcount_dec_and_test(&proc->refs))
         return;
-    for (enum pid_type type = PIDTYPE_TGID; type < PIDTYPE_MAX; ++type)
-        pid_put(proc->pids[type]);
     flush_sigpending(&proc->pending, ~(sigset_t)0);
     kfree(proc);
 }
@@ -70,9 +146,33 @@ bool proc_finish_stop_locked(struct task *task)
     return --proc->remaining == 0;
 }
 
+static int publish_thread(struct task *task)
+{
+    struct proc *proc = task->proc;
+    struct pid *pid = task->tid;
+    int ret = 0;
+
+    spin_lock(&proctree_lock);
+    if (task == proc->leader) {
+        proc->pid = pid;
+        ret = pgrp_inherit_locked(proc);
+        if (ret) {
+            proc->pid = NULL;
+            goto out;
+        }
+        pid->proc = proc;
+    }
+    pid->task = task;
+    pid_publish_locked(pid);
+out:
+    spin_unlock(&proctree_lock);
+    return ret;
+}
+
 int proc_add_thread(struct task *task)
 {
     struct proc *proc = task->proc;
+    int ret;
 
     spin_lock(&proc->lock);
     if (atomic_read(&proc->state) == PROC_EXITING || proc->done) {
@@ -84,10 +184,13 @@ int proc_add_thread(struct task *task)
         ++proc->remaining;
     }
     list_add_tail(&task->thread, &proc->threads);
-    pid_publish(task);
-    recalc_sigpending(task);
+    ret = publish_thread(task);
+    if (ret)
+        list_del_init(&task->thread);
+    else
+        recalc_sigpending(task);
     spin_unlock(&proc->lock);
-    return 0;
+    return ret;
 }
 
 bool proc_remove_thread(struct task *task)

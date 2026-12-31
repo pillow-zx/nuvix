@@ -681,7 +681,7 @@ DEFINE_SYSCALL(sched_getaffinity, pid_t, pid, unsigned int, len,
         return -EINVAL;
 
     if (pid != 0) {
-        struct task *task __free(task_put) = pid_lookup_task(pid, PIDTYPE_TID);
+        struct task *task __free(task_put) = task_find(pid);
         if (!task)
             return -ESRCH;
     }

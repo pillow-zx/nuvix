@@ -158,7 +158,7 @@ void sock_sigpipe(unsigned int flags)
 
     info.si_signo = SIGPIPE;
     info.si_code = SI_USER;
-    info.si_pid = task_pid_nr(current, PIDTYPE_TGID);
+    info.si_pid = proc_pid(current->proc);
     send_signal(current->proc, current, &info);
 }
 

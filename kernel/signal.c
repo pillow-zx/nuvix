@@ -4,7 +4,7 @@
 #include <nuvix/alloc.h>
 #include <nuvix/errno.h>
 #include <nuvix/cleanup.h>
-#include <nuvix/pid.h>
+#include <nuvix/pgrp.h>
 #include <nuvix/string.h>
 #include <nuvix/list.h>
 #include <nuvix/macro.h>
@@ -429,9 +429,103 @@ void signal_delivered(const struct ksignal *signal)
     spin_unlock(&task->proc->lock);
 }
 
+static int signal_procs(struct proc **procs, size_t count,
+                        const struct siginfo *info)
+{
+    int ret = -ESRCH;
+
+    for (size_t i = 0; i < count; ++i) {
+        int err = send_signal(procs[i], NULL, info);
+
+        proc_put(procs[i]);
+        if (ret)
+            ret = err;
+    }
+    return ret;
+}
+
+static int broadcast_signal(const struct siginfo *info)
+{
+    struct proc **procs __free(kfree) = NULL;
+    struct pid *pid;
+    size_t count = 0, index = 0;
+    int ret = -ESRCH;
+
+    spin_lock(&proctree_lock);
+    for (pid = pid_next_proc_locked(PID_INIT + 1); pid;
+         pid = pid_next_proc_locked(pid->nr + 1)) {
+        if (pid->proc != current->proc)
+            ++count;
+    }
+    if (!count)
+        goto out;
+    if (!info->si_signo) {
+        ret = 0;
+        goto out;
+    }
+    procs = kmalloc(count * sizeof(*procs), ALLOC_NOWAIT);
+    if (!procs) {
+        ret = -ENOMEM;
+        goto out;
+    }
+    for (pid = pid_next_proc_locked(PID_INIT + 1); pid;
+         pid = pid_next_proc_locked(pid->nr + 1)) {
+        if (pid->proc == current->proc)
+            continue;
+        proc_get(pid->proc);
+        procs[index++] = pid->proc;
+    }
+    spin_unlock(&proctree_lock);
+    return signal_procs(procs, count, info);
+out:
+    spin_unlock(&proctree_lock);
+    return ret;
+}
+
+static int signal_group(struct pid *pid, pid_t pgid, const struct siginfo *info)
+{
+    struct proc **procs __free(kfree) = NULL;
+    struct proc *proc;
+    size_t count = 0, index = 0;
+    int ret = -ESRCH;
+
+    spin_lock(&proctree_lock);
+    if (!pid)
+        pid = pgid ? pid_find_locked(pgid) : current->proc->pgrp->pgid;
+    if (!pid || !pid->pgrp)
+        goto out;
+    list_for_each_entry (proc, &pid->pgrp->members, node)
+        ++count;
+    if (!info->si_signo) {
+        ret = 0;
+        goto out;
+    }
+    procs = kmalloc(count * sizeof(*procs), ALLOC_NOWAIT);
+    if (!procs) {
+        ret = -ENOMEM;
+        goto out;
+    }
+    list_for_each_entry (proc, &pid->pgrp->members, node) {
+        proc_get(proc);
+        procs[index++] = proc;
+    }
+    spin_unlock(&proctree_lock);
+    return signal_procs(procs, count, info);
+out:
+    spin_unlock(&proctree_lock);
+    return ret;
+}
+
+int send_group_signal(struct pid *pgid, const siginfo_t *info)
+{
+    if (!pgid)
+        return -ESRCH;
+    return signal_group(pgid, 0, info);
+}
+
 DEFINE_SYSCALL(kill, pid_t, pid, int, sig)
 {
-    struct task *task __free(task_put) = NULL;
+    struct proc *proc __free(proc_put) = NULL;
     siginfo_t info;
 
     if (!IN_RANGE(sig, 0, SIG_MAX))
@@ -440,26 +534,26 @@ DEFINE_SYSCALL(kill, pid_t, pid, int, sig)
     memset(&info, 0, sizeof(info));
     info.si_signo = sig;
     info.si_code = SI_USER;
-    info.si_pid = task_pid_nr(current, PIDTYPE_TGID);
+    info.si_pid = proc_pid(current->proc);
     info.si_uid = 0;
 
     if (pid == 0)
-        return send_group_signal(0, &info);
+        return signal_group(NULL, 0, &info);
 
     if (pid < -1) {
         if (pid < -PID_MAX)
             return -ESRCH;
-        return send_group_signal(ABS(pid), &info);
+        return signal_group(NULL, ABS(pid), &info);
     }
 
     if (pid == -1)
         return broadcast_signal(&info);
 
-    task = pid_lookup_task(pid, PIDTYPE_TGID);
-    if (!task)
+    proc = proc_find(pid);
+    if (!proc)
         return -ESRCH;
 
-    return send_signal(task->proc, NULL, &info);
+    return send_signal(proc, NULL, &info);
 }
 
 DEFINE_SYSCALL(tkill, pid_t, tid, int, sig)
@@ -470,14 +564,14 @@ DEFINE_SYSCALL(tkill, pid_t, tid, int, sig)
     if (tid <= 0 || !IN_RANGE(sig, 0, SIG_MAX))
         return -EINVAL;
 
-    task = pid_lookup_task(tid, PIDTYPE_TID);
+    task = task_find(tid);
     if (!task)
         return -ESRCH;
 
     memset(&info, 0, sizeof(info));
     info.si_signo = sig;
     info.si_code = SI_TKILL;
-    info.si_pid = task_pid_nr(current, PIDTYPE_TGID);
+    info.si_pid = proc_pid(current->proc);
     info.si_uid = 0;
 
     return send_signal(task->proc, task, &info);
@@ -491,17 +585,17 @@ DEFINE_SYSCALL(tgkill, pid_t, tgid, pid_t, tid, int, sig)
     if (tgid <= 0 || tid <= 0 || !IN_RANGE(sig, 0, SIG_MAX))
         return -EINVAL;
 
-    task = pid_lookup_task(tid, PIDTYPE_TID);
+    task = task_find(tid);
     if (!task)
         return -ESRCH;
 
-    if (task_pid_nr(task, PIDTYPE_TGID) != tgid)
+    if (proc_pid(task->proc) != tgid)
         return -ESRCH;
 
     memset(&info, 0, sizeof(info));
     info.si_signo = sig;
     info.si_code = SI_TKILL;
-    info.si_pid = task_pid_nr(current, PIDTYPE_TGID);
+    info.si_pid = proc_pid(current->proc);
     info.si_uid = 0;
 
     return send_signal(task->proc, task, &info);

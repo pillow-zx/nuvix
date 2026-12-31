@@ -162,5 +162,6 @@ void signal_delivered(const struct ksignal *signal);
 void recalc_sigpending(struct task *task);
 
 int send_signal(struct proc *proc, struct task *task, const siginfo_t *info);
+int send_group_signal(struct pid *pgid, const siginfo_t *info);
 
 #endif

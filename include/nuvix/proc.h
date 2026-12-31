@@ -11,6 +11,8 @@
 #include <nuvix/timer.h>
 #include <nuvix/workqueue.h>
 
+extern spinlock_t proctree_lock;
+
 enum proc_state {
     PROC_NORMAL,
     PROC_STOPPING,
@@ -24,7 +26,9 @@ struct proc {
     atomic_t state;
     int status;
     struct completion *done;
-    struct pid *pids[PIDTYPE_MAX];
+    struct pid *pid;
+    struct pgrp *pgrp;
+    struct list_head node;
     struct tty *tty;
 
     int sigstop;
@@ -52,6 +56,9 @@ static inline rlim_t proc_rlimit(const struct proc *proc,
 {
     return READ_ONCE(proc->rlim[resource].rlim_cur);
 }
+
+pid_t proc_pid(const struct proc *proc);
+pid_t proc_ppid(const struct proc *proc);
 
 #define for_each_thread(proc, task)                                            \
     list_for_each_entry (task, &(proc)->threads, thread)

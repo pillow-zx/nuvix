@@ -10,6 +10,8 @@
 #include <nuvix/wait.h>
 
 struct pid;
+struct proc;
+struct session;
 
 #define NCCS 19
 
@@ -137,13 +139,14 @@ struct tty {
     unsigned int canon;
     struct termios2 termios;
     struct winsize winsize;
-    struct pid *session;
-    struct pid *pgrp;
+    struct session *session;
+    struct pid *foreground;
     char buffer[PAGE_SIZE];
 };
 
 int tty_register(struct tty *tty, const char *name, dev_t dev,
                  const struct tty_operations *ops);
 int tty_init(void);
+void tty_proc_exit(struct proc *proc);
 
 #endif

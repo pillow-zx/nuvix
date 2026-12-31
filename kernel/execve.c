@@ -214,7 +214,7 @@ int init_execve(const char *path, const char *const argv[],
     if (!task->sighand)
         return -ENOMEM;
 
-    ret = pid_prepare(task, NULL);
+    ret = task_prepare_tid(task);
     if (ret)
         return ret;
 
