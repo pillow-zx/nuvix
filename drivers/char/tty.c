@@ -133,7 +133,8 @@ static void tty_receive(struct tty *tty, const char *data, size_t count)
     size_t len = 0;
     bool wake = false;
 
-    Assert(count <= TTY_RX_BATCH, "TTY receive batch too large\n");
+    if (WARN(count > TTY_RX_BATCH, "TTY receive batch too large\n"))
+        return;
     spin_lock_irqsave(&tty->rwait.lock, flags);
 
     for (size_t i = 0; i < count; ++i) {
@@ -196,13 +197,32 @@ static int tty_task(void *arg)
 {
     struct tty *tty = arg;
     char buffer[TTY_RX_BATCH];
+    unsigned long flags;
+    int error;
 
     for (;;) {
         ssize_t ret = tty->ops->read(tty, buffer, sizeof(buffer));
 
-        Assert(ret > 0, "TTY receive failed (%ld)\n", ret);
+        if (ret == -EINTR)
+            continue;
+        if (WARN(ret <= 0, "TTY receive failed (%ld)\n", ret)) {
+            error = ret ? (int)ret : -EIO;
+            break;
+        }
         tty_receive(tty, buffer, (size_t)ret);
     }
+
+    spin_lock_irqsave(&tty->rwait.lock, flags);
+    tty->error = error;
+    tty->canon = tty->head;
+    wake_up_all_locked(&tty->rwait);
+    spin_unlock_irqrestore(&tty->rwait.lock, flags);
+    return error;
+}
+
+static bool tty_read_ready(struct tty *tty)
+{
+    return tty->tail != tty->canon || tty->error;
 }
 
 static ssize_t tty_read(struct kiocb *iocb, struct kiov *iov)
@@ -213,19 +233,20 @@ static ssize_t tty_read(struct kiocb *iocb, struct kiov *iov)
     int ret;
 
     for (;;) {
-        ret = wait_event_interruptible(&tty->rwait, tty->tail != tty->canon);
+        ret = wait_event_interruptible(&tty->rwait, tty_read_ready(tty));
         if (ret)
             return ret;
         ret = mutex_lock_interruptible(&tty->rlock);
         if (ret)
             return ret;
         spin_lock_irqsave(&tty->rwait.lock, flags);
-        if (tty->tail != tty->canon)
+        if (tty_read_ready(tty))
             break;
         spin_unlock_irqrestore(&tty->rwait.lock, flags);
         mutex_unlock(&tty->rlock);
     }
 
+    ret = tty->error;
     while (iov->count) {
         unsigned int offset = tty->tail & (PAGE_SIZE - 1);
         size_t count =
@@ -518,8 +539,14 @@ static poll_t tty_poll(struct file *file, struct poll_table *table)
     poll_t mask = 0;
 
     spin_lock_irqsave(&tty->rwait.lock, flags);
-    if (FILE_READ(file))
-        tty->tail != tty->canon ? mask |= POLLIN : poll_add(&tty->rwait, table);
+    if (FILE_READ(file)) {
+        if (tty->tail != tty->canon)
+            mask |= POLLIN;
+        if (tty->error)
+            mask |= POLLERR;
+        else
+            poll_add(&tty->rwait, table);
+    }
     if (FILE_WRITE(file))
         mask |= POLLOUT;
     spin_unlock_irqrestore(&tty->rwait.lock, flags);
@@ -581,6 +608,7 @@ int tty_register(struct tty *tty, const char *name, dev_t dev,
     tty->cdev = CHARDEV_INIT(name, 0600, dev, &tty_fops, tty);
     wait_queue_init(&tty->rwait);
     mutex_init(&tty->rlock);
+    tty->error = 0;
     tty->termios = default_termios;
     tty->winsize = default_winsize;
 

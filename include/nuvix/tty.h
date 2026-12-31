@@ -137,6 +137,7 @@ struct tty {
     unsigned int head;
     unsigned int tail;
     unsigned int canon;
+    int error;
     struct termios2 termios;
     struct winsize winsize;
     struct session *session;
