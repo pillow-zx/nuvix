@@ -146,11 +146,6 @@ static inline void cache_page_destroy(struct cache_page *cp)
     kfree(cp);
 }
 
-static inline bool mapping_unevictable(const struct mapping *m)
-{
-    return !!(m->m_flags & MAPPING_UNEVICTABLE);
-}
-
 static struct mapping_lru *mapping_lru(const struct mapping *m)
 {
     return &cache.lrus[hash_64((uintptr_t)m, MAPPING_LRU_BITS)];

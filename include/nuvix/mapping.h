@@ -62,6 +62,11 @@ struct cache_page {
     int error;
 };
 
+static inline bool mapping_unevictable(const struct mapping *m)
+{
+    return !!(m->m_flags & MAPPING_UNEVICTABLE);
+}
+
 static inline void *mapping_data(const struct cache_page *cp)
 {
     return page_to_virt(cp->page);

@@ -296,7 +296,7 @@ static int fault_file_shared(struct fault_ctx *ctx)
     if (ret || !ctx->vma)
         return ret;
 
-    if (!(m->m_flags & MAPPING_UNEVICTABLE))
+    if (!mapping_unevictable(m))
         need |= CACHE_PAGE_DIRTY;
     mutex_lock(&m->m_cmutex);
     mutex_lock(&m->m_mmutex);

@@ -280,6 +280,8 @@ unsigned int file_readahead(const struct file *file, uint64_t idx,
     unsigned int window;
     unsigned int ahead = 0;
 
+    if (mapping_unevictable(&file->f_inode->i_mapping))
+        return 0;
     if (idx + nr >= total || nr >= MAPPING_READ_MAX)
         return 0;
 
