@@ -17,13 +17,14 @@
 struct file_system_type {
     const char *name;
     bool nodev;
+    int (*init)(void);
     int (*open)(struct super_block *sb, unsigned int flags);
     void (*close)(struct super_block *sb);
     struct list_head node;
 };
 
 // clang-format off
-void vfs_register(struct file_system_type *type);
+int vfs_register(struct file_system_type *type);
 
 const struct file_system_type *vfs_find_type(const char *name);
 

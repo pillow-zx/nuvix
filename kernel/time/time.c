@@ -335,5 +335,5 @@ static int uptime_show(struct procfs_buf *buf, void *data)
                        (char)('0' + cs / 10), (char)('0' + cs % 10));
 }
 
-PROC_FILE_INIT(uptime, 0444, uptime_show);
+PROCFS_FILE("uptime", 0444, uptime_show);
 #endif

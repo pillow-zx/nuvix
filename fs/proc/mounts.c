@@ -1,7 +1,6 @@
 #include <nuvix/alloc.h>
 #include <nuvix/blkdev.h>
 #include <nuvix/errno.h>
-#include <nuvix/module.h>
 #include <nuvix/procfs.h>
 #include <nuvix/vfs.h>
 
@@ -89,4 +88,4 @@ static int mounts_show(struct procfs_buf *buf, void *data)
     return ret;
 }
 
-PROC_FILE_INIT(mounts, 0444, mounts_show);
+PROCFS_FILE("mounts", 0444, mounts_show);

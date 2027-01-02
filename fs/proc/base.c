@@ -5,7 +5,7 @@
 #include <nuvix/string.h>
 #include "proc.h"
 
-#define PROC_BUF_CAP 256
+#define PROCFS_BUF_CAP 256
 
 struct procfs_buf {
     char *data;
@@ -18,7 +18,7 @@ struct procfs_file {
     struct mutex lock;
     struct procfs_buf buf;
     bool loaded;
-    proc_show_fn show;
+    procfs_show_fn show;
     void *data;
 };
 
@@ -37,7 +37,7 @@ static int procfs_buf_reserve(struct procfs_buf *buf, size_t extra)
     if (need <= buf->cap)
         return 0;
 
-    new_cap = buf->cap ? buf->cap : PROC_BUF_CAP;
+    new_cap = buf->cap ? buf->cap : PROCFS_BUF_CAP;
     while (new_cap < need) {
         if (check_mul_overflow(new_cap, (size_t)2, &new_cap)) {
             new_cap = need;
@@ -118,7 +118,7 @@ int procfs_printf(struct procfs_buf *buf, const char *fmt, ...)
     return len;
 }
 
-int procfs_open(struct file *file, proc_show_fn show, void *data)
+int procfs_generic_open(struct file *file, procfs_show_fn show, void *data)
 {
     struct procfs_file *pf = NULL;
 
@@ -132,7 +132,7 @@ int procfs_open(struct file *file, proc_show_fn show, void *data)
     return 0;
 }
 
-ssize_t procfs_read(struct kiocb *iocb, struct kiov *iov)
+ssize_t procfs_generic_read(struct kiocb *iocb, struct kiov *iov)
 {
     struct procfs_file *pf = iocb->file->f_private;
     ssize_t ret = 0;
@@ -164,7 +164,7 @@ out:
     return ret;
 }
 
-int procfs_release(struct file *file)
+int procfs_generic_release(struct file *file)
 {
     struct procfs_file *pf = file->f_private;
 

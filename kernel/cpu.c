@@ -1,7 +1,6 @@
 #define pr_fmt(fmt) "cpu: " fmt
 
 #include <nuvix/cpu.h>
-#include <nuvix/module.h>
 #include <nuvix/dtb.h>
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
@@ -81,5 +80,5 @@ static int cpuinfo_show(struct procfs_buf *buf, void *data)
     return 0;
 }
 
-PROC_FILE_INIT(cpuinfo, 0444, cpuinfo_show);
+PROCFS_FILE("cpuinfo", 0444, cpuinfo_show);
 #endif

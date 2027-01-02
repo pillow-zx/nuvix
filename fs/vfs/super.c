@@ -3,16 +3,22 @@
 #include <nuvix/mapping.h>
 #include <nuvix/printk.h>
 #include <nuvix/procfs.h>
-#include <nuvix/module.h>
 #include <nuvix/alloc.h>
 #include <nuvix/string.h>
 #include <nuvix/vfs.h>
 
 static LIST_HEAD(filesystems);
 
-void vfs_register(struct file_system_type *type)
+int vfs_register(struct file_system_type *type)
 {
+    if (type->init) {
+        int ret = type->init();
+
+        if (ret)
+            return ret;
+    }
     list_add_tail(&type->node, &filesystems);
+    return 0;
 }
 
 const struct file_system_type *vfs_find_type(const char *name)
@@ -36,7 +42,7 @@ static int filesystems_show(struct procfs_buf *buf, void *data)
     return 0;
 }
 
-PROC_FILE_INIT(filesystems, 0444, filesystems_show);
+PROCFS_FILE("filesystems", 0444, filesystems_show);
 #endif
 
 static struct super_block *open_super(struct blkdev *dev,

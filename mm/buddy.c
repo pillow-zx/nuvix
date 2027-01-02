@@ -13,7 +13,6 @@
 #include <nuvix/page.h>
 #include <nuvix/printk.h>
 #include <nuvix/procfs.h>
-#include <nuvix/module.h>
 #include <nuvix/range.h>
 #include <nuvix/sched.h>
 #include <nuvix/spinlock.h>
@@ -346,8 +345,8 @@ static int buddyinfo_show(struct procfs_buf *buf, void *data)
     return procfs_putc(buf, '\n');
 }
 
-PROC_FILE_INIT(meminfo, 0444, meminfo_show);
-PROC_FILE_INIT(buddyinfo, 0444, buddyinfo_show);
+PROCFS_FILE("meminfo", 0444, meminfo_show);
+PROCFS_FILE("buddyinfo", 0444, buddyinfo_show);
 #endif
 
 static void buddy_release(struct range r)

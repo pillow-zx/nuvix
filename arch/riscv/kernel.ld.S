@@ -50,6 +50,9 @@ SECTIONS
         KEEP(*(SORT_BY_NAME(.init.[0-9][0-9].*)))
         KEEP(*(SORT_BY_NAME(.init.[0-9][0-9][0-9].*)))
         __module_init_end = .;
+        __procfs_entries_start = .;
+        KEEP(*(SORT_BY_NAME(.procfs_entries.*)))
+        __procfs_entries_end = .;
         . = ALIGN(PAGE_SIZE);
         __rodata_end = .;
     } : rodata

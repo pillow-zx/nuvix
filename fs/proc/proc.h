@@ -4,32 +4,36 @@
 #include <nuvix/fs.h>
 #include <nuvix/procfs.h>
 
-#define PROC_U64_DIGITS   20
-#define PROC_ROOT_INO     1ULL
-#define PROC_FIRST_INO    2ULL
-#define PROC_PID_INO_BASE (1ULL << 32)
+#define PROCFS_U64_DIGITS   20
+#define PROCFS_ROOT_INO     1ULL
+#define PROCFS_FIRST_INO    2ULL
+#define PROCFS_PID_INO_BASE (1ULL << 32)
+
+#define PROCFS_LINK(path_, ops)                                                \
+    __PROCFS_ENTRY("link", path_, .mode = S_IFLNK | 0777, .iops = (ops))
 
 struct pid;
+struct procfs_entry;
 struct procfs_pid_entry;
 
-struct proc_inode {
+struct procfs_inode {
     struct inode vfs_inode;
     struct procfs_entry *pde;
     struct pid *pid;
     const struct procfs_pid_entry *pid_entry;
 };
 
-static inline struct proc_inode *proc_i(struct inode *inode)
+static inline struct procfs_inode *procfs_i(struct inode *inode)
 {
-    return container_of(inode, struct proc_inode, vfs_inode);
+    return container_of(inode, struct procfs_inode, vfs_inode);
 }
 
-static inline uint64_t proc_pid_ino(int nr, uint16_t sub)
+static inline uint64_t procfs_pid_ino(int nr, uint16_t sub)
 {
-    return PROC_PID_INO_BASE | ((uint64_t)(uint32_t)nr << 16) | sub;
+    return PROCFS_PID_INO_BASE | ((uint64_t)(uint32_t)nr << 16) | sub;
 }
 
-static inline unsigned int proc_mode_dtype(umode_t mode)
+static inline unsigned int procfs_mode_dtype(umode_t mode)
 {
     if (S_ISDIR(mode))
         return DT_DIR;
@@ -40,11 +44,12 @@ static inline unsigned int proc_mode_dtype(umode_t mode)
 
 extern const struct inode_operations procfs_file_iops;
 
+pid_t procfs_parse_pid(const char *name);
 struct dentry *procfs_pid_lookup(struct inode *dir, struct dentry *dentry);
 void procfs_emit_pids(struct dirctx *ctx, loff_t base);
 
-int procfs_open(struct file *file, proc_show_fn show, void *data);
-ssize_t procfs_read(struct kiocb *iocb, struct kiov *iov);
-int procfs_release(struct file *file);
+int procfs_generic_open(struct file *file, procfs_show_fn show, void *data);
+ssize_t procfs_generic_read(struct kiocb *iocb, struct kiov *iov);
+int procfs_generic_release(struct file *file);
 
 #endif /* _NUVIX_FS_PROC_H */

@@ -1,6 +1,5 @@
 #include <nuvix/errno.h>
 #include <nuvix/math.h>
-#include <nuvix/module.h>
 #include <nuvix/proc.h>
 #include <nuvix/sched.h>
 #include <nuvix/string.h>
@@ -14,7 +13,7 @@ struct procfs_pid_entry {
     int (*show)(struct procfs_buf *buf, struct task *task);
 };
 
-static pid_t procfs_parse_pid(const char *name)
+pid_t procfs_parse_pid(const char *name)
 {
     pid_t nr = 0;
 
@@ -35,7 +34,7 @@ static bool procfs_pid_valid(struct inode *inode)
     bool valid;
 
     spin_lock(&proctree_lock);
-    valid = proc_i(inode)->pid->proc != NULL;
+    valid = procfs_i(inode)->pid->proc != NULL;
     spin_unlock(&proctree_lock);
     return valid;
 }
@@ -45,7 +44,7 @@ static bool procfs_pid_revalidate(struct dentry *dentry)
     return procfs_pid_valid(dentry->d_inode);
 }
 
-static const struct dentry_operations proc_pid_dops = {
+static const struct dentry_operations procfs_pid_dops = {
     .d_revalidate = procfs_pid_revalidate,
 };
 
@@ -115,10 +114,10 @@ static int status_show(struct procfs_buf *buf, struct task *task)
     return 0;
 }
 
-static int procfs_pid_show(struct procfs_buf *buf, void *data)
+static int procfs_pid_file_show(struct procfs_buf *buf, void *data)
 {
     struct inode *inode = data;
-    struct proc_inode *pi = proc_i(inode);
+    struct procfs_inode *pi = procfs_i(inode);
     struct task *task __free(task_put) = NULL;
 
     spin_lock(&proctree_lock);
@@ -133,16 +132,16 @@ static int procfs_pid_show(struct procfs_buf *buf, void *data)
     return pi->pid_entry->show(buf, task);
 }
 
-static int procfs_pid_open(struct file *file)
+static int procfs_pid_file_open(struct file *file)
 {
-    return procfs_open(file, procfs_pid_show, file->f_inode);
+    return procfs_generic_open(file, procfs_pid_file_show, file->f_inode);
 }
 
 static const struct file_operations procfs_pid_file_fops = {
-    .open = procfs_pid_open,
+    .open = procfs_pid_file_open,
     .llseek = generic_llseek,
-    .read = procfs_read,
-    .release = procfs_release,
+    .read = procfs_generic_read,
+    .release = procfs_generic_release,
 };
 
 static const struct procfs_pid_entry procfs_pid_entries[] = {
@@ -153,9 +152,10 @@ static const struct procfs_pid_entry procfs_pid_entries[] = {
     },
 };
 
-static struct dentry *procfs_pid_find(struct inode *dir, struct dentry *dentry)
+static struct dentry *procfs_pid_dir_lookup(struct inode *dir,
+                                            struct dentry *dentry)
 {
-    struct pid *pid = proc_i(dir)->pid;
+    struct pid *pid = procfs_i(dir)->pid;
 
     if (!procfs_pid_valid(dir))
         return ERR_PTR(-ENOENT);
@@ -168,24 +168,24 @@ static struct dentry *procfs_pid_find(struct inode *dir, struct dentry *dentry)
         inode = i_alloc(dir->i_sb);
         if (!inode)
             return ERR_PTR(-ENOMEM);
-        inode->i_ino = proc_pid_ino(pid->nr, (uint16_t)(i + 1));
+        inode->i_ino = procfs_pid_ino(pid->nr, (uint16_t)(i + 1));
         inode->i_mode = entry->mode;
         inode->i_nlink = S_ISDIR(entry->mode) ? 2 : 1;
         inode->i_ops = entry->iops ? entry->iops : &procfs_file_iops;
         inode->i_fops = entry->fops ? entry->fops : &procfs_pid_file_fops;
-        proc_i(inode)->pid = pid_get(pid);
-        proc_i(inode)->pid_entry = entry;
+        procfs_i(inode)->pid = pid_get(pid);
+        procfs_i(inode)->pid_entry = entry;
         dentry->d_inode = inode;
-        dentry->d_ops = &proc_pid_dops;
+        dentry->d_ops = &procfs_pid_dops;
         return dentry;
     }
     return ERR_PTR(-ENOENT);
 }
 
-static int procfs_pid_readdir(struct file *file, struct dirctx *ctx)
+static int procfs_pid_dir_readdir(struct file *file, struct dirctx *ctx)
 {
     struct inode *dir = file->f_inode;
-    struct pid *pid = proc_i(dir)->pid;
+    struct pid *pid = procfs_i(dir)->pid;
 
     if (!procfs_pid_valid(dir))
         return -ENOENT;
@@ -195,7 +195,7 @@ static int procfs_pid_readdir(struct file *file, struct dirctx *ctx)
         ++ctx->pos;
     }
     if (ctx->pos == 1) {
-        if (!dir_emit(ctx, "..", 2, 2, PROC_ROOT_INO, DT_DIR))
+        if (!dir_emit(ctx, "..", 2, 2, PROCFS_ROOT_INO, DT_DIR))
             return 0;
         ++ctx->pos;
     }
@@ -204,21 +204,21 @@ static int procfs_pid_readdir(struct file *file, struct dirctx *ctx)
         const struct procfs_pid_entry *entry = &procfs_pid_entries[i];
 
         if (!dir_emit(ctx, entry->name, strlen(entry->name), ctx->pos + 1,
-                      proc_pid_ino(pid->nr, (uint16_t)(i + 1)),
-                      proc_mode_dtype(entry->mode)))
+                      procfs_pid_ino(pid->nr, (uint16_t)(i + 1)),
+                      procfs_mode_dtype(entry->mode)))
             return 0;
         ++ctx->pos;
     }
     return 0;
 }
 
-static const struct file_operations procfs_pid_fops = {
+static const struct file_operations procfs_pid_dir_fops = {
     .llseek = generic_llseek,
-    .readdir = procfs_pid_readdir,
+    .readdir = procfs_pid_dir_readdir,
 };
 
-static const struct inode_operations procfs_pid_iops = {
-    .lookup = procfs_pid_find,
+static const struct inode_operations procfs_pid_dir_iops = {
+    .lookup = procfs_pid_dir_lookup,
     .getattr = simple_getattr,
 };
 
@@ -239,21 +239,21 @@ struct dentry *procfs_pid_lookup(struct inode *dir, struct dentry *dentry)
     inode = i_alloc(dir->i_sb);
     if (!inode)
         return ERR_PTR(-ENOMEM);
-    inode->i_ino = proc_pid_ino(nr, 0);
+    inode->i_ino = procfs_pid_ino(nr, 0);
     inode->i_mode = S_IFDIR | 0555;
     inode->i_nlink = 2;
-    inode->i_ops = &procfs_pid_iops;
-    inode->i_fops = &procfs_pid_fops;
-    proc_i(inode)->pid = move(pid);
+    inode->i_ops = &procfs_pid_dir_iops;
+    inode->i_fops = &procfs_pid_dir_fops;
+    procfs_i(inode)->pid = move(pid);
     dentry->d_inode = inode;
-    dentry->d_ops = &proc_pid_dops;
+    dentry->d_ops = &procfs_pid_dops;
     return dentry;
 }
 
 static int procfs_format_pid(char *buf, pid_t nr)
 {
     int len = 0;
-    char tmp[PROC_U64_DIGITS];
+    char tmp[PROCFS_U64_DIGITS];
     unsigned int val = (unsigned int)nr;
 
     do {
@@ -269,7 +269,7 @@ static int procfs_format_pid(char *buf, pid_t nr)
 void procfs_emit_pids(struct dirctx *ctx, loff_t base)
 {
     while (ctx->pos < base + PID_MAX) {
-        char name[PROC_U64_DIGITS + 1];
+        char name[PROCFS_U64_DIGITS + 1];
         struct pid *pid;
         pid_t nr;
         int len;
@@ -284,7 +284,7 @@ void procfs_emit_pids(struct dirctx *ctx, loff_t base)
             break;
         }
         len = procfs_format_pid(name, nr);
-        if (!dir_emit(ctx, name, len, base + nr + 1, proc_pid_ino(nr, 0),
+        if (!dir_emit(ctx, name, len, base + nr + 1, procfs_pid_ino(nr, 0),
                       DT_DIR))
             break;
         ctx->pos = base + nr + 1;
@@ -294,7 +294,7 @@ void procfs_emit_pids(struct dirctx *ctx, loff_t base)
 static ssize_t procfs_self_readlink(struct inode *inode, char *buf, size_t size)
 {
     pid_t nr = proc_pid(current->proc);
-    char name[PROC_U64_DIGITS + 1];
+    char name[PROCFS_U64_DIGITS + 1];
     size_t len;
 
     (void)inode;
@@ -311,9 +311,4 @@ static const struct inode_operations procfs_self_iops = {
     .readlink = procfs_self_readlink,
 };
 
-static int procfs_self_init(void)
-{
-    return procfs_symlink("self", NULL, &procfs_self_iops, NULL) ? 0 : -ENOMEM;
-}
-
-MODULE_INIT(procfs_self_init, MODULE_ORDER_PROC_ENTRY);
+PROCFS_LINK("self", &procfs_self_iops);

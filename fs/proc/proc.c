@@ -5,12 +5,15 @@
 #include <nuvix/macro.h>
 #include <nuvix/module.h>
 #include <nuvix/pid.h>
-#include <nuvix/spinlock.h>
+#include <nuvix/printk.h>
 #include <nuvix/string.h>
 #include <nuvix/vfs.h>
 #include "proc.h"
 
-#define PROC_SUPER_MAGIC 0x9fa0
+#define PROCFS_SUPER_MAGIC 0x9fa0
+
+extern const struct procfs_spec __procfs_entries_start[],
+    __procfs_entries_end[];
 
 struct procfs_entry {
     uint64_t ino;
@@ -20,8 +23,7 @@ struct procfs_entry {
     struct list_head children;
     const struct inode_operations *iops;
     const struct file_operations *fops;
-    proc_show_fn show;
-    void *data;
+    const struct procfs_spec *spec;
     char name[];
 };
 
@@ -33,11 +35,10 @@ const struct inode_operations procfs_file_iops = {
     .getattr = simple_getattr,
 };
 
-static DEFINE_SPINLOCK(procfs_lock);
-static uint64_t proc_nextino = PROC_FIRST_INO;
+static uint64_t procfs_nextino = PROCFS_FIRST_INO;
 
 static struct procfs_entry procfs_root = {
-    .ino = PROC_ROOT_INO,
+    .ino = PROCFS_ROOT_INO,
     .mode = S_IFDIR | 0555,
     .children = LIST_INIT_HEAD(procfs_root.children),
     .iops = &procfs_dir_iops,
@@ -46,128 +47,107 @@ static struct procfs_entry procfs_root = {
 
 static int procfs_file_open(struct file *file)
 {
-    struct procfs_entry *pde = proc_i(file->f_inode)->pde;
+    struct procfs_entry *pde = procfs_i(file->f_inode)->pde;
 
-    return procfs_open(file, pde->show, pde->data);
+    return procfs_generic_open(file, pde->spec->show, pde->spec->data);
 }
 
 static const struct file_operations procfs_file_fops = {
     .open = procfs_file_open,
     .llseek = generic_llseek,
-    .read = procfs_read,
-    .release = procfs_release,
+    .read = procfs_generic_read,
+    .release = procfs_generic_release,
 };
 
-static bool procfs_valid_name(const char *name)
+static struct procfs_entry *procfs_entry_find(struct procfs_entry *parent,
+                                              const char *name)
 {
-    if (!name || !name[0])
-        return false;
-    if (!strcmp(name, ".") || !strcmp(name, ".."))
-        return false;
-    for (const char *p = name; *p; ++p) {
-        if (*p == '/')
-            return false;
+    struct procfs_entry *entry;
+
+    list_for_each_entry (entry, &parent->children, sibling) {
+        if (!strcmp(entry->name, name))
+            return entry;
     }
-    return true;
+    return NULL;
 }
 
-static struct procfs_entry *procfs_alloc_entry(const char *name, umode_t mode)
+static struct procfs_entry *procfs_entry_add(struct procfs_entry *parent,
+                                             const char *name, size_t len,
+                                             const struct procfs_spec *spec)
 {
-    struct procfs_entry *pde;
-    size_t namelen;
+    struct procfs_entry *entry;
 
-    if (!procfs_valid_name(name))
-        return NULL;
-    namelen = strlen(name);
-    if (namelen > VFS_NAME_MAX)
-        return NULL;
+    if (procfs_nextino >= PROCFS_PID_INO_BASE)
+        return ERR_PTR(-EOVERFLOW);
+    entry = kmalloc(sizeof(*entry) + len + 1, ALLOC_WAIT | ALLOC_ZERO);
+    if (!entry)
+        return ERR_PTR(-ENOMEM);
 
-    pde = kmalloc(sizeof(*pde) + namelen + 1, ALLOC_NOWAIT | ALLOC_ZERO);
-    if (!pde)
-        return NULL;
-    pde->mode = mode;
-    INIT_LIST_HEAD(&pde->sibling);
-    INIT_LIST_HEAD(&pde->children);
-    memcpy(pde->name, name, namelen + 1);
-    return pde;
+    entry->ino = procfs_nextino++;
+    entry->parent = parent;
+    entry->spec = spec;
+    entry->mode = spec ? spec->mode : S_IFDIR | 0555;
+    memcpy(entry->name, name, len + 1);
+    INIT_LIST_HEAD(&entry->children);
+    if (!spec) {
+        entry->iops = &procfs_dir_iops;
+        entry->fops = &procfs_dir_fops;
+    } else if (S_ISLNK(spec->mode)) {
+        entry->iops = spec->iops;
+    } else {
+        entry->iops = &procfs_file_iops;
+        entry->fops = &procfs_file_fops;
+    }
+    list_add_tail(&entry->sibling, &parent->children);
+    return entry;
 }
 
-static struct procfs_entry *procfs_insert_entry(struct procfs_entry *parent,
-                                                struct procfs_entry *pde)
+static int procfs_entry_register(const struct procfs_spec *spec)
 {
-    struct procfs_entry *cur;
+    struct procfs_entry *parent = &procfs_root;
+    const char *path = spec->path;
+    char name[VFS_NAME_MAX + 1];
 
-    spin_lock(&procfs_lock);
-    parent = parent ? parent : &procfs_root;
-    if (!S_ISDIR(parent->mode) || proc_nextino >= PROC_PID_INO_BASE) {
-        spin_unlock(&procfs_lock);
-        kfree(pde);
-        return NULL;
-    }
-    list_for_each_entry (cur, &parent->children, sibling) {
-        if (!strcmp(cur->name, pde->name)) {
-            spin_unlock(&procfs_lock);
-            kfree(pde);
-            return NULL;
+    if (strlen(path) >= PATH_MAX)
+        return -ENAMETOOLONG;
+    for (;;) {
+        const char *slash = strchr(path, '/');
+        size_t len = slash ? (size_t)(slash - path) : strlen(path);
+        struct procfs_entry *entry;
+
+        if (!len)
+            return -EINVAL;
+        if (len > VFS_NAME_MAX)
+            return -ENAMETOOLONG;
+        memcpy(name, path, len);
+        name[len] = '\0';
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            return -EINVAL;
+        if (parent == &procfs_root && procfs_parse_pid(name))
+            return -EINVAL;
+
+        entry = procfs_entry_find(parent, name);
+        if (!entry) {
+            entry = procfs_entry_add(parent, name, len, slash ? NULL : spec);
+            if (IS_ERR(entry))
+                return PTR_ERR(entry);
+        } else if (!slash) {
+            return -EEXIST;
         }
+        if (!slash)
+            return 0;
+        if (!S_ISDIR(entry->mode))
+            return -ENOTDIR;
+        parent = entry;
+        path = slash + 1;
     }
-    pde->ino = proc_nextino++;
-    pde->parent = parent;
-    list_add_tail(&pde->sibling, &parent->children);
-    spin_unlock(&procfs_lock);
-    return pde;
 }
 
-struct procfs_entry *procfs_create(const char *name, umode_t mode,
-                                   struct procfs_entry *parent,
-                                   proc_show_fn show, void *data)
+static struct dentry *procfs_dir_lookup(struct inode *dir,
+                                        struct dentry *dentry)
 {
-    umode_t perms = (mode & 0777) ? (mode & 0777) : 0444;
-    struct procfs_entry *pde;
-
-    if (!show)
-        return NULL;
-    pde = procfs_alloc_entry(name, S_IFREG | perms);
-    if (!pde)
-        return NULL;
-    pde->iops = &procfs_file_iops;
-    pde->fops = &procfs_file_fops;
-    pde->show = show;
-    pde->data = data;
-    return procfs_insert_entry(parent, pde);
-}
-
-struct procfs_entry *procfs_symlink(const char *name,
-                                    struct procfs_entry *parent,
-                                    const struct inode_operations *iops,
-                                    void *data)
-{
-    struct procfs_entry *pde;
-
-    if (!iops)
-        return NULL;
-    pde = procfs_alloc_entry(name, S_IFLNK | 0777);
-    if (!pde)
-        return NULL;
-    pde->iops = iops;
-    pde->data = data;
-    return procfs_insert_entry(parent, pde);
-}
-
-static struct dentry *procfs_lookup(struct inode *dir, struct dentry *dentry)
-{
-    struct procfs_entry *parent = proc_i(dir)->pde;
-    struct procfs_entry *found = NULL;
-    struct procfs_entry *cur;
-
-    spin_lock(&procfs_lock);
-    list_for_each_entry (cur, &parent->children, sibling) {
-        if (!strcmp(cur->name, dentry->d_name)) {
-            found = cur;
-            break;
-        }
-    }
-    spin_unlock(&procfs_lock);
+    struct procfs_entry *parent = procfs_i(dir)->pde;
+    struct procfs_entry *found = procfs_entry_find(parent, dentry->d_name);
 
     if (found) {
         struct inode *inode = i_alloc(dir->i_sb);
@@ -179,7 +159,7 @@ static struct dentry *procfs_lookup(struct inode *dir, struct dentry *dentry)
         inode->i_nlink = S_ISDIR(found->mode) ? 2 : 1;
         inode->i_ops = found->iops;
         inode->i_fops = found->fops;
-        proc_i(inode)->pde = found;
+        procfs_i(inode)->pde = found;
         dentry->d_inode = inode;
         return dentry;
     }
@@ -189,11 +169,13 @@ static struct dentry *procfs_lookup(struct inode *dir, struct dentry *dentry)
     return ERR_PTR(-ENOENT);
 }
 
-static int proc_readdir(struct file *file, struct dirctx *ctx)
+static int procfs_dir_readdir(struct file *file, struct dirctx *ctx)
 {
     struct inode *dir = file->f_inode;
-    struct procfs_entry *parent = proc_i(dir)->pde;
-    uint64_t parent_ino = parent->parent ? parent->parent->ino : PROC_ROOT_INO;
+    struct procfs_entry *parent = procfs_i(dir)->pde;
+    struct procfs_entry *entry;
+    uint64_t parent_ino =
+        parent->parent ? parent->parent->ino : PROCFS_ROOT_INO;
 
     if (ctx->pos == 0) {
         if (!dir_emit(ctx, ".", 1, 1, dir->i_ino, DT_DIR))
@@ -206,51 +188,37 @@ static int proc_readdir(struct file *file, struct dirctx *ctx)
         ++ctx->pos;
     }
 
-    while ((uint64_t)ctx->pos < PROC_PID_INO_BASE) {
-        struct procfs_entry *found = NULL;
-        struct procfs_entry *cur;
-        bool ok;
-
-        spin_lock(&procfs_lock);
-        list_for_each_entry (cur, &parent->children, sibling) {
-            if (cur->ino >= (uint64_t)ctx->pos) {
-                found = cur;
-                break;
-            }
-        }
-        spin_unlock(&procfs_lock);
-
-        if (!found) {
-            if (parent == &procfs_root)
-                ctx->pos = (loff_t)PROC_PID_INO_BASE;
-            break;
-        }
-        ok = dir_emit(ctx, found->name, strlen(found->name),
-                      (loff_t)(found->ino + 1), found->ino,
-                      proc_mode_dtype(found->mode));
-        if (!ok)
+    list_for_each_entry (entry, &parent->children, sibling) {
+        if (entry->ino < (uint64_t)ctx->pos)
+            continue;
+        if (!dir_emit(ctx, entry->name, strlen(entry->name),
+                      (loff_t)(entry->ino + 1), entry->ino,
+                      procfs_mode_dtype(entry->mode)))
             return 0;
-        ctx->pos = (loff_t)(found->ino + 1);
+        ctx->pos = (loff_t)entry->ino + 1;
     }
 
-    if (parent == &procfs_root)
-        procfs_emit_pids(ctx, (loff_t)PROC_PID_INO_BASE);
+    if (parent == &procfs_root) {
+        if ((uint64_t)ctx->pos < PROCFS_PID_INO_BASE)
+            ctx->pos = (loff_t)PROCFS_PID_INO_BASE;
+        procfs_emit_pids(ctx, (loff_t)PROCFS_PID_INO_BASE);
+    }
     return 0;
 }
 
 static const struct file_operations procfs_dir_fops = {
     .llseek = generic_llseek,
-    .readdir = proc_readdir,
+    .readdir = procfs_dir_readdir,
 };
 
 static const struct inode_operations procfs_dir_iops = {
-    .lookup = procfs_lookup,
+    .lookup = procfs_dir_lookup,
     .getattr = simple_getattr,
 };
 
-static struct inode *proc_alloc_inode(struct super_block *sb)
+static struct inode *procfs_alloc_inode(struct super_block *sb)
 {
-    struct proc_inode *pi = kmalloc(sizeof(*pi), ALLOC_WAIT | ALLOC_ZERO);
+    struct procfs_inode *pi = kmalloc(sizeof(*pi), ALLOC_WAIT | ALLOC_ZERO);
 
     (void)sb;
     if (!pi)
@@ -258,28 +226,28 @@ static struct inode *proc_alloc_inode(struct super_block *sb)
     return &pi->vfs_inode;
 }
 
-static void proc_destroy_inode(struct inode *inode)
+static void procfs_destroy_inode(struct inode *inode)
 {
-    struct proc_inode *pi = proc_i(inode);
+    struct procfs_inode *pi = procfs_i(inode);
 
     pid_put(pi->pid);
     kfree(pi);
 }
 
-static const struct super_operations proc_sops = {
-    .alloc_inode = proc_alloc_inode,
-    .destroy_inode = proc_destroy_inode,
+static const struct super_operations procfs_sops = {
+    .alloc_inode = procfs_alloc_inode,
+    .destroy_inode = procfs_destroy_inode,
     .statfs = simple_statfs,
 };
 
-static int procfs_sb_open(struct super_block *sb, unsigned int flags)
+static int procfs_open(struct super_block *sb, unsigned int flags)
 {
     struct inode *dir __free(iput) = NULL;
     struct dentry *root;
 
     (void)flags;
-    sb->s_magic = PROC_SUPER_MAGIC;
-    sb->s_ops = &proc_sops;
+    sb->s_magic = PROCFS_SUPER_MAGIC;
+    sb->s_ops = &procfs_sops;
     sb->s_flags |= SB_RDONLY;
     dir = i_alloc(sb);
     if (!dir)
@@ -288,27 +256,42 @@ static int procfs_sb_open(struct super_block *sb, unsigned int flags)
     if (IS_ERR(root))
         return PTR_ERR(root);
 
-    dir->i_ino = PROC_ROOT_INO;
+    dir->i_ino = PROCFS_ROOT_INO;
     dir->i_mode = S_IFDIR | 0555;
     dir->i_nlink = 2;
     dir->i_ops = &procfs_dir_iops;
     dir->i_fops = &procfs_dir_fops;
-    proc_i(dir)->pde = &procfs_root;
+    procfs_i(dir)->pde = &procfs_root;
     root->d_inode = move(dir);
     sb->s_root = root;
     return 0;
 }
 
-static void procfs_sb_close(struct super_block *sb)
+static void procfs_close(struct super_block *sb)
 {
     (void)sb;
+}
+
+static int procfs_init(void)
+{
+    for (const struct procfs_spec *spec = __procfs_entries_start;
+         spec < __procfs_entries_end; ++spec) {
+        int ret = procfs_entry_register(spec);
+
+        if (ret) {
+            pr_err("procfs: failed to register %s (%d)\n", spec->path, ret);
+            return ret;
+        }
+    }
+    return 0;
 }
 
 static struct file_system_type proc_type = {
     .name = "proc",
     .nodev = true,
-    .open = procfs_sb_open,
-    .close = procfs_sb_close,
+    .init = procfs_init,
+    .open = procfs_open,
+    .close = procfs_close,
 };
 
 MODULE_FILESYSTEM_INIT(proc);

@@ -17,7 +17,6 @@
 #define MODULE_ORDER_MAPPING    20
 #define MODULE_ORDER_FUTEX      30
 #define MODULE_ORDER_FILESYSTEM 40
-#define MODULE_ORDER_PROC_ENTRY 41
 #define MODULE_ORDER_PLATFORM   50
 #define MODULE_ORDER_VIRTIO     51
 #define MODULE_ORDER_RTC        52
@@ -54,20 +53,8 @@ struct module_initcall {
 #define MODULE_FILESYSTEM_INIT(name)                                           \
     static __always_inline int name##_init(void)                               \
     {                                                                          \
-        vfs_register(&name##_type);                                            \
-        return 0;                                                              \
+        return vfs_register(&name##_type);                                     \
     }                                                                          \
     MODULE_INIT(name##_init, MODULE_ORDER_FILESYSTEM)
-
-#ifdef CONFIG_PROC_FS
-#define PROC_FILE_INIT(fname, perm, fn)                                        \
-    static int __proc_##fname##_init(void)                                     \
-    {                                                                          \
-        return procfs_create(#fname, (perm), NULL, (fn), NULL) ? 0 : -ENOMEM;  \
-    }                                                                          \
-    MODULE_INIT(__proc_##fname##_init, MODULE_ORDER_PROC_ENTRY)
-#else
-#define PROC_FILE_INIT(fname, perm, show_fn) struct __proc_##fname##_unused
-#endif
 
 #endif /* _NUVIX_MODULE_H */

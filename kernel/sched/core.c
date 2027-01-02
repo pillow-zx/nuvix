@@ -7,7 +7,6 @@
 #include <nuvix/pmap.h>
 #include <nuvix/proc.h>
 #include <nuvix/procfs.h>
-#include <nuvix/module.h>
 #include <nuvix/syscall.h>
 #include <nuvix/uaccess.h>
 #include <asm/trap.h>
@@ -49,7 +48,7 @@ static int stat_show(struct procfs_buf *buf, void *data)
     return 0;
 }
 
-PROC_FILE_INIT(stat, 0444, stat_show);
+PROCFS_FILE("stat", 0444, stat_show);
 #endif
 
 #ifdef CONFIG_SMP
