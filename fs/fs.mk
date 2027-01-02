@@ -23,6 +23,7 @@ obj-$(CONFIG_EXT2_FS) += fs/ext2/namei.c
 obj-$(CONFIG_PROC_FS) += fs/proc/proc.c
 obj-$(CONFIG_PROC_FS) += fs/proc/base.c
 obj-$(CONFIG_PROC_FS) += fs/proc/pid.c
+obj-$(CONFIG_PROC_FS) += fs/proc/info.c
 obj-$(CONFIG_PROC_FS) += fs/proc/cmdline.c
 obj-$(CONFIG_PROC_FS) += fs/proc/mounts.c
 

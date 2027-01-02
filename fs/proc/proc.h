@@ -13,6 +13,7 @@
     __PROCFS_ENTRY("link", path_, .mode = S_IFLNK | 0777, .iops = (ops))
 
 struct pid;
+struct task;
 struct procfs_entry;
 struct procfs_pid_entry;
 
@@ -47,6 +48,10 @@ extern const struct inode_operations procfs_file_iops;
 pid_t procfs_parse_pid(const char *name);
 struct dentry *procfs_pid_lookup(struct inode *dir, struct dentry *dentry);
 void procfs_emit_pids(struct dirctx *ctx, loff_t base);
+
+int procfs_pid_status(struct procfs_buf *buf, struct task *task);
+int procfs_pid_comm(struct procfs_buf *buf, struct task *task);
+int procfs_pid_limits(struct procfs_buf *buf, struct task *task);
 
 int procfs_generic_open(struct file *file, procfs_show_fn show, void *data);
 ssize_t procfs_generic_read(struct kiocb *iocb, struct kiov *iov);

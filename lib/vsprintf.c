@@ -1,10 +1,12 @@
 #include <nuvix/ctypes.h>
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
+#include <nuvix/string.h>
 
 #define FMT_ALT   (1U << 0)
 #define FMT_ZERO  (1U << 1)
 #define FMT_UPPER (1U << 2)
+#define FMT_LEFT  (1U << 3)
 
 enum fmt_length {
     FMT_INT,
@@ -61,11 +63,15 @@ static void parse_spec(const char **fmtp, struct fmt_spec *spec)
     for (;; ++fmt) {
         if (*fmt == '#')
             spec->flags |= FMT_ALT;
+        else if (*fmt == '-')
+            spec->flags |= FMT_LEFT;
         else if (*fmt == '0')
             spec->flags |= FMT_ZERO;
         else
             break;
     }
+    if (spec->flags & FMT_LEFT)
+        spec->flags &= ~FMT_ZERO;
     while (*fmt >= '0' && *fmt <= '9') {
         spec->width = spec->width * 10 + (unsigned int)(*fmt - '0');
         ++fmt;
@@ -113,18 +119,16 @@ static unsigned long long arg_unsigned(va_list *args, enum fmt_length length)
     }
 }
 
-static void format_string(struct fmt_buf *out, const char *s,
-                          unsigned int width)
+static void format_text(struct fmt_buf *out, const char *s, size_t len,
+                        const struct fmt_spec *spec)
 {
-    size_t slen = 0;
+    unsigned int pad = spec->width > len ? spec->width - len : 0;
 
-    if (!s)
-        s = "(null)";
-    while (s[slen])
-        ++slen;
-    if (width > slen)
-        buf_pad(out, ' ', width - (unsigned int)slen);
-    buf_puts(out, s, slen);
+    if (!(spec->flags & FMT_LEFT))
+        buf_pad(out, ' ', pad);
+    buf_puts(out, s, len);
+    if (spec->flags & FMT_LEFT)
+        buf_pad(out, ' ', pad);
 }
 
 static void format_number(struct fmt_buf *out, unsigned long long value,
@@ -156,12 +160,14 @@ static void format_number(struct fmt_buf *out, unsigned long long value,
     if (spec->width > prefix_len + num_len)
         pad_len = spec->width - (prefix_len + num_len);
 
-    if (!(spec->flags & FMT_ZERO))
+    if (!(spec->flags & (FMT_ZERO | FMT_LEFT)))
         buf_pad(out, ' ', pad_len);
     buf_puts(out, prefix, prefix_len);
     if (spec->flags & FMT_ZERO)
         buf_pad(out, '0', pad_len);
     buf_puts(out, p, num_len);
+    if (spec->flags & FMT_LEFT)
+        buf_pad(out, ' ', pad_len);
 }
 
 int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
@@ -183,14 +189,20 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
         case '%':
             buf_putc(&out, '%');
             break;
-        case 'c':
-            if (spec.width > 1)
-                buf_pad(&out, ' ', spec.width - 1);
-            buf_putc(&out, (char)va_arg(ap, int));
+        case 'c': {
+            char c = (char)va_arg(ap, int);
+
+            format_text(&out, &c, 1, &spec);
             break;
-        case 's':
-            format_string(&out, va_arg(ap, const char *), spec.width);
+        }
+        case 's': {
+            const char *s = va_arg(ap, const char *);
+
+            if (!s)
+                s = "(null)";
+            format_text(&out, s, strlen(s), &spec);
             break;
+        }
         case 'd': {
             long long value = arg_signed(&ap, spec.length);
             unsigned long long magnitude = (unsigned long long)value;

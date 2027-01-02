@@ -48,72 +48,6 @@ static const struct dentry_operations procfs_pid_dops = {
     .d_revalidate = procfs_pid_revalidate,
 };
 
-static const char *procfs_task_state(struct task *task)
-{
-    switch (READ_ONCE(task->state)) {
-    case TASK_INTERRUPTIBLE:
-        return "S (sleeping)";
-    case TASK_UNINTERRUPTIBLE:
-    case TASK_KILLABLE:
-        return "D (disk sleep)";
-    case TASK_STOPPED:
-        return "T (stopped)";
-    case TASK_ZOMBIE:
-        return "Z (zombie)";
-    default:
-        return "R (running)";
-    }
-}
-
-static void procfs_task_name(struct task *task, char *out)
-{
-    spin_lock(&task->lock);
-    for (const char *name = task->name; *name; ++name) {
-        if (*name == '\n' || *name == '\\')
-            *out++ = '\\';
-        *out++ = *name == '\n' ? 'n' : *name;
-    }
-    spin_unlock(&task->lock);
-    *out = '\0';
-}
-
-static struct task *procfs_state_task(struct task *leader)
-{
-    struct proc *proc = leader->proc;
-    struct task *task = leader;
-    struct task *thread;
-
-    spin_lock(&proc->lock);
-    if (list_empty(&leader->thread) ||
-        READ_ONCE(leader->state) == TASK_ZOMBIE) {
-        for_each_thread (proc, thread) {
-            if (READ_ONCE(thread->state) != TASK_ZOMBIE) {
-                task = thread;
-                break;
-            }
-        }
-    }
-    task_get(task);
-    spin_unlock(&proc->lock);
-    return task;
-}
-
-static int status_show(struct procfs_buf *buf, struct task *task)
-{
-    struct task *state_task __free(task_put) = procfs_state_task(task);
-    char name[2 * TASK_NAME_LEN];
-    pid_t nr = proc_pid(task->proc);
-
-    if (!nr)
-        return -ESRCH;
-    procfs_task_name(task, name);
-    procfs_printf(buf, "Name:\t%s\n", name);
-    procfs_printf(buf, "State:\t%s\n", procfs_task_state(state_task));
-    procfs_printf(buf, "Pid:\t%d\n", nr);
-    procfs_printf(buf, "PPid:\t%d\n", proc_ppid(task->proc));
-    return 0;
-}
-
 static int procfs_pid_file_show(struct procfs_buf *buf, void *data)
 {
     struct inode *inode = data;
@@ -144,12 +78,13 @@ static const struct file_operations procfs_pid_file_fops = {
     .release = procfs_generic_release,
 };
 
+#define PROCFS_PID_FILE(fname, perm, fn)                                       \
+    {.name = (fname), .mode = S_IFREG | (perm), .show = (fn)}
+
 static const struct procfs_pid_entry procfs_pid_entries[] = {
-    {
-        .name = "status",
-        .mode = S_IFREG | 0444,
-        .show = status_show,
-    },
+    PROCFS_PID_FILE("status", 0444, procfs_pid_status),
+    PROCFS_PID_FILE("comm", 0444, procfs_pid_comm),
+    PROCFS_PID_FILE("limits", 0444, procfs_pid_limits),
 };
 
 static struct dentry *procfs_pid_dir_lookup(struct inode *dir,
