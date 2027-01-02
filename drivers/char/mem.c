@@ -100,4 +100,4 @@ static int mem_init(void)
     return 0;
 }
 
-MODULE_INIT(mem_init, 86);
+MODULE_INIT(mem_init, MODULE_ORDER_LATE);

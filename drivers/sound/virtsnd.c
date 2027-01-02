@@ -517,4 +517,4 @@ static struct virtio_driver virtsnd_driver = {
     .device_id = VIRTIO_ID_SOUND,
 };
 
-MODULE_DRIVER_INIT(virtsnd, 83);
+MODULE_DRIVER_INIT(virtsnd);

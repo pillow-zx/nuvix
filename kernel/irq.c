@@ -90,4 +90,4 @@ static int irq_init(void)
     nr_sources = nr_irqs;
     return 0;
 }
-EARLY_INIT(irq_init, 30);
+EARLY_INIT(irq_init, EARLY_ORDER_IRQ);

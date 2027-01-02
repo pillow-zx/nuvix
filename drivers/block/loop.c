@@ -335,4 +335,4 @@ static int loop_init(void)
     return 0;
 }
 
-MODULE_INIT(loop_init, 86);
+MODULE_INIT(loop_init, MODULE_ORDER_LATE);

@@ -311,4 +311,4 @@ static struct file_system_type proc_type = {
     .close = procfs_sb_close,
 };
 
-MODULE_FILESYSTEM_INIT(proc, 80);
+MODULE_FILESYSTEM_INIT(proc);

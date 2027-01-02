@@ -27,7 +27,7 @@ static int sigret_init(void)
     ksigret = page_to_phys(page);
     return 0;
 }
-MODULE_INIT(sigret_init, 30);
+EARLY_INIT(sigret_init, EARLY_ORDER_ARCH);
 
 void arch_ktask_init(struct task_context *ctx, int (*fn)(void *), void *arg)
 {

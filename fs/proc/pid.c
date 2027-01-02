@@ -316,4 +316,4 @@ static int procfs_self_init(void)
     return procfs_symlink("self", NULL, &procfs_self_iops, NULL) ? 0 : -ENOMEM;
 }
 
-MODULE_INIT(procfs_self_init, PROC_INIT_ORDER);
+MODULE_INIT(procfs_self_init, MODULE_ORDER_PROC_ENTRY);

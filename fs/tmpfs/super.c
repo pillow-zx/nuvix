@@ -153,4 +153,4 @@ static struct file_system_type tmpfs_type = {
     .close = tmpfs_close,
 };
 
-MODULE_FILESYSTEM_INIT(tmpfs, 80);
+MODULE_FILESYSTEM_INIT(tmpfs);

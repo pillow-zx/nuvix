@@ -248,7 +248,7 @@ static int realtime_init(void)
     rt_base_ticks = time_read();
     return 0;
 }
-MODULE_INIT(realtime_init, 80);
+MODULE_INIT(realtime_init, MODULE_ORDER_REALTIME);
 #else
 int time_get_realtime(struct timespec64 *ts)
 {
@@ -320,7 +320,7 @@ static int time_init(void)
     pr_info("clock: timebase=%u Hz\n", timebase_frequency);
     return 0;
 }
-EARLY_INIT(time_init, 40);
+EARLY_INIT(time_init, EARLY_ORDER_TIME);
 
 #ifdef CONFIG_PROC_FS
 static int uptime_show(struct procfs_buf *buf, void *data)

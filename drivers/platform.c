@@ -132,4 +132,4 @@ static int platform_init(void)
     return node == -FDT_ERR_NOTFOUND ? 0 : -EINVAL;
 }
 
-MODULE_INIT(platform_init, 70);
+MODULE_INIT(platform_init, MODULE_ORDER_PLATFORM);

@@ -73,4 +73,4 @@ static int goldfish_rtc_init(void)
     return node == -FDT_ERR_NOTFOUND ? 0 : -EINVAL;
 }
 
-MODULE_INIT(goldfish_rtc_init, 72);
+MODULE_INIT(goldfish_rtc_init, MODULE_ORDER_RTC);

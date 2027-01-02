@@ -229,4 +229,4 @@ static struct virtio_driver virtinput_driver = {
     .device_id = VIRTIO_ID_INPUT,
 };
 
-MODULE_DRIVER_INIT(virtinput, 84);
+MODULE_DRIVER_INIT(virtinput);

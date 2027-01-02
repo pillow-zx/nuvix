@@ -467,4 +467,4 @@ static struct virtio_driver virtblk_driver = {
     .features = VIRTIO_BLK_F_SIZE_MAX | VIRTIO_BLK_F_SEG_MAX | VIRTIO_BLK_F_RO,
 };
 
-MODULE_DRIVER_INIT(virtblk, 81);
+MODULE_DRIVER_INIT(virtblk);

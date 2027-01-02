@@ -312,4 +312,4 @@ static struct virtio_driver virtnet_driver = {
     .features = VIRTIO_NET_F_MAC,
 };
 
-MODULE_DRIVER_INIT(virtnet, 81);
+MODULE_DRIVER_INIT(virtnet);

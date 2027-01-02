@@ -34,7 +34,7 @@ static int zero_page_init(void)
     kzero = page_to_phys(page);
     return 0;
 }
-MODULE_INIT(zero_page_init, 30);
+EARLY_INIT(zero_page_init, EARLY_ORDER_MM);
 
 static inline loff_t vma_offset(const struct vm_struct *vma, vaddr_t addr)
 {

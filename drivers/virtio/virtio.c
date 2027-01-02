@@ -373,4 +373,4 @@ static int virtio_mmio_init(void)
     return node == -FDT_ERR_NOTFOUND ? 0 : -EINVAL;
 }
 
-MODULE_INIT(virtio_mmio_init, 71);
+MODULE_INIT(virtio_mmio_init, MODULE_ORDER_VIRTIO);

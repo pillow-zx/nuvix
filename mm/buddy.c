@@ -408,4 +408,4 @@ static int buddy_init(void)
     buddy_dump();
     return 0;
 }
-EARLY_INIT(buddy_init, 10);
+EARLY_INIT(buddy_init, EARLY_ORDER_BUDDY);

@@ -309,4 +309,4 @@ static int timers_init(void)
     }
     return 0;
 }
-EARLY_INIT(timers_init, 50);
+EARLY_INIT(timers_init, EARLY_ORDER_TIMER);

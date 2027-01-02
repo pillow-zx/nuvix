@@ -65,4 +65,4 @@ static struct file_system_type devtmpfs_type = {
     .close = tmpfs_close,
 };
 
-MODULE_FILESYSTEM_INIT(devtmpfs, 80);
+MODULE_FILESYSTEM_INIT(devtmpfs);

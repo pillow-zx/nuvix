@@ -474,4 +474,4 @@ static struct virtio_driver virtgpu_driver = {
     .device_id = VIRTIO_ID_GPU,
 };
 
-MODULE_DRIVER_INIT(virtgpu, 84);
+MODULE_DRIVER_INIT(virtgpu);

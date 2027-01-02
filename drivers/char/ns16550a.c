@@ -421,4 +421,4 @@ static struct platform_driver ns16550a_driver = {
     .ids = ns16550a_ids,
 };
 
-MODULE_DRIVER_INIT(ns16550a, 80);
+MODULE_DRIVER_INIT(ns16550a);

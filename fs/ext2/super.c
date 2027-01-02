@@ -150,4 +150,4 @@ static struct file_system_type ext2_type = {
     .close = ext2_close,
 };
 
-MODULE_FILESYSTEM_INIT(ext2, 80);
+MODULE_FILESYSTEM_INIT(ext2);

@@ -36,4 +36,4 @@ static int loopback_init(void)
     return 0;
 }
 
-MODULE_INIT(loopback_init, 86);
+MODULE_INIT(loopback_init, MODULE_ORDER_LATE);

@@ -56,4 +56,4 @@ static int devices_init(void)
     return 0;
 }
 
-MODULE_INIT(devices_init, 85);
+MODULE_INIT(devices_init, MODULE_ORDER_DEVICE);

@@ -106,7 +106,7 @@ static int futex_init(void)
     }
     return 0;
 }
-MODULE_INIT(futex_init, 60);
+MODULE_INIT(futex_init, MODULE_ORDER_FUTEX);
 
 static void futex_timeout_wake(struct timer *timer)
 {

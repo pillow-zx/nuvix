@@ -87,4 +87,4 @@ static struct virtio_driver virtrng_driver = {
     .device_id = VIRTIO_ID_RNG,
 };
 
-MODULE_DRIVER_INIT(virtrng, 82);
+MODULE_DRIVER_INIT(virtrng);
