@@ -342,7 +342,8 @@ static int buddyinfo_show(struct procfs_buf *buf, void *data)
     procfs_puts(buf, "Node 0, zone   Normal");
     for (unsigned int order = 0; order < CONFIG_MAX_ORDER; ++order)
         procfs_printf(buf, " %lu", counts[order]);
-    return procfs_putc(buf, '\n');
+    procfs_putc(buf, '\n');
+    return 0;
 }
 
 PROCFS_FILE("meminfo", 0444, meminfo_show);

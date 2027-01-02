@@ -30,6 +30,7 @@ int arch_cpuinfo(struct procfs_buf *buf, unsigned int cpu)
     procfs_printf(buf, "hart\t\t: %lu\n", cpus[cpu].hart_id);
     procfs_printf(buf, "isa\t\t: %s\n", isa);
     procfs_printf(buf, "mmu\t\t: sv39\n");
-    return procfs_putc(buf, '\n');
+    procfs_putc(buf, '\n');
+    return 0;
 }
 #endif

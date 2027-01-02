@@ -22,20 +22,20 @@ struct procfs_file {
     void *data;
 };
 
-static int procfs_buf_reserve(struct procfs_buf *buf, size_t extra)
+static bool procfs_buf_reserve(struct procfs_buf *buf, size_t extra)
 {
     size_t need;
     size_t new_cap;
     char *new_data;
 
     if (buf->err < 0)
-        return buf->err;
+        return false;
     if (check_add_overflow(buf->len, extra, &need)) {
         buf->err = -EOVERFLOW;
-        return -EOVERFLOW;
+        return false;
     }
     if (need <= buf->cap)
-        return 0;
+        return true;
 
     new_cap = buf->cap ? buf->cap : PROCFS_BUF_CAP;
     while (new_cap < need) {
@@ -48,74 +48,61 @@ static int procfs_buf_reserve(struct procfs_buf *buf, size_t extra)
     new_data = kmalloc(new_cap, ALLOC_WAIT);
     if (!new_data) {
         buf->err = -ENOMEM;
-        return -ENOMEM;
+        return false;
     }
     if (buf->len)
         memcpy(new_data, buf->data, buf->len);
     kfree(buf->data);
     buf->data = new_data;
     buf->cap = new_cap;
-    return 0;
+    return true;
 }
 
-int procfs_puts(struct procfs_buf *buf, const char *s)
+void procfs_write(struct procfs_buf *buf, const void *data, size_t len)
 {
-    int ret = 0;
-    size_t len = strlen(s);
-
-    if (buf->err < 0)
-        return buf->err;
-    if (!len)
-        return ret;
-    ret = procfs_buf_reserve(buf, len);
-    if (ret < 0)
-        return ret;
-    memcpy(buf->data + buf->len, s, len);
+    if (!len || !procfs_buf_reserve(buf, len))
+        return;
+    memcpy(buf->data + buf->len, data, len);
     buf->len += len;
-    return ret;
 }
 
-int procfs_putc(struct procfs_buf *buf, char c)
+void procfs_puts(struct procfs_buf *buf, const char *s)
 {
-    int ret = 0;
-
-    if (buf->err < 0)
-        return buf->err;
-    ret = procfs_buf_reserve(buf, 1);
-    if (ret < 0)
-        return ret;
-    memcpy(buf->data + buf->len, &c, 1);
-    buf->len += 1;
-    return ret;
+    if (!buf->err)
+        procfs_write(buf, s, strlen(s));
 }
 
-int procfs_printf(struct procfs_buf *buf, const char *fmt, ...)
+void procfs_putc(struct procfs_buf *buf, char c)
+{
+    procfs_write(buf, &c, 1);
+}
+
+void procfs_printf(struct procfs_buf *buf, const char *fmt, ...)
 {
     va_list args;
-    va_list measure;
+    size_t avail;
     int len;
-    int ret;
 
-    if (buf->err < 0)
-        return buf->err;
+    if (buf->err)
+        return;
+    avail = buf->cap - buf->len;
     va_start(args, fmt);
-    va_copy(measure, args);
-    len = vsprintf(NULL, fmt, measure);
-    va_end(measure);
-    if (len < 0) {
-        va_end(args);
-        buf->err = len;
-        return len;
-    }
-    ret = procfs_buf_reserve(buf, (size_t)len + 1);
-    if (ret < 0) {
-        va_end(args);
-        return ret;
-    }
-    vsprintf(buf->data + buf->len, fmt, args);
+    len = vsnprintf(avail ? buf->data + buf->len : NULL, avail, fmt, args);
     va_end(args);
-    buf->len += (size_t)len;
-    return len;
+    if (len >= 0 && (size_t)len >= avail) {
+        if (!procfs_buf_reserve(buf, (size_t)len + 1))
+            return;
+        avail = buf->cap - buf->len;
+        va_start(args, fmt);
+        len = vsnprintf(buf->data + buf->len, avail, fmt, args);
+        va_end(args);
+    }
+    if (len < 0)
+        buf->err = len;
+    else if ((size_t)len >= avail)
+        buf->err = -EOVERFLOW;
+    else
+        buf->len += (size_t)len;
 }
 
 int procfs_generic_open(struct file *file, procfs_show_fn show, void *data)
@@ -139,6 +126,7 @@ ssize_t procfs_generic_read(struct kiocb *iocb, struct kiov *iov)
 
     mutex_lock(&pf->lock);
     if (!iocb->pos || !pf->loaded) {
+        pf->loaded = false;
         pf->buf.len = 0;
         pf->buf.err = 0;
         ret = pf->show(&pf->buf, pf->data);

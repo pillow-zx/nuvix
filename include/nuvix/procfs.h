@@ -14,9 +14,10 @@ typedef int (*procfs_show_fn)(struct procfs_buf *buf, void *data);
 
 #ifdef CONFIG_PROC_FS
 
-int procfs_printf(struct procfs_buf *buf, const char *fmt, ...) __printf(2, 3);
-int procfs_puts(struct procfs_buf *buf, const char *s);
-int procfs_putc(struct procfs_buf *buf, char c);
+void procfs_write(struct procfs_buf *buf, const void *data, size_t len);
+void procfs_printf(struct procfs_buf *buf, const char *fmt, ...) __printf(2, 3);
+void procfs_puts(struct procfs_buf *buf, const char *s);
+void procfs_putc(struct procfs_buf *buf, char c);
 
 struct procfs_spec {
     const char *path;
@@ -40,26 +41,31 @@ struct procfs_spec {
 
 #else /* !CONFIG_PROC_FS */
 
-static inline __printf(2, 3) int procfs_printf(struct procfs_buf *buf,
-                                               const char *fmt, ...)
+static inline void procfs_write(struct procfs_buf *buf, const void *data,
+                                size_t len)
+{
+    (void)buf;
+    (void)data;
+    (void)len;
+}
+
+static inline __printf(2, 3) void procfs_printf(struct procfs_buf *buf,
+                                                const char *fmt, ...)
 {
     (void)buf;
     (void)fmt;
-    return 0;
 }
 
-static inline int procfs_puts(struct procfs_buf *buf, const char *s)
+static inline void procfs_puts(struct procfs_buf *buf, const char *s)
 {
     (void)buf;
     (void)s;
-    return 0;
 }
 
-static inline int procfs_putc(struct procfs_buf *buf, char c)
+static inline void procfs_putc(struct procfs_buf *buf, char c)
 {
     (void)buf;
     (void)c;
-    return 0;
 }
 
 #define PROCFS_FILE_DATA(path_, perm, fn, priv)                                \
