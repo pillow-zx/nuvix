@@ -72,8 +72,8 @@ static void radix_shrink(struct radix_tree *tree)
     }
 }
 
-int radix_insert(struct radix_tree *tree, uint64_t index, void *val,
-                 unsigned long flags)
+static int radix_insert_flags(struct radix_tree *tree, uint64_t index, void *val,
+                              unsigned long flags)
 {
     struct radix_node *node;
     unsigned int slot;
@@ -127,6 +127,16 @@ int radix_insert(struct radix_tree *tree, uint64_t index, void *val,
 nomem:
     radix_shrink(tree);
     return -ENOMEM;
+}
+
+int radix_insert(struct radix_tree *tree, uint64_t index, void *val)
+{
+    return radix_insert_flags(tree, index, val, ALLOC_WAIT);
+}
+
+int radix_insert_nowait(struct radix_tree *tree, uint64_t index, void *val)
+{
+    return radix_insert_flags(tree, index, val, ALLOC_NOWAIT);
 }
 
 static inline void **radix_lookup_slot(const struct radix_tree *tree,

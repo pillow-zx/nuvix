@@ -297,7 +297,7 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
         cache_page_destroy(cp);
         return cached;
     }
-    ret = radix_insert(&m->m_pages, index, cp, ALLOC_NOWAIT);
+    ret = radix_insert_nowait(&m->m_pages, index, cp);
     if (ret) {
         mutex_unlock(&m->m_cmutex);
         mutex_unlock(&cp->mutex);

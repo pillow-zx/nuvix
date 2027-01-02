@@ -21,7 +21,7 @@ int anon_install(struct vm_struct *vma, vaddr_t addr, struct page *page)
         return -EINVAL;
     page->type = PAGE_ANON;
     if (!old) {
-        ret = radix_insert(pages, index, page, ALLOC_WAIT);
+        ret = radix_insert(pages, index, page);
         if (ret)
             return ret;
     }
@@ -44,7 +44,7 @@ int anon_clone(struct mm_struct *dst, struct mm_struct *src)
     struct page *page;
 
     radix_for_each (iter, page) {
-        int ret = radix_insert(&dst->privanon, iter.index, page, ALLOC_WAIT);
+        int ret = radix_insert(&dst->privanon, iter.index, page);
 
         if (ret)
             return ret;
@@ -86,7 +86,7 @@ int anon_move(struct mm_struct *mm, struct range old, struct range new)
         return -EINVAL;
     radix_for_each (iter, page) {
         uint64_t index = to.start + (iter.index - from.start);
-        int ret = radix_insert(pages, index, page, ALLOC_WAIT);
+        int ret = radix_insert(pages, index, page);
 
         if (ret) {
             anon_purge(pages, RANGE_INIT(to.start, index));
@@ -192,7 +192,7 @@ int amapping_fault(struct vm_struct *vma, vaddr_t addr)
             goto out;
         }
         page->type = PAGE_ANON;
-        ret = radix_insert(&map->pages, index, page, ALLOC_WAIT);
+        ret = radix_insert(&map->pages, index, page);
         if (ret) {
             free_pages(page);
             goto out;
