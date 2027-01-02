@@ -9,6 +9,7 @@
 #include <nuvix/alloc.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/string.h>
+#include <nuvix/vmstat.h>
 
 #define KMALLOC_SHIFT_LOW  3
 #define KMALLOC_SHIFT_HIGH 11
@@ -25,7 +26,7 @@ struct kmem_cache {
     unsigned int objects;
     spinlock_t lock;
     struct list_head partial;
-    IFDEF(CONFIG_PROC_FS, unsigned long nr_pages);
+    unsigned long nr_pages;
     struct slub_pcpu pcpus[CONFIG_NR_CPUS];
 };
 
@@ -149,7 +150,7 @@ static bool slab_free(struct kmem_cache *cache, struct page *page, void *ptr)
     }
     if (!full)
         list_del(&page->node);
-    IFDEF(CONFIG_PROC_FS, --cache->nr_pages);
+    --cache->nr_pages;
     return true;
 }
 
@@ -232,7 +233,7 @@ static void *cache_alloc(struct kmem_cache *cache, unsigned long mode)
     __spin_lock(&cache->lock);
     if (local->freelist || pcpu_refill(cache, local))
         goto pop;
-    IFDEF(CONFIG_PROC_FS, ++cache->nr_pages);
+    ++cache->nr_pages;
     pcpu_load(cache, local, page);
     page = NULL;
 pop:
@@ -299,6 +300,7 @@ void *kmalloc(size_t size, unsigned long flags)
         if (!page)
             return NULL;
         page->type = PAGE_KMALLOC;
+        vmstat_add(VMSTAT_KMALLOC, 1L << order);
         ptr = page_to_virt(page);
     }
     if (ptr && (flags & ALLOC_ZERO))
@@ -348,6 +350,7 @@ void kfree(const void *ptr)
         Assert((uintptr_t)ptr == __va(page_to_phys(page)),
                "invalid large free object=%p\n", (void *)ptr);
 #endif
+        vmstat_add(VMSTAT_KMALLOC, -(1L << page->order));
         page->type = PAGE_ALLOC;
         free_pages(page);
         return;
@@ -356,7 +359,6 @@ void kfree(const void *ptr)
     cache_free(page->slab.cache, page, (void *)ptr);
 }
 
-#ifdef CONFIG_PROC_FS
 unsigned long slab_pages(void)
 {
     unsigned long total = 0;
@@ -371,7 +373,6 @@ unsigned long slab_pages(void)
     }
     return total;
 }
-#endif
 
 static int slub_init(void)
 {

@@ -59,6 +59,16 @@ static const struct mapping_operations blk_mapping_ops = {
     .write = blk_write_pages,
 };
 
+unsigned long blkdev_pages(void)
+{
+    struct blkdev *dev;
+    unsigned long pages = 0;
+
+    for_each_blkdev (dev)
+        pages += mapping_nr_pages(&dev->mapping);
+    return pages;
+}
+
 struct blkdev *blkdev_find(dev_t dev)
 {
     struct blkdev *entry;

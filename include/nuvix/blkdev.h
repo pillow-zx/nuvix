@@ -51,6 +51,7 @@ extern struct list_head blkdevs;
 
 #define for_each_blkdev(dev) list_for_each_entry (dev, &blkdevs, node)
 
+unsigned long blkdev_pages(void);
 void blkdev_register(struct blkdev *dev);
 struct blkdev *blkdev_find(dev_t dev);
 

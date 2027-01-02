@@ -1,6 +1,7 @@
 #ifndef _NUVIX_MAPPING_H
 #define _NUVIX_MAPPING_H
 
+#include <nuvix/atomic.h>
 #include <nuvix/bitops.h>
 #include <nuvix/cleanup.h>
 #include <nuvix/ctypes.h>
@@ -38,6 +39,7 @@ struct mapping {
     struct mutex *m_mutex;
     struct mutex m_cmutex;
     struct radix_tree m_pages;
+    unsigned long m_nr_pages;
     uint64_t m_index;
     struct list_head m_dirty;
     unsigned long m_nr_dirty;
@@ -61,6 +63,11 @@ struct cache_page {
     unsigned int state;
     int error;
 };
+
+static inline unsigned long mapping_nr_pages(const struct mapping *m)
+{
+    return load_relaxed(&m->m_nr_pages);
+}
 
 static inline bool mapping_unevictable(const struct mapping *m)
 {
@@ -104,6 +111,9 @@ size_t mapping_purge(struct mapping *m, struct range range);
 void mapping_reset(struct mapping *m);
 
 unsigned long mapping_reclaim(unsigned long target);
+
+unsigned long mapping_clean_pages(void);
+unsigned long mapping_dirty_pages(void);
 
 DECLARE_FREE(cache_page, struct cache_page *, if (_T) mapping_put(_T))
 

@@ -5,8 +5,6 @@
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
 #include <nuvix/sched.h>
-#include <nuvix/page.h>
-#include <nuvix/layout.h>
 #include <nuvix/time.h>
 #include "internal.h"
 
@@ -46,13 +44,11 @@ static int prepare_idle_tasks(void)
 {
     for (unsigned int cpu_id = 1; cpu_id < nr_cpus; ++cpu_id) {
         struct task *idle = &idle_tasks[cpu_id];
-        struct page *stack __free(page) =
-            alloc_pages(KSTACK_ORDER, ALLOC_NOWAIT);
 
-        if (!stack)
+        idle->kstack = kstack_alloc(ALLOC_NOWAIT);
+        if (!idle->kstack)
             return -ENOMEM;
         refcount_set(&idle->refcount, 1);
-        idle->kstack = (void *)__va(page_to_phys(move(stack)));
         idle->preempt_count = INIT_PREEMPT_COUNT;
         sched_init_idle(cpu_id, idle);
     }

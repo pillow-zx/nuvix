@@ -1,5 +1,6 @@
 obj-y += mm/memblock.c
 obj-y += mm/page.c
+obj-y += mm/vmstat.c
 obj-y += mm/buddy.c
 obj-y += mm/dma.c
 obj-y += mm/slub.c

@@ -20,6 +20,7 @@
 #include <nuvix/completion.h>
 #include <nuvix/futex.h>
 #include <nuvix/resource.h>
+#include <nuvix/vmstat.h>
 #include <asm/trap.h>
 #include "internal.h"
 
@@ -51,17 +52,32 @@ struct task boot_task = {
     .kstack = boot_stack,
 };
 
+void *kstack_alloc(unsigned long flags)
+{
+    struct page *page = alloc_pages(KSTACK_ORDER, flags);
+
+    if (!page)
+        return NULL;
+    vmstat_add(VMSTAT_KSTACK, 1L << KSTACK_ORDER);
+    return page_to_virt(page);
+}
+
+static void kstack_free(void *stack)
+{
+    vmstat_add(VMSTAT_KSTACK, -(1L << KSTACK_ORDER));
+    free_pages(phys_to_page(__pa((vaddr_t)stack)));
+}
+
 static struct task *task_new(unsigned long flags)
 {
     struct task *task __free(kfree) = NULL;
-    struct page *page __free(page) = NULL;
 
     task = kmalloc(sizeof(*task), flags | ALLOC_ZERO);
     if (!task)
         return NULL;
 
-    page = alloc_pages(KSTACK_ORDER, flags);
-    if (!page)
+    task->kstack = kstack_alloc(flags);
+    if (!task->kstack)
         return NULL;
 
     refcount_set(&task->refcount, 1);
@@ -70,7 +86,6 @@ static struct task *task_new(unsigned long flags)
     spin_lock_init(&task->lock);
     INIT_LIST_HEAD(&task->thread);
     task->preempt_count = INIT_PREEMPT_COUNT;
-    task->kstack = (void *)__va(page_to_phys(move(page)));
     task->ctx.sp = (vaddr_t)task->kstack + KSTACK_SIZE;
     return move(task);
 }
@@ -186,7 +201,7 @@ void task_free(struct task *task)
     pid_discard(move(task->tid));
     if (task->proc)
         free_resource(task);
-    free_pages(phys_to_page(__pa((vaddr_t)task->kstack)));
+    kstack_free(task->kstack);
     task->kstack = NULL;
     task_put(task);
 }
@@ -402,7 +417,7 @@ int exec_mm_release(void)
 
 void task_finish_exit(struct task *task)
 {
-    free_pages(phys_to_page(__pa((vaddr_t)task->kstack)));
+    kstack_free(task->kstack);
     if (task->proc) {
         unsigned long flags;
         bool leader;

@@ -11,10 +11,8 @@
 #define ALLOC_ZERO    BIT(1)
 
 unsigned long managed_pages(void);
-
-#ifdef CONFIG_PROC_FS
+unsigned long buddy_pages(void);
 unsigned long slab_pages(void);
-#endif
 
 struct page *alloc_pages(unsigned int order, unsigned long flags);
 

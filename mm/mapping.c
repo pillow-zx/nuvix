@@ -11,6 +11,7 @@
 #include <nuvix/printk.h>
 #include <nuvix/alloc.h>
 #include <nuvix/time.h>
+#include <nuvix/vmstat.h>
 #include <nuvix/wait.h>
 #include <nuvix/workqueue.h>
 
@@ -63,6 +64,7 @@ void mapping_init(struct mapping *m, const struct mapping_operations *ops,
     m->m_mutex = mutex;
     mutex_init(&m->m_cmutex);
     radix_init(&m->m_pages);
+    m->m_nr_pages = 0;
     m->m_nr_dirty = 0;
     m->m_index = 0;
     INIT_LIST_HEAD(&m->m_dirty);
@@ -140,6 +142,13 @@ static struct cache_page *mapping_lookup_locked(struct mapping *m,
     return cp;
 }
 
+static void mapping_remove_page(struct mapping *m, struct cache_page *cp)
+{
+    radix_remove(&m->m_pages, cp->index);
+    store_relaxed(&m->m_nr_pages, m->m_nr_pages - 1);
+    vmstat_dec(VMSTAT_CACHE);
+}
+
 static inline void cache_page_destroy(struct cache_page *cp)
 {
     free_pages(cp->page);
@@ -173,6 +182,16 @@ static void mapping_lru_del(struct cache_page *cp)
     lru->nr_pages--;
     atomic64_dec(&cache.nr_clean);
     mutex_unlock(&lru->lock);
+}
+
+unsigned long mapping_clean_pages(void)
+{
+    return atomic64_read(&cache.nr_clean);
+}
+
+unsigned long mapping_dirty_pages(void)
+{
+    return atomic64_read(&cache.nr_dirty);
 }
 
 static void mapping_kick_flusher(void)
@@ -223,7 +242,7 @@ static unsigned long mapping_scan(struct mapping_lru *lru, unsigned long target)
         lru->nr_pages--;
         mutex_unlock(&lru->lock);
 
-        radix_remove(&m->m_pages, cp->index);
+        mapping_remove_page(m, cp);
         cp->state = 0;
         mapping_unmap(m, cp);
         mutex_unlock(&m->m_mmutex);
@@ -304,6 +323,8 @@ static struct cache_page *mapping_lookup(struct mapping *m, uint64_t index,
         cache_page_destroy(cp);
         return ERR_PTR(ret);
     }
+    store_relaxed(&m->m_nr_pages, m->m_nr_pages + 1);
+    vmstat_inc(VMSTAT_CACHE);
     cp->state = CACHE_PAGE_CACHED;
     refcount_inc(&cp->refs);
     mutex_unlock(&m->m_cmutex);
@@ -399,7 +420,7 @@ static void mapping_read(struct mapping *m, struct cache_page **pages,
 
         if (cp->error) {
             mutex_lock(&m->m_cmutex);
-            radix_remove(&m->m_pages, cp->index);
+            mapping_remove_page(m, cp);
             cp->state = 0;
             refcount_dec(&cp->refs);
             mutex_unlock(&m->m_cmutex);
@@ -597,8 +618,10 @@ static int mapping_write_locked(struct mapping *m, struct cache_page **pages,
         radix_tag_set(&m->m_pages, cp->index, MAPPING_TAG_WRITEBACK);
         dirty[nr_dirty++] = cp;
     }
-    if (nr_dirty)
+    if (nr_dirty) {
         release = mapping_drop_dirty(m, nr_dirty);
+        vmstat_add(VMSTAT_WRITEBACK, nr_dirty);
+    }
     mutex_unlock(&m->m_cmutex);
 
     if (nr_dirty) {
@@ -612,6 +635,7 @@ static int mapping_write_locked(struct mapping *m, struct cache_page **pages,
             }
             radix_tag_clear(&m->m_pages, dirty[i]->index, MAPPING_TAG_WRITEBACK);
         }
+        vmstat_add(VMSTAT_WRITEBACK, -(long)nr_dirty);
         mapping_lru_add(m, dirty, nr_dirty);
         mutex_unlock(&m->m_cmutex);
     }
@@ -728,7 +752,7 @@ size_t mapping_purge(struct mapping *m, struct range range)
             } else if (!mapping_unevictable(m)) {
                 mapping_lru_del(victim);
             }
-            radix_remove(&m->m_pages, victim->index);
+            mapping_remove_page(m, victim);
             mutex_lock(&m->m_mmutex);
             victim->state = 0;
             mapping_unmap(m, victim);

@@ -2,6 +2,7 @@
 #include <nuvix/alloc.h>
 #include <nuvix/assert.h>
 #include <nuvix/errno.h>
+#include <nuvix/vmstat.h>
 
 struct page *anon_lookup(struct mm_struct *mm, vaddr_t addr)
 {
@@ -19,7 +20,6 @@ int anon_install(struct vm_struct *vma, vaddr_t addr, struct page *page)
     if (WARN(vma->flags & VM_SHARED, "private page in shared VMA\n") ||
         WARN(page == old, "reinstalling the same anonymous page\n"))
         return -EINVAL;
-    page->type = PAGE_ANON;
     if (!old) {
         ret = radix_insert(pages, index, page);
         if (ret)
@@ -31,6 +31,8 @@ int anon_install(struct vm_struct *vma, vaddr_t addr, struct page *page)
             radix_remove(pages, index);
         return ret;
     }
+    page->type = PAGE_PRIVANON;
+    vmstat_inc(VMSTAT_PRIVANON);
     if (old) {
         radix_replace(pages, index, page);
         free_pages(old);
@@ -191,7 +193,6 @@ int amapping_fault(struct vm_struct *vma, vaddr_t addr)
             ret = -ENOMEM;
             goto out;
         }
-        page->type = PAGE_ANON;
         ret = radix_insert(&map->pages, index, page);
         if (ret) {
             free_pages(page);
@@ -201,10 +202,15 @@ int amapping_fault(struct vm_struct *vma, vaddr_t addr)
     }
     ret = pmap_map(&vma->mm->pmap, addr, page_to_phys(page),
                    vma->flags & VM_ACCESS);
-    if (ret && created) {
+    if (!created)
+        goto out;
+    if (ret) {
         radix_remove(&map->pages, index);
         free_pages(page);
+        goto out;
     }
+    page->type = PAGE_SHANON;
+    vmstat_inc(VMSTAT_SHANON);
 out:
     mutex_unlock(&map->lock);
     return ret;

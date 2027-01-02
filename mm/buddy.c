@@ -17,6 +17,7 @@
 #include <nuvix/sched.h>
 #include <nuvix/spinlock.h>
 #include <nuvix/string.h>
+#include <nuvix/vmstat.h>
 
 #define PCPU_HIGH            32U
 #define PCPU_BATCH           8U
@@ -243,7 +244,8 @@ static bool allocated_block(const struct page *page)
         (addr - start) % sizeof(*page))
         return false;
     if (page->order >= CONFIG_MAX_ORDER ||
-        (page->type != PAGE_ALLOC && page->type != PAGE_ANON) ||
+        (page->type != PAGE_ALLOC && page->type != PAGE_PRIVANON &&
+         page->type != PAGE_SHANON) ||
         !refcount_read(&page->refcount))
         return false;
 
@@ -281,6 +283,10 @@ void free_pages(struct page *page)
     atomic_set(&page->flags, 0);
     page->order = PG_ORDER_NONE;
     if (order == 0) {
+        if (page->type == PAGE_PRIVANON)
+            vmstat_dec(VMSTAT_PRIVANON);
+        else if (page->type == PAGE_SHANON)
+            vmstat_dec(VMSTAT_SHANON);
         pcpu_free(page);
         return;
     }
@@ -313,22 +319,27 @@ unsigned long managed_pages(void)
     return nr_managed;
 }
 
-#ifdef CONFIG_PROC_FS
-static int meminfo_show(struct procfs_buf *buf, void *data)
+unsigned long buddy_pages(void)
 {
-    unsigned long total = nr_managed;
     unsigned long free = 0;
 
     for (unsigned int cpu = 0; cpu < nr_cpus; ++cpu)
         free += load_relaxed(&pcpus[cpu].count);
-    free += buddy_snapshot(NULL);
+    return free + buddy_snapshot(NULL);
+}
+
+#ifdef CONFIG_PROC_FS
+static int meminfo_show(struct procfs_buf *buf, void *data)
+{
+    unsigned long total = vmstat_read(VMSTAT_MANAGED);
+    unsigned long free = vmstat_read(VMSTAT_FREE);
 
     (void)data;
 #define INFO(x) ((unsigned long long)(x) * (PAGE_SIZE / 1024))
     procfs_printf(buf, "MemTotal:     %llu kB\n", INFO(total));
     procfs_printf(buf, "MemFree:      %llu kB\n", INFO(free));
     procfs_printf(buf, "MemAvailable: %llu kB\n", INFO(free));
-    procfs_printf(buf, "Slab:         %llu kB\n", INFO(slab_pages()));
+    procfs_printf(buf, "Slab:         %llu kB\n", INFO(vmstat_read(VMSTAT_SLAB)));
 #undef INFO
     return 0;
 }

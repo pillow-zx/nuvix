@@ -114,6 +114,8 @@ void pgrp_leave_locked(struct proc *proc);
 
 /* ================================== Task ================================== */
 
+void *kstack_alloc(unsigned long flags);
+
 struct task *task_alloc(void);
 
 struct task *ktask_alloc(int (*fn)(void *), void *arg);

@@ -6,6 +6,7 @@
 #include <nuvix/page.h>
 #include <nuvix/alloc.h>
 #include <nuvix/vfs.h>
+#include <nuvix/vmstat.h>
 
 #include "tmpfs.h"
 
@@ -14,10 +15,12 @@ int tmpfs_charge_blocks(struct tmpfs_sb *tsb, uint64_t nr)
     int ret = 0;
 
     mutex_lock(&tsb->mutex);
-    if (nr > tsb->max_blocks - tsb->used_blocks)
+    if (nr > tsb->max_blocks - tsb->used_blocks) {
         ret = -ENOSPC;
-    else
+    } else {
         tsb->used_blocks += nr;
+        vmstat_add(VMSTAT_TMPFS, (long)nr);
+    }
     mutex_unlock(&tsb->mutex);
     return ret;
 }
@@ -27,8 +30,10 @@ void tmpfs_uncharge_blocks(struct tmpfs_sb *tsb, uint64_t nr)
     if (!nr)
         return;
     mutex_lock(&tsb->mutex);
-    WARN(tsb->used_blocks < nr, "tmpfs block accounting underflow\n");
-    tsb->used_blocks = tsb->used_blocks > nr ? tsb->used_blocks - nr : 0;
+    if (WARN(tsb->used_blocks < nr, "tmpfs block accounting underflow\n"))
+        nr = tsb->used_blocks;
+    tsb->used_blocks -= nr;
+    vmstat_add(VMSTAT_TMPFS, -(long)nr);
     mutex_unlock(&tsb->mutex);
 }
 

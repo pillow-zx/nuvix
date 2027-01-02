@@ -10,6 +10,7 @@
 #include <nuvix/preempt.h>
 #include <nuvix/string.h>
 #include <nuvix/tlb.h>
+#include <nuvix/vmstat.h>
 #include <asm/riscv/csr.h>
 
 static_assert(CONFIG_NR_CPUS <= 64,
@@ -115,6 +116,7 @@ static int alloc_pmap(paddr_t *paddr, unsigned long flags)
         return -ENOMEM;
     *paddr = page_to_phys(page);
     page->type = PAGE_PGTABLE;
+    vmstat_inc(VMSTAT_PGTABLE);
     return 0;
 }
 
@@ -125,6 +127,7 @@ static void free_pmap(paddr_t paddr)
     Assert(page->type == PAGE_PGTABLE && !atomic_read(&page->flags) &&
                page->order == 0 && refcount_read(&page->refcount) == 1,
            "page table free requires exclusive ownership of a buddy page\n");
+    vmstat_dec(VMSTAT_PGTABLE);
     page->type = PAGE_ALLOC;
     free_pages(page);
 }
