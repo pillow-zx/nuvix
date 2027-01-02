@@ -329,21 +329,6 @@ unsigned long buddy_pages(void)
 }
 
 #ifdef CONFIG_PROC_FS
-static int meminfo_show(struct procfs_buf *buf, void *data)
-{
-    unsigned long total = vmstat_read(VMSTAT_MANAGED);
-    unsigned long free = vmstat_read(VMSTAT_FREE);
-
-    (void)data;
-#define INFO(x) ((unsigned long long)(x) * (PAGE_SIZE / 1024))
-    procfs_printf(buf, "MemTotal:     %llu kB\n", INFO(total));
-    procfs_printf(buf, "MemFree:      %llu kB\n", INFO(free));
-    procfs_printf(buf, "MemAvailable: %llu kB\n", INFO(free));
-    procfs_printf(buf, "Slab:         %llu kB\n", INFO(vmstat_read(VMSTAT_SLAB)));
-#undef INFO
-    return 0;
-}
-
 static int buddyinfo_show(struct procfs_buf *buf, void *data)
 {
     unsigned long counts[CONFIG_MAX_ORDER];
@@ -357,7 +342,6 @@ static int buddyinfo_show(struct procfs_buf *buf, void *data)
     return 0;
 }
 
-PROCFS_FILE("meminfo", 0444, meminfo_show);
 PROCFS_FILE("buddyinfo", 0444, buddyinfo_show);
 #endif
 

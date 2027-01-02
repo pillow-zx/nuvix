@@ -194,6 +194,13 @@ unsigned long mapping_dirty_pages(void)
     return atomic64_read(&cache.nr_dirty);
 }
 
+unsigned long mapping_reclaimable_pages(void)
+{
+    int64_t clean = atomic64_read(&cache.nr_clean);
+
+    return clean > cache.min_clean ? clean - cache.min_clean : 0;
+}
+
 static void mapping_kick_flusher(void)
 {
     workqueue_requeue_timeout(mwbmanager.wq, &mwbmanager.work, 0);

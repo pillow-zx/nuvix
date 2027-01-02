@@ -114,6 +114,7 @@ unsigned long mapping_reclaim(unsigned long target);
 
 unsigned long mapping_clean_pages(void);
 unsigned long mapping_dirty_pages(void);
+unsigned long mapping_reclaimable_pages(void);
 
 DECLARE_FREE(cache_page, struct cache_page *, if (_T) mapping_put(_T))
 
