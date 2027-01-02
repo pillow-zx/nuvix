@@ -1,6 +1,7 @@
 #include <nuvix/ctypes.h>
 #include <nuvix/errno.h>
 #include <nuvix/printk.h>
+#include <nuvix/version.h>
 #include <nuvix/cmdline.h>
 #include <nuvix/memblock.h>
 #include <nuvix/page.h>
@@ -59,6 +60,7 @@ __noreturn void start_kernel(unsigned long hart, paddr_t pa)
     bootinfo("DTB", dtb_init(pa));
     bootinfo("cmdline", cmdline_init());
     bootinfo("console", console_init());
+    pr_info("%s\n", nuvix_banner);
     bootinfo("CPU", cpu_init(hart));
     bootinfo("memblock", memblock_init());
     bootinfo("page", page_init());

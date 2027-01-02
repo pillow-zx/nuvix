@@ -1,5 +1,6 @@
 #include <nuvix/pid.h>
 #include <nuvix/proc.h>
+#include <nuvix/procfs.h>
 #include <nuvix/bitmap.h>
 #include <nuvix/errno.h>
 #include <nuvix/hashtable.h>
@@ -111,4 +112,15 @@ uint64_t pid_procs_created(void)
     spin_unlock(&proctree_lock);
     return total;
 }
+#endif
+
+#ifdef CONFIG_PROC_FS
+static int pid_max_show(struct procfs_buf *buf, void *data)
+{
+    (void)data;
+    procfs_printf(buf, "%d\n", PID_MAX);
+    return 0;
+}
+
+PROCFS_FILE("sys/kernel/pid_max", 0444, pid_max_show);
 #endif

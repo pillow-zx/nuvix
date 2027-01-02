@@ -1,4 +1,5 @@
 obj-y += kernel/main.c
+obj-y += kernel/version.c
 obj-y += kernel/ktask.c
 obj-y += kernel/printk.c
 obj-y += kernel/console.c

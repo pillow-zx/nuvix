@@ -1,5 +1,12 @@
 # nuvix build entry point.
 
+# nuvix kernel version
+VERSION       := 0
+PATCHLEVEL    := 0
+SUBLEVEL      := 0
+EXTRAVERSION  :=
+KERNELVERSION := $(VERSION).$(PATCHLEVEL).$(SUBLEVEL)$(EXTRAVERSION)
+
 srctree := $(CURDIR)
 V       ?= 0
 
@@ -7,7 +14,7 @@ V       ?= 0
 
 # Architecture-independent workflows, configuration-free goals, and goals
 # that need no target toolchain.
-NO_ARCH_GOALS      := clean distclean help tags gtags
+NO_ARCH_GOALS      := clean distclean help tags gtags kernelversion
 NO_CONFIG_GOALS    := $(NO_ARCH_GOALS)
 NO_TOOLCHAIN_GOALS := $(NO_CONFIG_GOALS) defconfig savedefconfig menuconfig syncconfig
 
@@ -16,7 +23,10 @@ NEED_ARCH      := $(filter-out $(NO_ARCH_GOALS),$(GOALS))
 NEED_CONFIG    := $(filter-out $(NO_CONFIG_GOALS),$(GOALS))
 NEED_TOOLCHAIN := $(filter-out $(NO_TOOLCHAIN_GOALS),$(GOALS))
 
-PHONY :=
+PHONY := kernelversion
+
+kernelversion:
+	@printf '%s\n' '$(KERNELVERSION)'
 
 # V=1 prints the full command lines; the default is one line per action.
 ifeq ($(V),1)
@@ -64,8 +74,10 @@ DEFCONFIG       ?= defconfig
 KCONFIG_CONFIG  := .config
 AUTO_CONF       := include/config/auto.conf
 AUTOCONF_H      := include/generated/autoconf.h
+VERSION_H       := include/generated/version.h
 OFFSETS_H   		:= include/generated/offsets.h
 OFFSETS_S   		:= include/generated/offsets.s
+CC_STAMP        := include/generated/compiler
 
 KCONFIG_DIR     := scripts/kconfig
 CONF            := $(KCONFIG_DIR)/build/conf
@@ -217,12 +229,26 @@ KERNEL := nuvix
 # obj-y preserves the selected sources' declaration and link order.
 OBJS = $(patsubst %.S,%.o,$(patsubst %.c,%.o,$(obj-y)))
 
-PHONY += all
+PHONY += all FORCE
 
 all: $(KERNEL) $(KERNEL).bin
 
+FORCE:
+
+$(CC_STAMP): FORCE | $(AUTOCONF_H)
+	$(Q)set -e; tmp=$@.tmp; trap 'rm -f "$$tmp"' EXIT; \
+		$(CC) --version > "$$tmp"; \
+		if ! cmp -s "$$tmp" $@; then mv "$$tmp" $@; fi
+
+$(VERSION_H): scripts/gen-version.sh FORCE | $(AUTOCONF_H)
+	$(Q)set -e; tmp=$@.tmp; trap 'rm -f "$$tmp"' EXIT; \
+		sh $< "$(KERNELVERSION)" "$(CC)" > "$$tmp"; \
+		if ! cmp -s "$$tmp" $@; then mv "$$tmp" $@; fi
+
+kernel/version.o: $(VERSION_H)
+
 # The target C compiler emits layout constants into assembly text only.
-$(OFFSETS_S): arch/$(ARCH)/offsets.c $(AUTOCONF_H) Makefile arch/$(ARCH)/$(ARCH).mk
+$(OFFSETS_S): arch/$(ARCH)/offsets.c $(AUTOCONF_H) $(CC_STAMP) Makefile arch/$(ARCH)/$(ARCH).mk
 	$(quiet_cc)
 	$(Q)$(CC) $(CFLAGS) -MP -MF $@.d -MT $@ -S -o $@ $<
 
@@ -232,7 +258,7 @@ $(OFFSETS_H): $(OFFSETS_S) scripts/gen-offsets.awk
 		awk -f scripts/gen-offsets.awk $< > "$$tmp"; \
 		if ! cmp -s "$$tmp" $@; then mv "$$tmp" $@; fi
 
-$(LDSCRIPT): arch/$(ARCH)/kernel.ld.S $(AUTOCONF_H)
+$(LDSCRIPT): arch/$(ARCH)/kernel.ld.S $(AUTOCONF_H) $(CC_STAMP)
 	$(quiet_cc)
 	$(Q)$(CC) $(COMMON_FLAGS) -MD -MP -MF $@.d -MT $@ \
 		-E -P -x assembler-with-cpp -o $@ $<
@@ -247,11 +273,11 @@ $(KERNEL): $(OBJS) $(LDSCRIPT)
 $(KERNEL).bin: $(KERNEL)
 	$(Q)$(OBJCOPY) -O binary $< $@
 
-%.o: %.c $(AUTOCONF_H)
+%.o: %.c $(AUTOCONF_H) $(CC_STAMP)
 	$(quiet_cc)
 	$(Q)$(CC) $(CFLAGS) -c -o $@ $<
 
-%.o: %.S $(AUTOCONF_H)
+%.o: %.S $(AUTOCONF_H) $(CC_STAMP)
 	$(quiet_as)
 	$(Q)$(CC) $(ASFLAGS) -c -o $@ $<
 
@@ -266,7 +292,8 @@ clean:
 		\( -name '*.o' -o -name '*.d' \) -delete
 	$(Q)rm -f nuvix nuvix.asm nuvix.sym nuvix.bin arch/*/kernel.lds \
 		include/generated/offsets.h include/generated/offsets.s \
-		include/generated/offsets.s.d
+		include/generated/offsets.s.d include/generated/version.h \
+		include/generated/compiler
 
 distclean: clean
 	$(Q)$(MAKE) -C scripts/kconfig clean
@@ -306,6 +333,7 @@ PHONY += help
 
 help:
 	@printf 'nuvix build usage:\n'
+	@printf '  make kernelversion          		Print the kernel source version\n'
 	@printf '  make ARCH=<arch>             		Build the kernel\n'
 	@printf '  make ARCH=<arch> defconfig   		Reset .config from arch/<arch>/configs/defconfig\n'
 	@printf '  make ARCH=<arch> DEFCONFIG=xxx 	defconfig  Load arch/<arch>/configs/xxx as .config\n'

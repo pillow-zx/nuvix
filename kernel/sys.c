@@ -2,20 +2,12 @@
 #include <nuvix/errno.h>
 #include <nuvix/uaccess.h>
 #include <nuvix/sys.h>
+#include <nuvix/version.h>
 #include <asm/sys.h>
 
 DEFINE_SYSCALL(uname, struct utsname *, name)
 {
-    static const struct utsname info = {
-        .sysname = "Nuvix",
-        .nodename = "nuvix",
-        .release = "0.0.0",
-        .version = "development",
-        .machine = UTS_MACHINE,
-        .domainname = "(none)",
-    };
-
-    if (copy_to_user(name, &info, sizeof(info)))
+    if (copy_to_user(name, &nuvix_utsname, sizeof(nuvix_utsname)))
         return -EFAULT;
     return 0;
 }

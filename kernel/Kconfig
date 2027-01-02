@@ -1,3 +1,11 @@
+config LOCALVERSION
+	string "Local version suffix"
+	default ""
+
+config HOSTNAME
+	string "Default hostname"
+	default "nuvix"
+
 config SMP
 	bool "SMP subsystem support"
 	default n
