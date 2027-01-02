@@ -1,13 +1,40 @@
 #include <nuvix/syscall.h>
 #include <nuvix/errno.h>
 #include <nuvix/uaccess.h>
+#include <nuvix/layout.h>
+#include <nuvix/string.h>
 #include <nuvix/sys.h>
+#include <nuvix/time.h>
+#include <nuvix/vmstat.h>
 #include <nuvix/version.h>
 #include <asm/sys.h>
+#include "internal.h"
 
 DEFINE_SYSCALL(uname, struct utsname *, name)
 {
     if (copy_to_user(name, &nuvix_utsname, sizeof(nuvix_utsname)))
+        return -EFAULT;
+    return 0;
+}
+
+DEFINE_SYSCALL(sysinfo, struct sysinfo *, uinfo)
+{
+    struct sysinfo info;
+    struct timespec64 ts;
+    struct vm_meminfo mem;
+
+    memset(&info, 0, sizeof(info));
+    time_get_monotonic(&ts);
+    info.uptime = ts.tv_sec + (ts.tv_nsec != 0);
+    info.procs = atomic_read(&nr_threads);
+    vmstat_meminfo(&mem);
+    info.totalram = mem.total * PAGE_SIZE;
+    info.freeram = mem.free * PAGE_SIZE;
+    info.sharedram = mem.shared * PAGE_SIZE;
+    info.bufferram = mem.buffers * PAGE_SIZE;
+    info.mem_unit = 1;
+
+    if (copy_to_user(uinfo, &info, sizeof(info)))
         return -EFAULT;
     return 0;
 }

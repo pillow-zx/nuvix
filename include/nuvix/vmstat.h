@@ -24,6 +24,16 @@ enum vmstat_item {
     VMSTAT_COUNT,
 };
 
+struct vm_meminfo {
+    unsigned long total;
+    unsigned long free;
+    unsigned long shared;
+    unsigned long buffers;
+    unsigned long cached;
+};
+
+void vmstat_meminfo(struct vm_meminfo *info);
+
 unsigned long vmstat_read(enum vmstat_item item);
 
 void vmstat_add(enum vmstat_item item, long delta);

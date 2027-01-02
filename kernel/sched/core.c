@@ -218,6 +218,7 @@ void sched_publish(struct task *task)
     WRITE_ONCE(task->cpu_id, cpu_id);
     task_get(task);
     task->state = TASK_RUNNABLE;
+    atomic_inc(&nr_threads);
     reprogram = sched_enqueue_locked(rq, task);
     spin_unlock_irqrestore(&rq->lock, flags);
     if (reprogram)

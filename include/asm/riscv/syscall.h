@@ -102,6 +102,7 @@
 #define __NR_getgid          176
 #define __NR_getegid         177
 #define __NR_gettid          178
+#define __NR_sysinfo         179
 
 #ifdef CONFIG_NET
 #define __NR_socket          198

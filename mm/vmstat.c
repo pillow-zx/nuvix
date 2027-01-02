@@ -4,6 +4,7 @@
 #include <nuvix/blkdev.h>
 #include <nuvix/cpu.h>
 #include <nuvix/mapping.h>
+#include <nuvix/math.h>
 #include <nuvix/preempt.h>
 #include <nuvix/vmstat.h>
 
@@ -46,4 +47,16 @@ void vmstat_add(enum vmstat_item item, long delta)
     preempt_disable();
     atomic64_add(delta, &vmstats[current_cpu_id()].pages[item]);
     preempt_enable();
+}
+
+void vmstat_meminfo(struct vm_meminfo *info)
+{
+    unsigned long cache = vmstat_read(VMSTAT_CACHE);
+    unsigned long shanon = vmstat_read(VMSTAT_SHANON);
+
+    info->total = vmstat_read(VMSTAT_MANAGED);
+    info->free = MIN(vmstat_read(VMSTAT_FREE), info->total);
+    info->shared = vmstat_read(VMSTAT_TMPFS) + shanon;
+    info->buffers = vmstat_read(VMSTAT_BLOCK);
+    info->cached = cache - MIN(cache, info->buffers) + shanon;
 }

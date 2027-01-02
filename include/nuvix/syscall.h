@@ -60,6 +60,7 @@
     X(sched_getaffinity)                                                       \
     X(sched_yield)                                                             \
     X(uname)                                                                   \
+    X(sysinfo)                                                                 \
     X(getresuid)                                                               \
     X(getresgid)                                                               \
     X(setuid)                                                                  \

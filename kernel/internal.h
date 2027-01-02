@@ -1,6 +1,7 @@
 #ifndef _KERNEL_INTERNAL_H
 #define _KERNEL_INTERNAL_H
 
+#include <nuvix/atomic.h>
 #include <nuvix/cleanup.h>
 #include <nuvix/ctypes.h>
 
@@ -113,6 +114,8 @@ int pgrp_inherit_locked(struct proc *proc);
 void pgrp_leave_locked(struct proc *proc);
 
 /* ================================== Task ================================== */
+
+extern atomic_t nr_threads;
 
 void *kstack_alloc(unsigned long flags);
 

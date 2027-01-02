@@ -27,6 +27,8 @@
 static_assert(KSTACK_ORDER < CONFIG_MAX_ORDER,
               "kernel task stack order must be smaller than MAX_ORDER");
 
+atomic_t nr_threads = ATOMIC_INIT(0);
+
 static DEFINE_WAIT_QUEUE(child_wait);
 
 #define WNOHANG    1
@@ -163,6 +165,7 @@ static void task_unpublish(struct task *task)
         proc->pid = NULL;
         pid->proc = NULL;
     }
+    atomic_dec(&nr_threads);
     pid->task = NULL;
     pid_release_locked(pid);
     spin_unlock(&proctree_lock);
@@ -409,6 +412,7 @@ int exec_mm_release(void)
     spin_lock_irqsave(&child_wait.lock, flags);
     spin_lock(&proc->lock);
     old = proc_replace_leader(current);
+    atomic_dec(&nr_threads);
     spin_unlock(&proc->lock);
     spin_unlock_irqrestore(&child_wait.lock, flags);
     task_put(old);
@@ -438,6 +442,7 @@ void task_finish_exit(struct task *task)
         if (!leader)
             task_put(task);
     } else {
+        atomic_dec(&nr_threads);
         task->kstack = NULL;
     }
     task_put(task);

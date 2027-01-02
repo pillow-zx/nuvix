@@ -12,14 +12,8 @@ static void meminfo_kb(struct procfs_buf *buf, const char *name,
 
 static int meminfo_show(struct procfs_buf *buf, void *data)
 {
-    unsigned long total = vmstat_read(VMSTAT_MANAGED);
-    unsigned long free = MIN(vmstat_read(VMSTAT_FREE), total);
-    unsigned long available = free + MIN(mapping_reclaimable_pages(), total - free);
-    unsigned long cache = vmstat_read(VMSTAT_CACHE);
-    unsigned long buffers = vmstat_read(VMSTAT_BLOCK);
-    unsigned long shared = vmstat_read(VMSTAT_SHANON);
-    unsigned long cached = cache - MIN(cache, buffers) + shared;
-    unsigned long shmem = vmstat_read(VMSTAT_TMPFS) + shared;
+    struct vm_meminfo info;
+    unsigned long available;
     unsigned long dirty = vmstat_read(VMSTAT_DIRTY);
     unsigned long writeback = vmstat_read(VMSTAT_WRITEBACK);
     unsigned long anon = vmstat_read(VMSTAT_PRIVANON);
@@ -28,19 +22,24 @@ static int meminfo_show(struct procfs_buf *buf, void *data)
     unsigned long tables = vmstat_read(VMSTAT_PGTABLE);
 
     (void)data;
-    meminfo_kb(buf, "MemTotal:", total);
-    meminfo_kb(buf, "MemFree:", free);
+    vmstat_meminfo(&info);
+    available = info.free + MIN(mapping_reclaimable_pages(), info.total - info.free);
+
+    meminfo_kb(buf, "MemTotal:", info.total);
+    meminfo_kb(buf, "MemFree:", info.free);
     meminfo_kb(buf, "MemAvailable:", available);
-    meminfo_kb(buf, "Buffers:", buffers);
-    meminfo_kb(buf, "Cached:", cached);
+    meminfo_kb(buf, "Buffers:", info.buffers);
+    meminfo_kb(buf, "Cached:", info.cached);
     meminfo_kb(buf, "SwapCached:", 0);
     meminfo_kb(buf, "SwapTotal:", 0);
     meminfo_kb(buf, "SwapFree:", 0);
     meminfo_kb(buf, "Dirty:", dirty);
     meminfo_kb(buf, "Writeback:", writeback);
     meminfo_kb(buf, "AnonPages:", anon);
-    meminfo_kb(buf, "Shmem:", shmem);
+    meminfo_kb(buf, "Shmem:", info.shared);
     meminfo_kb(buf, "Slab:", slab);
+    meminfo_kb(buf, "SReclaimable:", 0);
+    meminfo_kb(buf, "SUnreclaim:", slab);
     meminfo_kb(buf, "KernelStack:", stacks);
     meminfo_kb(buf, "PageTables:", tables);
     return 0;
