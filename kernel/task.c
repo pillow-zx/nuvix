@@ -160,9 +160,19 @@ void task_get(struct task *task)
 
 static void free_resource(struct task *task)
 {
-    struct fdtable *fdt = move(task->fdtable);
-    struct fs_struct *fs = move(task->fs);
-    struct mm_struct *mm = move(task->mm);
+    struct fdtable *fdt;
+    struct fs_struct *fs;
+    struct mm_struct *mm;
+
+    spin_lock(&task->lock);
+    fdt = task->fdtable;
+    fs = task->fs;
+    task->fdtable = NULL;
+    task->fs = NULL;
+    spin_unlock(&task->lock);
+
+    mm = task->mm;
+    task->mm = NULL;
 
     fdtable_put(fdt);
     fs_put(fs);

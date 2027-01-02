@@ -146,6 +146,8 @@ static void format_number(struct fmt_buf *out, unsigned long long value,
 
     if (spec->sign) {
         prefix[prefix_len++] = spec->sign;
+    } else if ((spec->flags & FMT_ALT) && spec->base == 8) {
+        prefix[prefix_len++] = '0';
     } else if ((spec->flags & FMT_ALT) && spec->base == 16) {
         prefix[prefix_len++] = '0';
         prefix[prefix_len++] = (spec->flags & FMT_UPPER) ? 'X' : 'x';
@@ -215,12 +217,16 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
             format_number(&out, magnitude, &spec);
             break;
         }
+        case 'o':
         case 'u':
         case 'x':
         case 'X': {
             unsigned long long value = arg_unsigned(&ap, spec.length);
 
-            spec.base = *fmt == 'u' ? 10 : 16;
+            if (*fmt == 'o')
+                spec.base = 8;
+            else
+                spec.base = *fmt == 'u' ? 10 : 16;
             if (*fmt == 'X')
                 spec.flags |= FMT_UPPER;
             if (!value)

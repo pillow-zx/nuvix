@@ -319,9 +319,12 @@ static int exec_program(struct exec_params *params)
     arch_utask_init(current, entry, params->sp);
 
     if (files) {
-        struct fdtable *old = current->fdtable;
+        struct fdtable *old;
 
+        spin_lock(&current->lock);
+        old = current->fdtable;
         current->fdtable = move(files);
+        spin_unlock(&current->lock);
         fdtable_put(old);
     }
     exec_setcomm(current, params->path);
